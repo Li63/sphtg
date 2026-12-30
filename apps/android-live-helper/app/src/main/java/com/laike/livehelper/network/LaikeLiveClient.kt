@@ -222,13 +222,13 @@ class LaikeLiveClient(
         ws?.send(payload.toString())
     }
 
-    fun sendPlaybackState(state: String, currentClipId: String?) {
+    fun sendPlaybackState(state: String, currentClipId: String?, isReply: Boolean = false) {
         val payload = JSONObject().apply {
             put("type", "PLAYBACK_STATE")
             put("data", JSONObject().apply {
                 put("state", state)
                 if (currentClipId != null) {
-                    val asInt = currentClipId.toIntOrNull()
+                    val asInt = if (!isReply && !currentClipId.startsWith("0")) currentClipId.toIntOrNull() else null
                     if (asInt != null) put("current_clip_id", asInt)
                     else put("current_clip_id", currentClipId)
                 }

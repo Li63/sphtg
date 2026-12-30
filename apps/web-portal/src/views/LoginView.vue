@@ -22,20 +22,20 @@
           <div class="row">
             <button
               class="btn btn-sm"
-              :class="{ 'btn-soft': activeHost === 'localhost' }"
+              :class="activeHost === 'localhost' ? 'btn-primary' : ''"
               @click="switchHost('localhost')"
             >
               官方默认（localhost）
             </button>
             <button
               class="btn btn-sm"
-              :class="{ 'btn-soft': activeHost === 'brand.demo.local' }"
+              :class="activeHost === 'brand.demo.local' ? 'btn-primary' : ''"
               @click="switchHost('brand.demo.local')"
             >
               贴牌演示（brand.demo.local）
             </button>
           </div>
-          <div class="icp-line">当前解析域名：{{ session.brand.domain }} · 备案：{{ session.brand.icp_no }}</div>
+          <div class="icp-line">当前解析域名：{{ session.brand.domain }} · 备案：{{ session.brand.icp_no || '演示环境未配置备案' }}</div>
         </div>
       </div>
 
@@ -155,11 +155,13 @@ async function onSubmit() {
 <style scoped>
 .login-page {
   position: relative;
+  width: 100%;
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
+  overflow-x: hidden;
   background: radial-gradient(circle at 20% 20%, rgba(220, 38, 38, 0.08), transparent 45%), var(--bg-page);
 }
 .login-bg-overlay {

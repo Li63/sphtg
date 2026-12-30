@@ -54,9 +54,10 @@
           </div>
           <div class="row">
             <select v-model.number="pairSceneId" class="select" style="flex: 1">
-              <option v-for="s in scenes" :key="s.id" :value="s.id">{{ s.name }} ({{ s.platform_type }})</option>
+              <option v-if="!scenes.length" :value="0" disabled>暂无直播场景，请先到「2. 直播场景」创建</option>
+              <option v-for="s in scenes" :key="s.id" :value="s.id">{{ s.name }} ({{ platformLabel(s.platform_type) }})</option>
             </select>
-            <button class="btn btn-primary" @click="pairDevice">生成安卓配对令牌</button>
+            <button class="btn btn-primary" :disabled="!scenes.length" @click="pairDevice">生成安卓配对令牌</button>
           </div>
           <div v-if="pairInfo" class="alert alert-info mono" style="word-break: break-all">
             <div>Scene ID: {{ pairInfo.scene_id }}</div>
@@ -69,7 +70,7 @@
         <div class="card stack">
           <div class="card-title">电脑伴侣模式（复用既有 OBS / 抖音直播伴侣套件）</div>
           <div class="field-hint">
-            电脑开播可搭配项目内 `apps/pc-live-extension/` Chrome 弹幕扩展或 `/overlay` 独立字幕屏，支持 9:16 竖屏透明与无绿边绿幕抠像。
+            电脑开播可搭配内置 Chrome 弹幕扩展（位于工程目录 apps/pc-live-extension）与独立字幕屏，支持 9:16 竖屏透明与无绿边绿幕抠像，并采用只读字幕令牌保障安全。
           </div>
           <div class="row">
             <button class="btn btn-sm" @click="openOverlay('vertical', 'transparent', 'bottom', 0)">9:16 透明字幕屏</button>
@@ -302,7 +303,9 @@
             <textarea v-model="clipForm.text" class="textarea" rows="2"></textarea>
           </div>
         </div>
-        <button class="btn btn-primary btn-sm" @click="createAudioClip">生成并加入语音库</button>
+        <button class="btn btn-primary btn-sm" :disabled="clipSubmitting" @click="createAudioClip">
+          {{ clipSubmitting ? '合成中...' : '生成并加入语音库' }}
+        </button>
 
         <div class="table-wrap">
           <table class="data-table">
@@ -593,6 +596,7 @@ const cloneName = ref('展厅店长原声')
 const cloneFile = ref<File | null>(null)
 const cloneSubmitting = ref(false)
 const polishSubmitting = ref(false)
+const clipSubmitting = ref(false)
 const clipForm = reactive({ name: '', clip_type: 'loop', text: '欢迎来到静界门窗展厅，现场实景展示三玻两腔隔音窗，周六可预约免费上门量尺哦！' })
 const groupForm = reactive({ name: '', clip_type: 'loop', play_mode: 'sequential', clip_ids: [] as number[] })
 
@@ -650,8 +654,8 @@ async function openOverlay(layout: string, bg: string, pos: string, controls: nu
     if (!pairInfo.value || pairInfo.value.scene_id !== pairSceneId.value) {
       pairInfo.value = await api.post('/api/v1/device/live/pair', { scene_id: pairSceneId.value })
     }
-    const token = encodeURIComponent(pairInfo.value.device_token)
-    const url = `/overlay?scene_id=${pairInfo.value.scene_id}&token=${token}&layout=${layout}&bg=${bg}&pos=${pos}&controls=${controls}`
+    const overlayTok = encodeURIComponent(pairInfo.value.overlay_token || pairInfo.value.device_token)
+    const url = `/overlay?scene_id=${pairInfo.value.scene_id}&token=${overlayTok}&layout=${layout}&bg=${bg}&pos=${pos}&controls=${controls}`
     window.open(url, '_blank')
   } catch (e: any) {
     pushToast(e.message || '打开字幕屏失败', 'error')
@@ -777,13 +781,17 @@ async function submitCloneVoice() {
 }
 
 async function createAudioClip() {
+  if (clipSubmitting.value) return
+  clipSubmitting.value = true
   try {
-    await api.post('/api/v1/merchant/live/audio-clips', clipForm, { idempotent: true })
+    await api.post('/api/v1/merchant/live/audio-clips', clipForm, { idempotencyKey: makeIdempotencyKey('live_clip') })
     pushToast('讲解语音已合成入库', 'success')
     clipForm.name = ''
     await Promise.all([loadAll(), refreshMerchantSummary()])
   } catch (e: any) {
     pushToast(e.message || '语音合成失败', 'error')
+  } finally {
+    clipSubmitting.value = false
   }
 }
 

@@ -85,9 +85,10 @@ const taskId = ref('')
 const scene = ref('')
 
 async function loadOverview() {
+  const tid = taskId.value.trim()
   overview.value = await api.get('/api/v1/merchant/finance/overview', {
-    range: range.value,
-    task_id: taskId.value.trim(),
+    range: tid ? '' : range.value,
+    task_id: tid,
     app_code: scene.value,
   })
 }

@@ -9,6 +9,7 @@ import secrets
 from threading import RLock
 from typing import Annotated, Literal
 
+from anyio import CancelScope
 from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, ValidationError
@@ -18,9 +19,9 @@ from starlette.concurrency import run_in_threadpool
 
 from . import core
 from .core import BusinessError, Merchant, check_app, fail, now, session, stamp, transaction
-from .identity import authenticate as merchant_login
-from .live_models import (AudioGroup, Clip, Device, DeviceEvent, KeywordGroup, Product, Scene, add,
-                          owned, pairing_code, public)
+from .identity import OVERLAY_PREFIX, authenticate as merchant_login
+from .live_models import (AudioGroup, Clip, Device, DeviceEvent, KeywordGroup, OverlayToken,
+                          Product, Scene, add, owned, pairing_code, public)
 from .live_service import SceneEngine, settings
 from .media_access import signed_links
 
@@ -70,8 +71,17 @@ def validate_scene(db, scene):
     return merchant
 
 
-def authenticate(db, scene_id, token):
-    device = db.scalar(select(Device).filter_by(token_digest=digest(token), scene_id=scene_id))
+def authenticate(db, scene_id, token, observer=False):
+    stmt = select(Device).where(Device.scene_id == scene_id)
+    if token.startswith(OVERLAY_PREFIX):
+        if not observer:
+            fail(10003, "字幕令牌仅允许连接字幕屏")
+        stmt = stmt.join(OverlayToken).where(
+            OverlayToken.token_digest == digest(token), OverlayToken.scope == "overlay",
+        )
+    else:
+        stmt = stmt.where(Device.token_digest == digest(token))
+    device = db.scalar(stmt)
     if not device or device.expires_at <= stamp():
         fail(10001, "设备未配对或授权已失效")
     scene = owned(db, Scene, device.merchant_id, scene_id)
@@ -96,10 +106,13 @@ def pair(body: Pair, request: Request, db: DB):
     scene.pair_code = pairing_code()
     device = add(db, Device, scene.merchant_id, scene_id=scene.id, token_digest=digest(token),
                  expires_at=(now() + timedelta(days=30)).isoformat(timespec="seconds"))
-    return {"device_token": token, "scene_id": scene.id, "expires_at": device.expires_at,
+    overlay_token = OVERLAY_PREFIX + secrets.token_urlsafe(32)
+    db.add(OverlayToken(device_id=device.id, token_digest=digest(overlay_token), scope="overlay"))
+    return {"device_token": token, "overlay_token": overlay_token,
+            "scene_id": scene.id, "expires_at": device.expires_at,
             "bundle_url": f"{ROOT}/scenes/{scene.id}/bundle",
             "ws_url": f"/ws/device/live/{scene.id}?token={token}",
-            "overlay_url": (f"/overlay?scene_id={scene.id}&token={token}"
+            "overlay_url": (f"/overlay?scene_id={scene.id}&token={overlay_token}"
                             "&layout=vertical&bg=green&pos=bottom&controls=1")}
 
 
@@ -193,7 +206,8 @@ class Player:
     def receive(self, kind, data, delay=0):
         if self.observer:
             if kind in ("playback_start", "REPLY_READY"):
-                self.emit("playback_start", data)
+                # Subtitles never need a signed URL or an internal billing identifier.
+                self.emit("playback_start", {k: data[k] for k in ("kind", "title", "text", "duration_ms") if k in data})
             elif kind == "REMOTE_CONTROL":
                 self.emit("state", {"human_takeover": data["action"] == "pause"})
             return
@@ -335,11 +349,11 @@ def ws_event(scene_id, token, event):
             fail(40001, "不支持的直播事件")
 
 
-def connected_merchant(scene_id, token):
+def connected_merchant(scene_id, token, observer=False):
     # A fresh, read-only session observes token expiry and grant changes without taking
     # the writer lock used for billable events.
     with Session(core.engine) as db:
-        merchant, _ = authenticate(db, scene_id, token)
+        merchant, _ = authenticate(db, scene_id, token, observer)
         return merchant.id
 
 
@@ -351,7 +365,7 @@ async def send_loop(socket, player, key, token):
         except TimeoutError:
             msg = None
         # Check *after* the delay/queue wait, including for write-only OBS subscribers.
-        if await run_in_threadpool(connected_merchant, scene_id, token) != mid:
+        if await run_in_threadpool(connected_merchant, scene_id, token, player.observer) != mid:
             fail(10003)
         if msg:
             # A stop may have cleared the queue while authorization was being checked.
@@ -364,8 +378,14 @@ async def receive_loop(socket, player, scene_id, token):
     while True:
         try:
             event = await socket.receive_json()
-            if not isinstance(event, dict) or player.observer and event.get("type") != "HEARTBEAT":
+            if not isinstance(event, dict):
                 fail(40001, "无效的设备事件")
+            if player.observer:
+                if event.get("type") == "HEARTBEAT":
+                    player.emit("HEARTBEAT", {"scene_id": scene_id})
+                else:
+                    player.emit("ERROR", {"code": 10003, "message": "字幕屏只允许观流"})
+                continue
             result = await run_in_threadpool(ws_event, scene_id, token, event)
             if event["type"] == "HEARTBEAT":
                 player.emit("HEARTBEAT", {"scene_id": scene_id})
@@ -384,9 +404,9 @@ async def receive_loop(socket, player, scene_id, token):
 @router.websocket("/ws/device/live/{scene_id}")
 async def live_socket(socket: WebSocket, scene_id: int, token: str = "", overlay: bool = False):
     try:
-        mid = await run_in_threadpool(connected_merchant, scene_id, token)
-    except BusinessError:
-        await socket.close(code=4401)
+        mid = await run_in_threadpool(connected_merchant, scene_id, token, overlay)
+    except BusinessError as exc:
+        await socket.close(code=4403 if exc.code == 10003 else 4401)
         return
     player = Player(observer=overlay)
     key = (mid, scene_id)
@@ -412,7 +432,9 @@ async def live_socket(socket: WebSocket, scene_id: int, token: str = "", overlay
         player.clear()
         for worker in workers:
             worker.cancel()
-        await asyncio.gather(*workers, return_exceptions=True)
+        # A disconnect can cancel the parent while its sibling socket worker is exiting.
+        with CancelScope(shield=True):
+            await asyncio.gather(*workers, return_exceptions=True)
 
 
 @router.get("/overlay", response_class=HTMLResponse)

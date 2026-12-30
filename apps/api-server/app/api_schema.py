@@ -4,7 +4,7 @@ from copy import deepcopy
 from .core import ERRORS
 
 
-def install_schema(service, public, required):
+def install_schema(service, public, required, customer_prefix):
     generate = service.openapi
 
     def schema():
@@ -33,7 +33,7 @@ def install_schema(service, public, required):
                     spec["security"] = [{"DeviceBearer": []}]
                 elif path.endswith("/webhook/event"):
                     spec["security"] = [{"BearerAuth": []}, {"WebhookToken": []}]
-                elif path not in public:
+                elif path not in public and not path.startswith(customer_prefix):
                     spec["security"] = [{"BearerAuth": []}]
                 params = spec.setdefault("parameters", [])
                 if not any(p.get("name", "").lower() == "x-brand-host" for p in params):

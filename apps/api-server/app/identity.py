@@ -53,6 +53,18 @@ def principal(db, user, operator=None):
     return who
 
 
+OVERLAY_PREFIX = "overlay."
+
+
+def reject_overlay(request: Request):
+    """The observer capability is accepted exclusively by the live subtitle socket."""
+    bearer = request.headers.get("authorization", "").partition(" ")[2].strip()
+    tokens = (bearer, request.headers.get("x-webhook-token", ""),
+              request.query_params.get("token", ""), request.query_params.get("overlay_token", ""))
+    if any(value.startswith(OVERLAY_PREFIX) for value in tokens):
+        fail(10003, "字幕令牌仅允许连接字幕屏")
+
+
 def authenticate(db, request: Request):
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer":
@@ -198,6 +210,24 @@ def bootstrap(db):
         return seed(db)
 
 
+def demo_merchants(db):
+    """Upgrade only the named demo identities, never infer eligibility from an empty grant list."""
+    if not demo_mode():
+        return []
+    codes = list(CATALOG)
+    for agent in db.scalars(select(Agent).join(User).where(
+            User.role == "agent", User.username.in_(("agent_normal", "agent_oem")))):
+        if agent.allowed_app_codes != codes:
+            agent.allowed_app_codes = codes
+    shops = list(db.scalars(select(Merchant).join(User).where(
+        User.role == "merchant", User.username.in_(("coffee_direct", "window_oem"))).order_by(Merchant.id)))
+    for shop in shops:
+        if shop.authorized_app_codes != codes:
+            shop.grant(codes)
+    db.flush()
+    return shops
+
+
 def seed(db):
     if not demo_mode():
         raise RuntimeError("当前环境禁止初始化演示账号")
@@ -213,15 +243,15 @@ def seed(db):
         db.add(agent)
         db.flush()
     shops = []
-    for name, title, balance, codes in (
-        ("coffee_direct", "拾光咖啡（直属演示店）", "10000", ["matrix", "live", "geo", "crm"]),
-        ("window_oem", "静界门窗展厅（贴牌代理店）", "8000", ["matrix", "live", "store_qr"]),
+    for name, title, balance in (
+        ("coffee_direct", "拾光咖啡（直属演示店）", "10000"),
+        ("window_oem", "静界门窗展厅（贴牌代理店）", "8000"),
     ):
         u = User(username=name, role="merchant", password_hash=password_hash(DEMO_PASSWORDS[name]))
         shop = Merchant(user=u, name=title, storage_limit_mb=5120, credit_balance=parse_points(balance),
                         owner_type="direct" if not shops else "oem_agent", agent_id=agent.id if shops else None,
                         expires_at=(now() + timedelta(days=365)).isoformat(timespec="seconds"))
-        shop.grant(codes)
+        shop.grant(list(CATALOG))
         db.add(shop)
         db.flush()
         shops.append(shop)

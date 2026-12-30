@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .assets import get_asset, reference
+from .billing_queries import history_agent_id
 from .core import Actor, BusinessError, Merchant, actor, beijing, check_app, fail, now, page as paginate, session
 from .matrix_models import (
     Account, AccountGroup, Binding, ItemGroup, MatrixPolicy, PublishItem, PublishPlan, PublishRecord,
@@ -409,7 +410,7 @@ def record_data(row):
             "detail": row.reason or "模拟发布完成，未向平台发送内容"}
 
 
-def dispatch(db, mid, batch, index, slot, snapshot, current, *, plan_id=None,
+def dispatch(db, mid, batch, index, slot, snapshot, current, *, agent_id, plan_id=None,
              pending=False, cancel_reason=None):
     # All published content comes from the snapshot. The mutable item only keeps stock counters.
     payload = {**slot, "asset_ids": snapshot["asset_ids"], "media_type": snapshot["media_type"],
@@ -424,7 +425,8 @@ def dispatch(db, mid, batch, index, slot, snapshot, current, *, plan_id=None,
         current.used_count += 1
         if pending:
             status, reason = "pending_verify", "模拟平台回执待核对，禁止自动重发"
-    return add(db, PublishRecord(merchant_id=mid, batch_id=batch, slot_index=index, plan_id=plan_id,
+    return add(db, PublishRecord(merchant_id=mid, agent_id=agent_id, batch_id=batch,
+                                 slot_index=index, plan_id=plan_id,
                                  account_id=slot["account_id"], item_id=snapshot["id"],
                                  payload_json=payload, status=status, reason=reason))
 
@@ -443,7 +445,8 @@ def immediate(body: Immediate, db: DB, user: User):
     records = []
     for i, slot in enumerate(preview["matches"]):
         key = slot["item_id"]
-        row = dispatch(db, mid, batch, i, slot, items[key], stock[key], pending=slot["account_id"] == target)
+        row = dispatch(db, mid, batch, i, slot, items[key], stock[key],
+                       agent_id=user.agent_id, pending=slot["account_id"] == target)
         records.append(record_data(row))
     return {"batch_id": batch, "records": records}
 
@@ -465,7 +468,7 @@ def create_plan(body: PlanIn, db: DB, user: User):
     settings = body.model_dump(mode="json")
     if body.schedule_type == "once":
         settings["run_at"] = slots[0]["scheduled_at"]
-    plan = add(db, PublishPlan(merchant_id=mid, batch_id="plan_" + uuid4().hex,
+    plan = add(db, PublishPlan(merchant_id=mid, agent_id=user.agent_id, batch_id="plan_" + uuid4().hex,
                                settings_json=settings,
                                members_snapshot_json=members, items_snapshot_json=snapshots,
                                schedule_json=slots, next_run_at=slots[0]["scheduled_at"]))
@@ -476,9 +479,11 @@ def create_plan(body: PlanIn, db: DB, user: User):
 
 @router.get("/publish/plans")
 def plans(db: DB, user: User, page: int = 1, page_size: int = 20):
-    rows = db.scalars(select(PublishPlan).where(
-        PublishPlan.merchant_id == user.merchant_id
-    ).order_by(PublishPlan.id.desc()))
+    stmt = select(PublishPlan).where(PublishPlan.merchant_id == user.merchant_id)
+    agent_id = history_agent_id(db, user)
+    if agent_id is not None:
+        stmt = stmt.where(PublishPlan.agent_id == agent_id)
+    rows = db.scalars(stmt.order_by(PublishPlan.id.desc()))
     return paginate([plan_data(row) for row in rows], page, page_size)
 
 
@@ -486,6 +491,9 @@ def plans(db: DB, user: User, page: int = 1, page_size: int = 20):
 def records(db: DB, user: User, batch_id: str | None = None, account_id: int | None = None,
             status: Status | None = None, page: int = 1, page_size: int = 20):
     stmt = select(PublishRecord).where(PublishRecord.merchant_id == user.merchant_id)
+    agent_id = history_agent_id(db, user)
+    if agent_id is not None:
+        stmt = stmt.where(PublishRecord.agent_id == agent_id)
     for column, value in [(PublishRecord.batch_id, batch_id), (PublishRecord.account_id, account_id),
                           (PublishRecord.status, status)]:
         if value is not None:
@@ -528,7 +536,7 @@ def run_due_plans(db: Session, at: datetime | None = None) -> int:
                 # Never catch up a missed daily window by flooding the next one.
                 cancel_reason = "已错过计划发布时段，未提交平台"
             dispatch(db, mid, plan.batch_id, index, slot, snapshots[item.id], item, plan_id=plan.id,
-                     cancel_reason=cancel_reason)
+                     agent_id=plan.agent_id, cancel_reason=cancel_reason)
             count += 1
             plan.completed_count += 1
             if plan.completed_count == len(slots):

@@ -29,6 +29,7 @@ class Voice(Owned, Base):
 
 class Clip(Owned, Base):
     __tablename__ = "live_audio_clips"
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id"))
     name: Mapped[str]
     clip_type: Mapped[str]
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
@@ -89,6 +90,7 @@ class Scene(Owned, Base):
 
 class Reply(Owned, Base):
     __tablename__ = "live_reply_library"
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id"))
     __table_args__ = (UniqueConstraint("merchant_id", "scene_id", "cache_key"),)
     scene_id: Mapped[int] = mapped_column(index=True)
     cache_key: Mapped[str]
@@ -135,6 +137,13 @@ class Device(Owned, Base):
     expires_at: Mapped[str]
 
 
+class OverlayToken(Base):
+    __tablename__ = "live_overlay_tokens"
+    device_id: Mapped[int] = mapped_column(ForeignKey("live_devices.id", ondelete="CASCADE"), primary_key=True)
+    token_digest: Mapped[str] = mapped_column(unique=True)
+    scope: Mapped[str] = mapped_column(default="overlay")
+
+
 class DeviceEvent(Owned, Base):
     """A reconnect/retry with the same event timestamp must not trigger another charge."""
     __tablename__ = "live_device_events"
@@ -164,5 +173,5 @@ def add(db: Session, model, mid: int, **fields):
 
 
 def public(row):
-    private = {"merchant_id", "provider_voice_id", "token_digest", "cache_key"}
+    private = {"merchant_id", "agent_id", "provider_voice_id", "token_digest", "cache_key"}
     return {col.name: getattr(row, col.name) for col in row.__table__.columns if col.name not in private}

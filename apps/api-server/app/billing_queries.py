@@ -156,6 +156,9 @@ def _ledger_rows(db, user, query, model):
             .outerjoin(Agent, model.agent_id == Agent.id))
     if user.role == "merchant":
         stmt = stmt.where(model.merchant_id == user.merchant_id)
+        # Match the single-task header. A drill-down into a particular entry keeps its own dates.
+        if query.task_id and not (query.start_date or query.end_date or query.scene or query.business_id or query.keyword):
+            query.period = None
     agent_id = history_agent_id(db, user)
     if agent_id is not None:
         stmt = stmt.where(model.agent_id == agent_id)
@@ -260,13 +263,10 @@ def trends(db: Session, merchant_ids: list[int] | None, days: int, *, agent_id: 
 @router.get("/api/v1/merchant/finance/overview")
 def finance(db: DB, user: User, query: Filter):
     scoped = _expenses([user.merchant_id], history_agent_id(db, user))
-    if not (query.period or query.start_date or query.end_date or query.task_id):
-        query.period = "7d"
+    if not (query.start_date or query.end_date):
+        # 任务详情会携带工作台的预设周期。只有显式日期才能限定该任务的入账日。
+        query.period = None if query.task_id else (query.period or "7d")
     stmt = _filter_ledger(scoped, query, MerchantLedger)
-    if query.task_id:
-        # 日期、应用等条件先定位本租户的任务。单任务表头始终显示完整扣退，避免跨日只算退回。
-        matches = stmt.with_only_columns(MerchantLedger.task_id)
-        stmt = scoped.where(MerchantLedger.task_id.in_(matches))
     totals = Totals()
     by_app = {}
     for row in db.scalars(stmt):

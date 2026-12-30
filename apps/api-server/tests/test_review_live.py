@@ -99,7 +99,9 @@ def test_resume_or_player_report_releases_waiting_reply(resume):
 
 def test_pair_returns_ready_to_use_overlay_url(client, shop):
     binding = pair(client, shop)
-    expected = (f"/overlay?scene_id={shop[1]}&token={binding['device_token']}"
+    assert binding["overlay_token"] != binding["device_token"]
+    assert binding["device_token"] not in binding["overlay_url"]
+    expected = (f"/overlay?scene_id={shop[1]}&token={binding['overlay_token']}"
                 "&layout=vertical&bg=green&pos=bottom&controls=1")
     assert binding["overlay_url"] == expected
     html = client.get(expected)

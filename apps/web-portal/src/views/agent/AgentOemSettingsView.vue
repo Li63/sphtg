@@ -82,6 +82,34 @@
         </div>
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>贴牌 GEO 优化系统桥接配置（独立服务或共用平台引擎）</span>
+        <button class="btn btn-primary btn-sm" @click="saveGeoBridge">保存 GEO 桥接</button>
+      </div>
+      <div class="form-grid">
+        <div class="form-field">
+          <label>GEO 服务地址</label>
+          <input v-model="geoBridge.server_url" class="input mono" placeholder="http://127.0.0.1:8200" />
+        </div>
+        <div class="form-field">
+          <label>运行模式</label>
+          <select v-model="geoBridge.mode" class="select">
+            <option value="embedded_live">在线无缝内嵌</option>
+            <option value="builtin_demo">离线聚合演示</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label>桥接密钥（留空不变，当前：{{ geoBridge.bridge_secret_masked || '继承平台' }}）</label>
+          <input v-model="geoBridge.bridge_secret" type="password" class="input mono" placeholder="选填" />
+        </div>
+        <div class="form-field">
+          <label>租户前缀</label>
+          <input v-model="geoBridge.tenant_prefix" class="input mono" placeholder="oem_geo_" />
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -104,6 +132,13 @@ const brand = reactive<any>({
 })
 
 const projectConfigs = ref<any[]>([])
+const geoBridge = reactive<any>({
+  server_url: 'http://127.0.0.1:8200',
+  mode: 'embedded_live',
+  bridge_secret: '',
+  bridge_secret_masked: '',
+  tenant_prefix: 'oem_geo_',
+})
 
 async function loadAll() {
   try {
@@ -116,8 +151,29 @@ async function loadAll() {
       ...c,
       bailian_api_key: '',
     }))
+    try {
+      const g = await api.get('/api/v1/agent/oem/geo-bridge/config')
+      Object.assign(geoBridge, g || {}, { bridge_secret: '' })
+    } catch {
+      // ignore before pkg4 backend
+    }
   } catch (e: any) {
     pushToast(e.message || '加载贴牌设置失败', 'error')
+  }
+}
+
+async function saveGeoBridge() {
+  try {
+    await api.put('/api/v1/agent/oem/geo-bridge/config', {
+      server_url: geoBridge.server_url,
+      mode: geoBridge.mode,
+      tenant_prefix: geoBridge.tenant_prefix,
+      bridge_secret: geoBridge.bridge_secret || undefined,
+    })
+    pushToast('贴牌 GEO 桥接配置已保存', 'success')
+    await loadAll()
+  } catch (e: any) {
+    pushToast(e.message || '保存 GEO 桥接失败', 'error')
   }
 }
 

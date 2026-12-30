@@ -447,6 +447,12 @@ class Refund(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+def check_refund_environment():
+    # Check before idempotency replay as well as at the route boundary.
+    if os.getenv("LAIKE_ENV", "dev").strip().lower() not in {"dev", "development", "test", "local"}:
+        fail(10003, "当前环境已禁用模拟退回")
+
+
 def _allow_simulation(db, merchant, task):
     override = os.getenv("LAIKE_ALLOW_REFUND_SIMULATE")
     if override is not None:
@@ -469,6 +475,7 @@ def _allow_simulation(db, merchant, task):
 
 @router.post("/api/v1/merchant/tasks/{task_id}/refund-simulate")
 def simulate_refund(task_id: str, body: Refund, db: DB, user: User):
+    check_refund_environment()
     task = task_for_merchant(db, user.merchant_id, task_id)
     if not _allow_simulation(db, user.merchant, task):
         fail(10003, "当前环境已禁用模拟退回")
@@ -499,6 +506,8 @@ def seed_catalog(db: Session):
         ("live", "tts", "qwen3-tts-flash", "直播配音合成", "call", "3.00", 0, {}),
         ("live", "voice_clone", "qwen-voice-enrollment", "直播声音克隆", "call", "50.00", 0, {}),
         ("live", "tts", DEFAULT_VC_MODEL, "直播克隆音色配音", "call", "5.00", 0, {}),
+        ("group_buy", "video_compose", "ffmpeg", "团购视频合成", "item", "10.00", 0, {}),
+        ("nfc", "video_make", "ffmpeg", "碰一碰视频制作", "item", "10.00", 0, {}),
     ]
     existing = set(db.execute(select(Spec.app_code, Spec.service_type, Spec.model_code)).tuples())
     for app, service, model, label, unit, price, refs, options in specs:

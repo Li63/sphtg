@@ -44,7 +44,10 @@ def test_workspace_filters_authorizations_assets_and_help(client, login):
     base = "/api/v1/merchant"
     workspace = base + "/workspace"
     result = data(client.get(workspace, headers=shop))
-    assert set(result["authorized_app_codes"]) == {"matrix", "live", "geo", "crm"}
+    assert result["authorized_app_codes"] == [
+        "matrix", "live", "store_qr", "nfc", "digital_human", "crm", "viral_clone", "moments_ad",
+        "geo", "geo_city", "group_buy", "shop_review", "short_drama", "ecom_detail", "map_leads",
+    ]
     assert result["credit_balance"] == "10000.00" and result["period_refunded_points"] == "960.00"
     assert result["trends"]["7d"] == result["trends"]["30d"][-7:]
     assert sum(Decimal(day["net_points"]) for day in result["trends"]["7d"]) == Decimal("480.00")

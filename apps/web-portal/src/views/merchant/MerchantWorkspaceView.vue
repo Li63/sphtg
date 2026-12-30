@@ -161,21 +161,39 @@ const trendRows = computed(() => {
   return map[trendRange.value] || ws.value?.trend || []
 })
 
+const APP_ROUTE_MAP: Record<string, string> = {
+  matrix: '/merchant/matrix',
+  live: '/merchant/live',
+  group_buy: '/merchant/group-buy',
+  store_qr: '/merchant/store-qr',
+  nfc: '/merchant/nfc',
+  digital_human: '/merchant/digital-human',
+  viral_clone: '/merchant/viral-clone',
+  shop_review: '/merchant/shop-review',
+  short_drama: '/merchant/short-drama',
+  ecom_detail: '/merchant/ecom-detail',
+  crm: '/merchant/crm',
+  map_leads: '/merchant/map-leads',
+  moments_ad: '/merchant/moments-ad',
+  geo: '/merchant/geo',
+  geo_city: '/merchant/geo-city',
+}
+
 function isReadyApp(code: string) {
-  return ['matrix', 'live', 'geo'].includes(code)
+  return Boolean(APP_ROUTE_MAP[code])
 }
 
 function appTag(code: string) {
-  if (code === 'matrix' || code === 'live') return '一期可用'
-  if (code === 'geo') return '复用入口'
-  return '后续期次'
+  if (code === 'geo' || code === 'geo_city') return '内嵌引擎'
+  if (code === 'store_qr' || code === 'crm') return '免算力'
+  if (APP_ROUTE_MAP[code]) return '可用'
+  return '规划中'
 }
 
 function enterApp(code: string) {
-  if (code === 'matrix') router.push('/merchant/matrix')
-  else if (code === 'live') router.push('/merchant/live')
-  else if (code === 'geo') router.push('/merchant/geo')
-  else pushToast(`应用「${code}」已列入二/三期排期，当前已预留授权位`, 'info')
+  const target = APP_ROUTE_MAP[code]
+  if (target) router.push(target)
+  else pushToast(`应用「${code}」暂未配置入口路由`, 'info')
 }
 
 function enterFirstAuthorizedApp() {

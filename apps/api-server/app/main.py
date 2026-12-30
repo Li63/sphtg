@@ -1,4 +1,4 @@
-"""FastAPI P0 service. Long matrix jobs commit precharges before starting media work."""
+"""FastAPI service. Long media jobs commit precharges before starting media work."""
 import asyncio
 import hashlib
 import json
@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import assets, billing, core, identity, live, matrix, organizations, overview
+from . import customer_public, group_buy, group_buy_content, group_buy_distribution, group_buy_members, nfc, offline, store_qr
 from .api_schema import install_schema
 from .privacy import install_filters
 from .media_access import authorize, signed_links
@@ -25,14 +26,22 @@ from .core import BusinessError, Receipt, check_app, fail
 install_filters()
 log = logging.getLogger("laike")
 REQUIRED = ("/credits/adjust", "/refund-simulate", "/matrix/generations", "/matrix/mashups",
-            "/publish/immediate", "/publish/plans", "/live/config/ai-polish", "/live/voices/clone")
-MATRIX_JOBS = {"/api/v1/merchant/matrix/generations", "/api/v1/merchant/matrix/mashups"}
+            "/publish/immediate", "/publish/plans", "/live/config/ai-polish", "/live/voices/clone",
+            "/customer/group-buy/orders", "/points/redeem", "/recharge", "/group-buy/videos/compose",
+            "/group-buy/publish-tasks")
+MEDIA_JOBS = {"/api/v1/merchant/matrix/generations", "/api/v1/merchant/matrix/mashups",
+              "/api/v1/merchant/group-buy/videos/compose"}
 PUBLIC = {"/api/v1/health", "/api/v1/public/brand-config", "/api/v1/auth/login"}
 
 
 def initialize():
-    core.Base.metadata.create_all(core.engine)
+    # Serialize first-time schema creation across workers. SQLite otherwise commits every DDL
+    # statement separately. Keep the schema even when deployment credentials still need setup.
     with core.transaction() as db:
+        core.Base.metadata.create_all(db.connection())
+    with core.transaction() as db:
+        matrix.migrate_history(db)
+        offline.migrate(db)
         demo_shops = identity.bootstrap(db)
         if db.get(matrix.MatrixPolicy, 1) is None:
             matrix.seed(db)
@@ -41,10 +50,19 @@ def initialize():
             live.seed(db, *demo_shops)
         else:
             billing.seed_catalog(db)
+        for merchant in identity.demo_merchants(db):
+            group_buy_distribution.seed(db, merchant)
+            group_buy.seed(db, merchant)
+            group_buy_members.seed(db, merchant)
+            group_buy_content.seed(db, merchant)
+            store_qr.seed(db, merchant)
+            nfc.seed(db, merchant)
+        matrix.recover_pending_tasks(db)
 
 
 def execute_plans():
     with core.transaction() as db:
+        matrix.recover_pending_tasks(db)
         matrix.run_due_plans(db)
 
 
@@ -74,19 +92,26 @@ async def lifespan(app):
 
 
 def prepare(request, db, path, write):
-    core.begin(db, write=write and path not in MATRIX_JOBS)
+    identity.reject_overlay(request)
+    if request.method == "POST" and path.endswith("/refund-simulate"):
+        billing.check_refund_environment()
+    core.begin(db, write=write and path not in MEDIA_JOBS)
     user = None
     hook = path.endswith("/webhook/event") and not request.headers.get("authorization")
     if path.startswith("/media/"):
         user = authorize(db, request, path)
+    elif path.startswith(customer_public.PREFIX):
+        customer_public.identify(request, db)
     elif path not in PUBLIC and not path.startswith("/api/v1/device/") and not hook:
         user = identity.authenticate(db, request)
         parts = path.strip("/").split("/")
         role = parts[2] if len(parts) > 2 else ""
         if role in {"admin", "agent", "merchant"} and role != user.role:
             fail(10003)
-        if role == "merchant" and len(parts) > 3 and parts[3] in identity.CATALOG:
-            check_app(db, user.merchant, parts[3])
+        if role == "merchant" and len(parts) > 3:
+            app_code = parts[3].replace("-", "_")
+            if app_code in identity.CATALOG:
+                check_app(db, user.merchant, app_code)
         if path.startswith("/api/v1/agent/oem/") and user.agent.agent_type != "oem":
             fail(10003)
     request.state.actor = user
@@ -131,12 +156,18 @@ def replay(db, rid, payload, status):
 async def handle(request, call_next, db, path, rid):
     write = request.method not in {"GET", "HEAD", "OPTIONS"}
     slot = await asyncio.to_thread(prepare, request, db, path, write)
+    customer_body = None
+    if path.startswith(customer_public.PREFIX) and db.info["idempotency_key"]:
+        slot, customer_body = await customer_public.receipt_slot(request, path, db.info["idempotency_key"])
     if slot:
         digest = await fingerprint(request, path)
         prior = core.prior_receipt(db, slot, digest)
         if prior:
+            if customer_body is not None:
+                await asyncio.to_thread(customer_public.check_replay, db, path, customer_body,
+                                        prior.payload.get("data") or {})
             return replay(db, rid, prior.payload, prior.status), False
-        if path in MATRIX_JOBS:
+        if path in MEDIA_JOBS:
             # The route claims the key under the precharge lock and completes it with the asset.
             db.info["submission"] = (slot, digest)
             db.rollback()
@@ -170,13 +201,14 @@ async def request_context(request: Request, call_next):
     commit = False
     try:
         # Wait outside the executor, so a burst of writers cannot starve the committing worker.
-        short_write = request.method not in {"GET", "HEAD", "OPTIONS"} and path not in MATRIX_JOBS
+        short_write = request.method not in {"GET", "HEAD", "OPTIONS"} and path not in MEDIA_JOBS
         gate = request.app.state.writer if short_write else nullcontext()
         async with gate:
             try:
                 response, commit = await handle(request, call_next, db, path, rid)
             finally:
                 await asyncio.to_thread(core.finalize, db, commit)
+        customer_public.set_cookie(request, db, response)
         return response
     except BusinessError as exc:
         return respond(rid, exc.data, code=exc.code, message=exc.message, status=exc.status)
@@ -200,10 +232,11 @@ def create_app():
     def health():
         return {"status": "healthy", "time": core.stamp()}
 
-    for module in (identity, organizations, overview, billing, assets, matrix, live):
+    for module in (identity, organizations, overview, billing, assets, matrix, live, group_buy, group_buy_members,
+                   group_buy_distribution, group_buy_content, store_qr, nfc, customer_public):
         service.include_router(module.router)
     service.mount("/media", StaticFiles(directory=core.MEDIA), name="media")
-    install_schema(service, PUBLIC, REQUIRED)
+    install_schema(service, PUBLIC, REQUIRED, customer_public.PREFIX)
     return service
 
 

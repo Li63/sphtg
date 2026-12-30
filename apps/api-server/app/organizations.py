@@ -360,8 +360,9 @@ def safe_settings(db, config, platform=False):
 
 
 def app_data(db, row):
+    phase = {"live": "P0", "matrix": "P0", "group_buy": "P1", "store_qr": "P1", "nfc": "P1"}
     return {"app_code": row.app_code, "display_name": row.display_name, "description": row.description,
-            "billable": row.billable, "phase": "P0" if row.app_code in ("live", "matrix") else "预留",
+            "billable": row.billable, "phase": phase.get(row.app_code, "预留"),
             "service_config": safe_settings(db, row.service_config, platform=True),
             "service_note": "按规格计费" if row.billable else "仅需应用授权，无计价行"}
 

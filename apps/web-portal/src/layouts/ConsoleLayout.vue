@@ -120,7 +120,9 @@ import {
   LayoutDashboard, Users, Building2, AppWindow, Coins, FileSpreadsheet,
   Palette, Film, Radio, FolderOpen, ListChecks, Wallet, HelpCircle,
   PanelLeftClose, PanelLeftOpen, Calendar, HardDrive, RefreshCw,
-  Sun, Moon, Maximize2, User, LogOut, X, Globe
+  Sun, Moon, Maximize2, User, LogOut, X, Globe, ShoppingBag, QrCode,
+  Wifi, UserCheck, Flame, Store, Clapperboard, Image, Contact,
+  MapPin, Megaphone, Settings, Map, Layers
 } from 'lucide-vue-next'
 import {
   session, applyDark, refreshMerchantSummary, logout, exitImpersonate, registerTab, closeTab
@@ -162,6 +164,7 @@ const navGroups = computed(() => {
         label: '应用与底价',
         items: [
           { path: '/admin/apps-pricing', title: '应用中心与定价', icon: AppWindow },
+          { path: '/admin/templates', title: '创作模板库', icon: Layers },
         ],
       },
     ]
@@ -190,38 +193,60 @@ const navGroups = computed(() => {
   }
 
   // Merchant portal: strictly honor authorized_app_codes (empty means zero authorized apps)
-  const apps: any[] = []
   const codes = authorizedCodes.value
-  if (codes.includes('matrix')) {
-    apps.push({ path: '/merchant/matrix', title: '短视频矩阵', icon: Film, tag: 'P0' })
-  }
-  if (codes.includes('live')) {
-    apps.push({ path: '/merchant/live', title: '实景无人直播', icon: Radio, tag: 'P0' })
-  }
-  if (codes.includes('geo')) {
-    apps.push({ path: '/merchant/geo', title: 'GEO 优化系统', icon: Globe, tag: '复用' })
-  }
-  return [
+  const has = (c: string) => codes.includes(c)
+
+  const localTradeApps = [
+    has('live') && { path: '/merchant/live', title: '实景无人直播', icon: Radio },
+    has('group_buy') && { path: '/merchant/group-buy', title: '视频号团购', icon: ShoppingBag },
+    has('store_qr') && { path: '/merchant/store-qr', title: '视频号爆店码', icon: QrCode },
+    has('nfc') && { path: '/merchant/nfc', title: 'NFC 碰一碰', icon: Wifi },
+  ].filter(Boolean)
+
+  const contentApps = [
+    has('matrix') && { path: '/merchant/matrix', title: '短视频矩阵', icon: Film },
+    has('digital_human') && { path: '/merchant/digital-human', title: 'AI 数字人克隆', icon: UserCheck },
+    has('viral_clone') && { path: '/merchant/viral-clone', title: '一键追爆', icon: Flame },
+    has('shop_review') && { path: '/merchant/shop-review', title: 'AI 探店视频', icon: Store },
+    has('short_drama') && { path: '/merchant/short-drama', title: 'AI 短剧带货', icon: Clapperboard },
+    has('ecom_detail') && { path: '/merchant/ecom-detail', title: 'AI 电商详情页', icon: Image },
+  ].filter(Boolean)
+
+  const growthApps = [
+    has('crm') && { path: '/merchant/crm', title: 'CRM 客户线索', icon: Contact },
+    has('map_leads') && { path: '/merchant/map-leads', title: '地图获客', icon: MapPin },
+    has('moments_ad') && { path: '/merchant/moments-ad', title: '朋友圈广告', icon: Megaphone },
+  ].filter(Boolean)
+
+  const geoApps = [
+    has('geo') && { path: '/merchant/geo', title: 'GEO 优化系统', icon: Globe, tag: '引擎' },
+    has('geo_city') && { path: '/merchant/geo-city', title: 'GEO 城市分站', icon: Map, tag: '站群' },
+  ].filter(Boolean)
+
+  const groups: any[] = [
     {
       label: '工作台',
       items: [
         { path: '/merchant/workspace', title: '商家工作台', icon: LayoutDashboard },
       ],
     },
-    {
-      label: '已授权应用',
-      items: apps,
-    },
-    {
-      label: '公共中心',
-      items: [
-        { path: '/merchant/assets', title: '素材中心', icon: FolderOpen },
-        { path: '/merchant/tasks', title: '任务中心', icon: ListChecks },
-        { path: '/merchant/finance', title: '财务中心', icon: Wallet },
-        { path: '/merchant/help', title: '帮助中心', icon: HelpCircle },
-      ],
-    },
   ]
+  if (localTradeApps.length) groups.push({ label: '本地交易与私域', items: localTradeApps })
+  if (contentApps.length) groups.push({ label: 'AI 内容创作', items: contentApps })
+  if (growthApps.length) groups.push({ label: '获客与广告', items: growthApps })
+  if (geoApps.length) groups.push({ label: 'GEO 与城市站群', items: geoApps })
+
+  groups.push({
+    label: '公共中心',
+    items: [
+      { path: '/merchant/assets', title: '素材中心', icon: FolderOpen },
+      { path: '/merchant/tasks', title: '任务中心', icon: ListChecks },
+      { path: '/merchant/finance', title: '财务中心', icon: Wallet },
+      { path: '/merchant/settings', title: '商家配置', icon: Settings },
+      { path: '/merchant/help', title: '帮助中心', icon: HelpCircle },
+    ],
+  })
+  return groups
 })
 
 const currentTitle = computed(() => String(route.meta?.title || '工作台'))

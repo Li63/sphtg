@@ -93,6 +93,7 @@ class PublishItem(Owned, Base):
 
 class PublishPlan(Owned, Base):
     __tablename__ = "matrix_publish_plans"
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id"))
 
     batch_id: Mapped[str] = mapped_column(unique=True)
     settings_json: Mapped[dict] = mapped_column(JSON)
@@ -106,6 +107,7 @@ class PublishPlan(Owned, Base):
 
 class PublishRecord(Owned, Base):
     __tablename__ = "matrix_publish_records"
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id"))
     __table_args__ = (UniqueConstraint("batch_id", "slot_index"),)
 
     batch_id: Mapped[str] = mapped_column(index=True)

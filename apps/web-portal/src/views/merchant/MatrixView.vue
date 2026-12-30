@@ -34,7 +34,7 @@
             <label>选择模型（{{ genForm.mode === 'video' ? '视频模型' : '图片模型' }}）</label>
             <select v-model="genForm.model_code" class="select">
               <option v-for="m in currentModels" :key="m.model_code + m.spec_key" :value="m.model_code">
-                {{ m.spec_label }} ({{ m.priced ? `${m.sale_price_points} 点/${m.billing_unit}` : '未定价-将拦截' }})
+                {{ m.spec_label }} ({{ m.priced ? `${m.sale_price_points} 点/${unitZh(m.billing_unit)}` : '暂未配置底价' }})
               </option>
             </select>
           </div>
@@ -613,14 +613,20 @@ const availableDurations = computed<number[]>(() => selectedModel.value?.duratio
 const imageAssets = computed(() => assets.value.filter((a) => (a.asset_type || a.file_type) === 'image'))
 const mediaAssets = computed(() => assets.value.filter((a) => ['video', 'image'].includes(a.asset_type || a.file_type)))
 
+function unitZh(u: string) {
+  const m: Record<string, string> = { second: '秒', image: '张', call: '次', item: '条' }
+  return m[u] || u
+}
+
 function syncSpecDefaults(m?: any) {
   const target = m || selectedModel.value
   if (!target) return
   if (target.aspect_ratios?.length && !target.aspect_ratios.includes(genForm.aspect_ratio)) {
     genForm.aspect_ratio = target.aspect_ratios[0]
   }
-  if (target.resolutions?.length && !target.resolutions.includes(genForm.resolution)) {
-    genForm.resolution = target.resolutions[0]
+  if (target.resolutions?.length) {
+    const matchedRes = target.resolutions.find((r: string) => r.toUpperCase() === String(genForm.resolution).toUpperCase())
+    genForm.resolution = matchedRes || target.resolutions[0]
   }
   if (genForm.mode === 'video' && target.durations?.length && !target.durations.includes(genForm.duration_sec)) {
     genForm.duration_sec = target.durations[0]
@@ -631,10 +637,10 @@ watch(() => genForm.model_code, () => syncSpecDefaults())
 const estimatedGenCost = computed(() => {
   const m = selectedModel.value
   if (!m) return '请选择模型'
-  if (!m.priced) return '未定价（提交将被拦截）'
-  const unit = Number(m.sale_price_points || 0)
+  if (!m.priced) return '暂未配置底价（提交将被拦截）'
+  const unitCents = Math.round(Number(m.sale_price_points || 0) * 100)
   const qty = genForm.mode === 'video' ? Number(genForm.duration_sec || 5) : 1
-  return `${(unit * qty).toFixed(2)} 点（${unit.toFixed(2)}/${m.billing_unit}）`
+  return `${((unitCents * qty) / 100).toFixed(2)} 点（${m.sale_price_points} 点/${unitZh(m.billing_unit)}）`
 })
 
 function switchGenMode(mode: 'video' | 'image') {
@@ -675,8 +681,9 @@ function selectConversation(c: any) {
     }
 
     const resList: string[] = matchedModel.resolutions || []
-    if (latest?.resolution && (!resList.length || resList.map((x) => x.toUpperCase()).includes(String(latest.resolution).toUpperCase()))) {
-      genForm.resolution = latest.resolution
+    const matchedRes = resList.find((x) => x.toUpperCase() === String(latest?.resolution || '').toUpperCase())
+    if (matchedRes) {
+      genForm.resolution = matchedRes
     } else if (resList.length) {
       if (latest?.resolution) fallbacks.push(`清晰度 ${latest.resolution} 在当前通道不可用，已重置为 ${resList[0]}`)
       genForm.resolution = resList[0]
@@ -918,12 +925,13 @@ let planIdemKey = makeIdempotencyKey('matrix_plan')
 
 watch([() => ({ ...planForm }), onceRunAtLocal], () => {
   previewSeq++
+  previewLoading.value = false
   previewResult.value = null
   immediateIdemKey = makeIdempotencyKey('matrix_imm')
   planIdemKey = makeIdempotencyKey('matrix_plan')
 }, { deep: true })
 
-function buildPublishPayload() {
+function buildPublishPayload(forImmediate = false) {
   const payload: any = {
     name: planForm.name,
     schedule_type: planForm.schedule_type,
@@ -940,10 +948,10 @@ function buildPublishPayload() {
   } else {
     payload.account_group_id = planForm.account_group_id
   }
-  if (planForm.schedule_type === 'weekdays') {
+  if (!forImmediate && planForm.schedule_type === 'weekdays') {
     payload.weekdays = [...planForm.weekdays]
   }
-  if (planForm.schedule_type === 'once') {
+  if (!forImmediate && planForm.schedule_type === 'once') {
     if (!onceRunAtLocal.value) {
       throw new Error('请先选择一次性定时的执行日期与时间（北京时间）')
     }
@@ -959,8 +967,9 @@ function buildPublishPayload() {
 async function previewPlan(publishMode: 'plan' | 'immediate' = 'plan') {
   const seq = ++previewSeq
   previewLoading.value = true
+  previewResult.value = null
   try {
-    const payload = { ...buildPublishPayload(), publish_mode: publishMode }
+    const payload = { ...buildPublishPayload(publishMode === 'immediate'), publish_mode: publishMode }
     const res = await api.post('/api/v1/merchant/matrix/publish/preview', payload)
     // 丢弃并发乱序迟到的旧表单预览响应
     if (seq !== previewSeq) return
@@ -978,7 +987,7 @@ async function submitImmediate() {
   if (publishSubmitting.value) return
   publishSubmitting.value = true
   try {
-    const payload = buildPublishPayload()
+    const payload = buildPublishPayload(true)
     const res = await api.post('/api/v1/merchant/matrix/publish/immediate', payload, { idempotencyKey: immediateIdemKey })
     immediateIdemKey = makeIdempotencyKey('matrix_imm')
     pushToast(`已提交立即发布批次 ${res.batch_id}，共 ${(res.records || []).length} 条`, 'success')

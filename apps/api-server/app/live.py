@@ -156,7 +156,16 @@ def register(path, model, schema=None):
     def listing(db: DB, user: User, page: int = 1, page_size: int = 20, keyword: str = "",
                 enabled: bool | None = None, platform_type: Platform | None = None,
                 clip_type: ClipType | None = None, id: int | None = None):
-        rows = records(db, model, user.merchant_id) if id is None else [owned(db, model, user.merchant_id, id)]
+        stmt = select(model).where(model.merchant_id == user.merchant_id)
+        if model is Clip:
+            agent_id = history_agent_id(db, user)
+            if agent_id is not None:
+                stmt = stmt.where(Clip.agent_id == agent_id)
+        if id is not None:
+            stmt = stmt.where(model.id == id)
+        rows = db.scalars(stmt.order_by(model.id.desc())).all()
+        if id is not None and not rows:
+            fail(40004, "直播资源不存在")
         filters = {"platform_type": platform_type, "enabled": enabled, "clip_type": clip_type}
         result = []
         for row in rows:
@@ -375,9 +384,14 @@ async def test_reply(body: Rehearsal, db: DB, user: User):
 def reply_library(db: DB, user: User, scene_id: int | None = None, page: int = 1, page_size: int = 20):
     if scene_id is not None:
         owned(db, Scene, user.merchant_id, scene_id)
-    rows = [public(row) for row in records(db, Reply, user.merchant_id)
-            if scene_id is None or row.scene_id == scene_id]
-    return paginate(rows, page, page_size)
+    stmt = select(Reply).where(Reply.merchant_id == user.merchant_id)
+    agent_id = history_agent_id(db, user)
+    if agent_id is not None:
+        stmt = stmt.where(Reply.agent_id == agent_id)
+    if scene_id is not None:
+        stmt = stmt.where(Reply.scene_id == scene_id)
+    rows = db.scalars(stmt.order_by(Reply.id.desc()))
+    return paginate([public(row) for row in rows], page, page_size)
 
 
 def usage_history(db, user):

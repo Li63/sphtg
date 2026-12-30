@@ -1,12 +1,13 @@
 """Merchant matrix routes, creation tasks and starter policy."""
 from datetime import timedelta
+import os
 from subprocess import TimeoutExpired
 from typing import Annotated, Literal
 
 from anyio import to_thread
 from fastapi import APIRouter, Request
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select, text
 
 from . import core
 from .assets import asset_path, discard_staged, oss_config, reference, register_asset, stage_asset
@@ -15,7 +16,7 @@ from .billing_queries import history_agent_id
 from .core import BusinessError, fail, money, now, page as paginate, project_config
 from .matrix_media import Clip, render
 from .matrix_models import (
-    Account, Conversation, Generation, Mashup, MatrixPolicy, PublishItem, PublishRecord,
+    Account, Conversation, Generation, Mashup, MatrixPolicy, PublishItem, PublishPlan, PublishRecord,
 )
 from .matrix_provider import generate_media, provider_name
 from .matrix_publish import (
@@ -25,6 +26,43 @@ from .matrix_publish import (
 
 router = APIRouter(prefix="/api/v1/merchant/matrix", tags=["短视频矩阵"])
 router.include_router(publish_router)
+
+
+def migrate_history(db):
+    """Add ownership snapshots on v1 databases. Unknown provenance stays hidden from agents."""
+    from .live_models import Clip as LiveClip, Reply
+
+    schema = inspect(db.connection())
+    for model in (LiveClip, Reply, PublishPlan, PublishRecord):
+        table = model.__tablename__
+        if not any(col["name"] == "agent_id" for col in schema.get_columns(table)):
+            db.execute(text(f"ALTER TABLE {table} ADD COLUMN agent_id INTEGER REFERENCES agents(id)"))
+
+
+def recover_pending_tasks(db):
+    """Finish interrupted precharges and replace the pending response in the same transaction."""
+    try:
+        seconds = int(os.getenv("LAIKE_PENDING_TASK_TIMEOUT_SEC", "900"))
+        cutoff = now() - timedelta(seconds=seconds if seconds > 0 else 900)
+    except (ValueError, OverflowError):
+        cutoff = now() - timedelta(seconds=900)
+    eligible = (Task.app_code == "matrix") | (
+        (Task.app_code == "group_buy") & (Task.service_type == "video_compose")
+    )
+    overdue = select(Task).where(
+        eligible, Task.status == "pending", Task.created_at < cutoff.isoformat(timespec="seconds"),
+    ).with_for_update(skip_locked=True)
+    count = 0
+    for task in db.scalars(overdue):
+        reason = "媒体任务超时中断，已全额退回预扣算力"
+        fail_task(db, task, reason)
+        owner = db.get(core.Merchant, task.merchant_id)
+        receipt = db.get(core.Receipt, (str(owner.user_id), task.idempotency_key))
+        if receipt and (receipt.payload.get("data") or {}).get("task_id") == task.task_id:
+            receipt.status = 400
+            receipt.payload = {"code": 40001, "message": reason, "data": {"task_id": task.task_id}}
+        count += 1
+    return count
 
 
 def seed(db):
@@ -177,7 +215,7 @@ def begin_submission(db):
         return payload["data"]
 
 
-def produce(db, merchant, task, row, media_type, name, producer):
+def produce(db, merchant, task, row, media_type, name, producer, *, output_count=1):
     """Commit the reservation, render without a DB connection, then settle exactly once."""
     slot, digest = db.info["submission"]
     mid, task_id = merchant.id, task.task_id
@@ -190,18 +228,22 @@ def produce(db, merchant, task, row, media_type, name, producer):
 
     # The immutable input file references were committed above. All costly operations,
     # including writing large files and uploading to OSS, happen outside both write scopes.
-    staged = None
+    staged = []
     try:
-        staged = stage_asset(mid, name, media_type, producer(), config)
+        for index in range(output_count):
+            label = name if output_count == 1 else f"{index + 1}-{name}"
+            staged.append(stage_asset(mid, label, media_type, producer(), config))
         with core.transaction() as final:
             final.info["actor"] = actor
             current = final.get(Task, task_id)
             if current.status != "pending":
                 fail(40009, "任务已结束")
             owner = final.get(core.Merchant, mid)
-            asset = register_asset(final, owner, staged)
-            outputs = [{"asset_id": asset.id, "url": asset.url, "media_type": media_type,
-                        "name": asset.name, "size_bytes": asset.size_bytes}]
+            outputs = []
+            for item in staged:
+                asset = register_asset(final, owner, item)
+                outputs.append({"asset_id": asset.id, "url": asset.url, "media_type": media_type,
+                                "name": asset.name, "size_bytes": asset.size_bytes})
             finish_task(final, current, outputs, provider=row.provider)
             result = creation_data(row, current)
             final.get(core.Receipt, slot).payload = {"code": 0, "message": "ok", "data": result}
@@ -215,11 +257,14 @@ def produce(db, merchant, task, row, media_type, name, producer):
             current = final.get(Task, task_id)
             if current.status == "pending":
                 fail_task(final, current, reason)
-            receipt = final.get(core.Receipt, slot)
-            receipt.payload = {"code": error.code, "message": reason, "data": error.data}
-            receipt.status = error.status
-        if staged is not None:
-            discard_staged(staged, config)
+                receipt = final.get(core.Receipt, slot)
+                receipt.payload = {"code": error.code, "message": reason, "data": error.data}
+                receipt.status = error.status
+            elif current.status == "failed":
+                # A timeout scan may have completed while this worker was rendering.
+                error = BusinessError(40001, current.failure_reason, {"task_id": task_id})
+        for item in staged:
+            discard_staged(item, config)
         raise error from None
 
 

@@ -100,7 +100,8 @@ def duration(audio):
 def store_clip(db, merchant, name, clip_type, audio, text="", voice_spec="", asset=None):
     ms = duration(audio)
     asset = asset or save_asset(db, merchant, name + ".wav", "audio", audio)
-    clip = add(db, Clip, merchant.id, name=name, clip_type=clip_type, text=text, voice_spec=voice_spec,
+    clip = add(db, Clip, merchant.id, agent_id=merchant.agent_id, name=name, clip_type=clip_type,
+               text=text, voice_spec=voice_spec,
                asset_id=asset.id, duration_ms=ms, audio_url=asset.url, checksum=sha256(audio).hexdigest())
     reference(db, merchant.id, asset.id, "live_audio_clip", clip.id)
     return public(clip)
@@ -181,12 +182,42 @@ def unsupported(question, knowledge):
     return False
 
 
-def ungrounded_answer(answer, knowledge):
+_DAY_GROUP = re.compile(r"周[一二三四五六日](?:\s*[、和及与或]\s*周[一二三四五六日])*")
+_CLOSED = re.compile(r"闭店|店休|休息|休店|歇业|停业|打烊|休业|"
+                     r"(?:不|无法|不能|暂停|暂不|停止)(?:可(?:以)?|能|接受|提供|支持|对外)?"
+                     r"(?:营业|开门|开放|接待|预约|预订|预定|上门|量尺|安排)")
+_AVAILABLE = re.compile(r"营业|开门|开放|接待|预约|预订|预定|上门|量尺|可约|能约|可安排|有档期|欢迎到店")
+
+
+def weekday_conflict(answer, knowledge, question):
+    # Bind each availability statement to its own day(s), including “周六、周日闭店”.
+    def clauses(text):
+        for sentence in re.split(r"[。！？；;\n]", text):
+            groups = list(_DAY_GROUP.finditer(sentence))
+            for index, group in enumerate(groups):
+                end = groups[index + 1].start() if index + 1 < len(groups) else len(sentence)
+                yield {m[0] for m in _WEEKDAY.finditer(group[0])}, sentence[group.end():end]
+
+    closed = set()
+    for days, statement in clauses(knowledge):
+        if _CLOSED.search(statement):
+            closed.update(days)
+    if not closed:
+        return False
+    claims = list(clauses(answer))
+    if not claims:
+        # A short answer such as “可以预约” can inherit the day from the question.
+        claims = [({m[0] for m in _WEEKDAY.finditer(normalize_weekdays(question))}, answer)]
+    return any(days & closed and _AVAILABLE.search(_CLOSED.sub("", statement))
+               for days, statement in claims)
+
+
+def ungrounded_answer(answer, knowledge, question=""):
     # Even a seemingly harmless question can elicit a fabricated quote or firm booking.
     answer, knowledge = normalize_weekdays(answer), normalize_weekdays(knowledge)
     terms = _AMOUNT.findall(answer) + _TIME.findall(answer) + _COMMITMENT.findall(answer)
     terms.extend(match[0] for match in _WEEKDAY.finditer(answer))
-    return any(term not in knowledge for term in terms)
+    return any(term not in knowledge for term in terms) or weekday_conflict(answer, knowledge, question)
 
 
 class SceneEngine(BroadcastEngine):
@@ -233,10 +264,12 @@ class SceneEngine(BroadcastEngine):
         return hit
 
     def library_record(self, question, basis, answer=None, source="ai"):
+        if source == "rule":
+            basis = f"{basis}:agent:{self.merchant.agent_id}"
         key = normalize_question_key(question, basis)
         db, mid = self.session, self.merchant.id
         record = db.scalar(select(Reply).filter_by(merchant_id=mid, scene_id=self.scene.id, cache_key=key))
-        if record and source == "ai" and ungrounded_answer(record.answer, self.cfg["store_knowledge"]):
+        if record and source == "ai" and ungrounded_answer(record.answer, self.cfg["store_knowledge"], question):
             # Discard replies cached before the weekday guard was introduced.
             db.delete(record)
             db.flush()
@@ -250,7 +283,8 @@ class SceneEngine(BroadcastEngine):
             elif answer:
                 record.answer = answer
         elif answer:
-            record = add(db, Reply, mid, question=question, answer=answer, source=source,
+            record = add(db, Reply, mid, agent_id=self.merchant.agent_id, question=question,
+                         answer=answer, source=source,
                          scene_id=self.scene.id, cache_key=key)
         return record
 
@@ -265,7 +299,7 @@ class SceneEngine(BroadcastEngine):
 
         def generate(api):
             answer = api.answer(comment, knowledge, style, fallback).strip()
-            if not answer or answer == fallback or ungrounded_answer(answer, knowledge):
+            if not answer or answer == fallback or ungrounded_answer(answer, knowledge, comment):
                 self.fallback = True
                 answer = fallback
             return {"answer": answer[:self.cfg["max_reply_chars"]]}
