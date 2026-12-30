@@ -12,7 +12,7 @@ from .core import Agent, Merchant, beijing, check_app, fail, now
 from .live_models import Scene
 
 PATH = re.compile(r"/media/([0-9]+)/[a-f0-9]{32}\.[a-z0-9]+")
-URL_KEYS = {"url", "audio_url", "result_url", "preview_url", "cover_url", "file_url"}
+URL_KEYS = {"url", "audio_url", "video_url", "result_url", "preview_url", "cover_url", "file_url"}
 
 
 def signature(path, deadline, scene_id):

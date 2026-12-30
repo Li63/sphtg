@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from . import assets, billing, core, identity, live, matrix, organizations, overview
 from . import customer_public, group_buy, group_buy_content, group_buy_distribution, group_buy_members, nfc, offline, store_qr
+from . import creative, creative_catalog, digital_human, viral_clone
 from .api_schema import install_schema
 from .privacy import install_filters
 from .media_access import authorize, signed_links
@@ -31,6 +32,11 @@ REQUIRED = ("/credits/adjust", "/refund-simulate", "/matrix/generations", "/matr
             "/group-buy/publish-tasks")
 MEDIA_JOBS = {"/api/v1/merchant/matrix/generations", "/api/v1/merchant/matrix/mashups",
               "/api/v1/merchant/group-buy/videos/compose"}
+CREATIVE_MEDIA = re.compile(
+    r"/api/v1/merchant/(?:creative/[^/]+/creations|(?:digital-human/projects|viral-clone/studios)/[^/]+/(?:voice|render))"
+)
+CREATIVE_PATHS = ("/api/v1/merchant/creative/", "/api/v1/merchant/digital-human/",
+                  "/api/v1/merchant/viral-clone/", "/api/v1/admin/templates")
 PUBLIC = {"/api/v1/health", "/api/v1/public/brand-config", "/api/v1/auth/login"}
 
 
@@ -50,7 +56,10 @@ def initialize():
             live.seed(db, *demo_shops)
         else:
             billing.seed_catalog(db)
+        creative_catalog.seed(db)
         for merchant in identity.demo_merchants(db):
+            digital_human.seed(db, merchant)
+            viral_clone.seed(db, merchant)
             group_buy_distribution.seed(db, merchant)
             group_buy.seed(db, merchant)
             group_buy_members.seed(db, merchant)
@@ -110,7 +119,9 @@ def prepare(request, db, path, write):
             fail(10003)
         if role == "merchant" and len(parts) > 3:
             app_code = parts[3].replace("-", "_")
-            if app_code in identity.CATALOG:
+            if app_code == "creative" and len(parts) > 4:
+                creative_catalog.check_creative_app(db, user.merchant, parts[4])
+            elif app_code in identity.CATALOG:
                 check_app(db, user.merchant, app_code)
         if path.startswith("/api/v1/agent/oem/") and user.agent.agent_type != "oem":
             fail(10003)
@@ -120,6 +131,9 @@ def prepare(request, db, path, write):
     key = request.headers.get("x-idempotency-key", "").strip() if write else ""
     if (not key and request.method == "POST" and path.endswith(REQUIRED)) or len(key) > 200:
         fail(40001, "请提供有效的 X-Idempotency-Key")
+    if not key and request.method == "POST" and CREATIVE_MEDIA.fullmatch(path):
+        # The portal sends a key. Direct callers may omit it for a fresh job.
+        key = uuid4().hex
     db.info["idempotency_key"] = key
     if key and user and not path.startswith("/api/v1/auth/"):
         return str(user.id), key
@@ -167,16 +181,20 @@ async def handle(request, call_next, db, path, rid):
                 await asyncio.to_thread(customer_public.check_replay, db, path, customer_body,
                                         prior.payload.get("data") or {})
             return replay(db, rid, prior.payload, prior.status), False
-        if path in MEDIA_JOBS:
-            # The route claims the key under the precharge lock and completes it with the asset.
+        if path in MEDIA_JOBS or (request.method == "POST" and CREATIVE_MEDIA.fullmatch(path)):
+            # Creative jobs already hold the writer transaction. Matrix/group-buy probe
+            # files before reacquiring it via begin_submission.
             db.info["submission"] = (slot, digest)
-            db.rollback()
+            if path in MEDIA_JOBS:
+                db.rollback()
             slot = None
     commit = True
     try:
         result = await call_next(request)
         if result.status_code >= 400:
             status = result.status_code
+            if status == 422 and path.startswith(CREATIVE_PATHS):
+                status = 400
             code = 40004 if status == 404 else 40001
             return respond(rid, code=code, status=status, message=core.ERRORS[code]), False
         if not result.headers.get("content-type", "").startswith("application/json"):
@@ -203,6 +221,8 @@ async def request_context(request: Request, call_next):
         # Wait outside the executor, so a burst of writers cannot starve the committing worker.
         short_write = request.method not in {"GET", "HEAD", "OPTIONS"} and path not in MEDIA_JOBS
         gate = request.app.state.writer if short_write else nullcontext()
+        if request.method == "POST" and CREATIVE_MEDIA.fullmatch(path):
+            gate = request.app.state.media_workers
         async with gate:
             try:
                 response, commit = await handle(request, call_next, db, path, rid)
@@ -233,7 +253,8 @@ def create_app():
         return {"status": "healthy", "time": core.stamp()}
 
     for module in (identity, organizations, overview, billing, assets, matrix, live, group_buy, group_buy_members,
-                   group_buy_distribution, group_buy_content, store_qr, nfc, customer_public):
+                   group_buy_distribution, group_buy_content, store_qr, nfc, customer_public,
+                   digital_human, viral_clone, creative_catalog, creative):
         service.include_router(module.router)
     service.mount("/media", StaticFiles(directory=core.MEDIA), name="media")
     install_schema(service, PUBLIC, REQUIRED, customer_public.PREFIX)

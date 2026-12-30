@@ -16,7 +16,7 @@ from .billing_queries import history_agent_id
 from .core import BusinessError, fail, money, now, page as paginate, project_config
 from .matrix_media import Clip, render
 from .matrix_models import (
-    Account, Conversation, Generation, Mashup, MatrixPolicy, PublishItem, PublishPlan, PublishRecord,
+    Account, Conversation, Generation, Mashup, MatrixPolicy, MatrixScriptDraft, PublishItem, PublishPlan, PublishRecord,
 )
 from .matrix_provider import generate_media, provider_name
 from .matrix_publish import (
@@ -46,7 +46,7 @@ def recover_pending_tasks(db):
         cutoff = now() - timedelta(seconds=seconds if seconds > 0 else 900)
     except (ValueError, OverflowError):
         cutoff = now() - timedelta(seconds=900)
-    eligible = (Task.app_code == "matrix") | (
+    eligible = Task.app_code.in_({"matrix", *core.CREATIVE_APPS}) | (
         (Task.app_code == "group_buy") & (Task.service_type == "video_compose")
     )
     overdue = select(Task).where(
@@ -154,19 +154,30 @@ def creation_data(row, task):
             "result_asset_id": output.get("asset_id"), "result_url": output.get("url")}
 
 
+def script_drafts(mid, agent_id):
+    drafts = select(MatrixScriptDraft).filter_by(merchant_id=mid)
+    if agent_id is not None:
+        drafts = drafts.filter_by(agent_id=agent_id)
+    return drafts
+
+
 @router.get("/conversations")
 def conversations(db: DB, user: User, page: int = 1, page_size: int = 20):
     agent_id = history_agent_id(db, user)
+    drafts = script_drafts(user.merchant_id, agent_id)
     query = select(Conversation).where(Conversation.merchant_id == user.merchant_id)
     history = select(Generation, Task).join(Task).where(
         Generation.merchant_id == user.merchant_id, Task.merchant_id == user.merchant_id,
     )
     if agent_id is not None:
         history = history.where(Task.agent_id == agent_id)
-        query = query.where(Conversation.id.in_(history.with_only_columns(Generation.conversation_id)))
+        query = query.where(Conversation.id.in_(history.with_only_columns(Generation.conversation_id)) |
+                            Conversation.id.in_(drafts.with_only_columns(MatrixScriptDraft.conversation_id)))
     rows = db.scalars(query.order_by(Conversation.id.desc()))
     result = paginate([conversation_data(row) for row in rows], page, page_size)
     selected = {item["id"]: item for item in result["items"]}
+    for draft in db.scalars(drafts.where(MatrixScriptDraft.conversation_id.in_(selected))):
+        selected[draft.conversation_id].update(generations=[], mode="video", last_prompt=draft.script_text)
     history = history.where(Generation.conversation_id.in_(selected)).order_by(Generation.id)
     for generation, task in db.execute(history):
         item = selected[generation.conversation_id]
@@ -190,7 +201,10 @@ def conversation(id: int, db: DB, user: User):
         history = history.where(Task.agent_id == agent_id)
     turns = [creation_data(g, t) for g, t in db.execute(history.order_by(Generation.id))]
     result = conversation_data(row)
-    if agent_id is not None:
+    draft = db.scalar(script_drafts(user.merchant_id, agent_id).filter_by(conversation_id=id))
+    if draft:
+        result.update(mode="video", last_prompt=turns[-1]["prompt"] if turns else draft.script_text)
+    elif agent_id is not None:
         if not turns:
             fail(40004)
         result.update(title=turns[0]["prompt"][:40], created_at=turns[0]["created_at"])
@@ -216,12 +230,21 @@ def begin_submission(db):
 
 
 def produce(db, merchant, task, row, media_type, name, producer, *, output_count=1):
-    """Commit the reservation, render without a DB connection, then settle exactly once."""
+    def files():
+        for index in range(output_count):
+            label = name if output_count == 1 else f"{index + 1}-{name}"
+            yield label, media_type, producer()
+
+    return produce_media(db, merchant, task, creation_data(row, task), files,
+                         lambda final, current: creation_data(row, current), row.provider, oss_config(db))
+
+
+def produce_media(db, merchant, task, pending_data, files, complete, provider, config=None):
+    """Commit the precharge, render outside the write lock, then settle and update the business row atomically."""
     slot, digest = db.info["submission"]
     mid, task_id = merchant.id, task.task_id
-    config = oss_config(db)
     actor = db.info["actor"]
-    pending = {"code": 0, "message": "ok", "data": creation_data(row, task)}
+    pending = {"code": 0, "message": "ok", "data": pending_data}
     db.add(core.Receipt(owner=slot[0], key=slot[1], fingerprint=digest, status=200, payload=pending))
     db.commit()
     db.expunge_all()
@@ -230,9 +253,8 @@ def produce(db, merchant, task, row, media_type, name, producer, *, output_count
     # including writing large files and uploading to OSS, happen outside both write scopes.
     staged = []
     try:
-        for index in range(output_count):
-            label = name if output_count == 1 else f"{index + 1}-{name}"
-            staged.append(stage_asset(mid, label, media_type, producer(), config))
+        for label, kind, content in files():
+            staged.append(stage_asset(mid, label, kind, content, config))
         with core.transaction() as final:
             final.info["actor"] = actor
             current = final.get(Task, task_id)
@@ -242,10 +264,10 @@ def produce(db, merchant, task, row, media_type, name, producer, *, output_count
             outputs = []
             for item in staged:
                 asset = register_asset(final, owner, item)
-                outputs.append({"asset_id": asset.id, "url": asset.url, "media_type": media_type,
+                outputs.append({"asset_id": asset.id, "url": asset.url, "media_type": asset.media_type,
                                 "name": asset.name, "size_bytes": asset.size_bytes})
-            finish_task(final, current, outputs, provider=row.provider)
-            result = creation_data(row, current)
+            finish_task(final, current, outputs, provider=provider)
+            result = complete(final, current)
             final.get(core.Receipt, slot).payload = {"code": 0, "message": "ok", "data": result}
         return result
     except Exception as exc:

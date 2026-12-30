@@ -261,7 +261,7 @@ def _visible_spec(db, user, spec_id):
 @router.get("/api/v1/agent/pricing/specs")
 def price_specs(
     db: DB, user: User, app_code: str | None = None, service_type: str | None = None,
-    model_code: str | None = None, status: str | None = None, page: int = 1, page_size: int = 20,
+    model_code: str | None = None, status: str | None = None, page: int = 1, page_size: int = 100,
 ):
     stmt = select(Spec).order_by(Spec.id)
     if user.role == "agent":
@@ -519,6 +519,25 @@ def seed_catalog(db: Session):
             spec_label=label, billing_unit=unit, base_price_points=Decimal(price) if price else None,
             status="active" if price else "unpriced", max_ref_images=refs, options=options,
         ))
+    # Explicit operation keys distinguish the two detail products and independent
+    # voice/video prices across apps. Upgrades never reset a price or an override.
+    creative_specs = [
+        ("digital_human", "tts", "voice", "数字人口播配音", "call", "3.00", 0),
+        ("digital_human", "video", "render", "数字人视频合成", "second", "5.00", 0),
+        ("viral_clone", "extract", "extract", "追爆文案提取", "call", "1.00", 0),
+        ("viral_clone", "enhance", "enhance", "追爆文案增强", "call", "2.00", 0),
+        ("viral_clone", "tts", "voice", "追爆口播配音", "call", "3.00", 0),
+        ("viral_clone", "video", "render", "追爆口播装修合成", "second", "4.00", 0),
+        ("shop_review", "video", "render", "探店视频制作", "second", "5.00", 12),
+        ("short_drama", "video", "render", "带货短剧制作", "second", "6.00", 12),
+        ("ecom_detail", "image", "single_poster", "商品卖点海报", "image", "8.00", 12),
+        ("ecom_detail", "image", "set_6_pages", "整套六屏商品详情图", "call", "36.00", 12),
+    ]
+    for app, service, key, label, unit, price, refs in creative_specs:
+        model = f"local-{key}"
+        if (app, service, model) not in existing:
+            db.add(Spec(app_code=app, service_type=service, model_code=model, spec_key=key, spec_label=label,
+                        billing_unit=unit, base_price_points=Decimal(price), status="active", max_ref_images=refs))
     db.flush()
 
 

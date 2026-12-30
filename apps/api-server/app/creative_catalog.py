@@ -1,0 +1,244 @@
+"""Shared creative templates, curated by platform admins and readable by authorized merchants."""
+from typing import Literal, get_args
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from sqlalchemy import ForeignKey, or_, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .commerce import Id, Name, add, fields
+from .core import Base, check_app, fail
+from .identity import DB
+
+router = APIRouter(prefix="/api/v1", tags=["创作模板库"])
+CreativeApp = Literal["shop_review", "short_drama", "ecom_detail"]
+
+
+class CreativeTemplate(Base):
+    __tablename__ = "creative_templates"
+    __table_args__ = {"sqlite_autoincrement": True}
+    id: Mapped[int] = mapped_column(primary_key=True)
+    app_code: Mapped[str] = mapped_column(ForeignKey("apps.app_code"), index=True)
+    category: Mapped[str]
+    title: Mapped[str]
+    style: Mapped[str]
+    sample_script: Mapped[str]
+    duration_sec: Mapped[int]
+    page_count: Mapped[int]
+    enabled: Mapped[bool] = mapped_column(default=True)
+
+
+class CatalogSeed(Base):
+    """Keep the initial import separate from user data, even when the last template is deleted."""
+    __tablename__ = "creative_catalog_seeds"
+    version: Mapped[int] = mapped_column(primary_key=True)
+
+
+class TemplateInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    app_code: CreativeApp
+    category: Name = "通用"
+    title: Name
+    style: Name = "自然"
+    sample_script: str = Field(default="", max_length=10000)
+    duration_sec: int = Field(default=15, strict=True, ge=0, le=30)
+    page_count: int = Field(default=6, strict=True, ge=0, le=6)
+    enabled: StrictBool = True
+
+
+class TemplateEdit(TemplateInput):
+    id: Id | None = None
+    app_code: CreativeApp | None = None
+    title: Name | None = None
+
+
+def check_creative_app(db, merchant, app_code):
+    if app_code not in get_args(CreativeApp):
+        fail(40001, "不支持此创作应用")
+    check_app(db, merchant, app_code)
+
+
+def _validate(row):
+    if row.app_code == "ecom_detail":
+        if row.page_count not in (1, 6):
+            fail(40001, "详情页模板仅支持单张或整套六屏")
+    elif row.duration_sec < 1:
+        fail(40001, "视频模板时长须为 1 至 30 秒")
+
+
+def _get(db, key):
+    row = db.get(CreativeTemplate, key)
+    if row is None:
+        fail(40004, "模板不存在")
+    return row
+
+
+@router.get("/admin/templates")
+def admin_templates(db: DB, app_code: CreativeApp | Literal[""] | None = None):
+    query = select(CreativeTemplate).order_by(CreativeTemplate.id)
+    if app_code:
+        query = query.filter_by(app_code=app_code)
+    return [fields(row) for row in db.scalars(query)]
+
+
+@router.post("/admin/templates")
+def create_template(body: TemplateInput, db: DB):
+    row = CreativeTemplate(**body.model_dump())
+    _validate(row)
+    return fields(add(db, row))
+
+
+@router.put("/admin/templates/{id}")
+def update_template(id: int, body: TemplateEdit, db: DB):
+    row = _get(db, id)
+    if body.id is not None and body.id != id:
+        fail(40001, "模板编号不一致")
+    changes = body.model_dump(exclude={"id"}, exclude_unset=True, exclude_none=True)
+    if not changes:
+        fail(40001, "请提供修改内容")
+    for key, value in changes.items():
+        setattr(row, key, value)
+    _validate(row)
+    return fields(row)
+
+
+@router.delete("/admin/templates/{id}")
+def delete_template(id: int, db: DB):
+    db.delete(_get(db, id))
+    return {"id": id, "deleted": True}
+
+
+@router.get("/merchant/creative/{app_code}/templates")
+def merchant_templates(app_code: CreativeApp, db: DB, category: str = "", style: str = "", keyword: str = ""):
+    # main.prepare authorizes the app before handling any idempotency replay.
+    query = select(CreativeTemplate).filter_by(app_code=app_code, enabled=True).order_by(CreativeTemplate.id)
+    if category.strip():
+        query = query.filter_by(category=category.strip())
+    if style.strip():
+        query = query.filter_by(style=style.strip())
+    if keyword.strip():
+        columns = (CreativeTemplate.title, CreativeTemplate.category, CreativeTemplate.style,
+                   CreativeTemplate.sample_script)
+        query = query.where(or_(*(column.icontains(keyword.strip(), autoescape=True) for column in columns)))
+    return [fields(row) for row in db.scalars(query)]
+
+
+def seed(db):
+    if db.get(CatalogSeed, 1):
+        return
+    for app_code, scripts in (("shop_review", REVIEWS), ("short_drama", DRAMAS)):
+        for category, title, style, seconds, script in scripts:
+            db.add(CreativeTemplate(app_code=app_code, category=category, title=title, style=style,
+                                    sample_script=script, duration_sec=seconds, page_count=0))
+    for category, title, style, script in DETAILS:
+        db.add(CreativeTemplate(app_code="ecom_detail", category=category, title=title, style=style,
+                                sample_script=script, duration_sec=0, page_count=6))
+    db.add(CatalogSeed(version=1))
+
+
+# Each video idea includes a shot sequence and lines that can be localized by the merchant.
+REVIEWS = (
+    ("餐饮美食", "赶早吃一碗手擀面", "第一视角", 18,
+     "跟着擀面杖的声音进店。老板，这碗面要醒多久？拍下切面、下锅、浇卤，挑起一筷子，报出今天这碗的价格。"),
+    ("咖啡茶饮", "靠窗喝一杯手冲", "慢节奏特写", 20,
+     "今天不点拿铁，试试黑板上的当季豆。拍研磨、闷蒸和第一滴咖啡，坐到窗边，分别说说热饮和放凉后的风味。"),
+    ("烘焙甜品", "掰开刚出炉的可颂", "原声实拍", 15,
+     "先听外壳裂开的声音，再看切面里的蜂窝。跟拍师傅给下一盘刷蛋液，结尾问清下午几点还有新鲜出炉的一批。"),
+    ("餐饮美食", "两个人怎么点火锅", "双人对话", 25,
+     "“咱俩能吃完吗？”镜头扫过菜单的半份区。拍鸳鸯锅两边下菜，展示实际分量，结账时把锅底、蘸料和菜品分开列。"),
+    ("家居建材", "临街房选窗实测", "对比体验", 22,
+     "这条路的车流声，关上窗还听得到吗？手机固定在同一位置，原声记录开窗和关窗。再近拍密封条，问清样窗的玻璃配置。"),
+    ("美发造型", "下班后的短发改造", "跟拍日记", 25,
+     "我每天只有五分钟打理头发。先让发型师看发旋，再拍修剪层次和吹风方向。用同一机位记录背面，带走一个在家能做的造型动作。"),
+    ("运动健身", "第一次走进攀岩馆", "新手体验", 28,
+     "从租鞋柜走到新手墙，跟教练确认落地垫和下墙方式。拍一段低位横移，最后指给大家看难度标和适合预约的入门场次。"),
+    ("亲子乐园", "雨天带娃去哪玩", "路线导览", 20,
+     "从入口储物柜出发，依次拍低龄区、手工桌和家长休息区。给身高限制牌一个近景，离场前问问当天能不能二次入园。"),
+    ("宠物服务", "看一只小狗洗澡", "萌宠旁白", 18,
+     "今天我来当店里的小客人。先闻闻毛巾，再梳毛、冲洗、吹干。拍下单独清洁工具的过程，最后让主人摸摸蓬松的耳朵。"),
+    ("汽车养护", "一趟精洗都洗了哪", "流程拆解", 24,
+     "先拍轮毂缝和脚垫下的灰。跟着师傅看预冲、刷洗和车内吸尘，再回到同一角度复拍，补上这次服务包含的项目和用时。"),
+    ("酒店民宿", "推开山景房的窗", "一镜到底", 20,
+     "从门口放下行李，走过洗手间和床边，一把拉开窗帘。拍清窗外的真实视野，指明这是哪种房型，早餐要走多远。"),
+    ("休闲娱乐", "从泥团到一只杯子", "手作纪实", 30,
+     "这团泥，今天能直接带走吗？拍老师示范定中心，跟拍拉坯和刻字。展示上次烧好的成品，讲清上釉、烧制和取件时间。"),
+    ("服饰穿搭", "一件衬衫试穿三次", "换装快剪", 15,
+     "先穿常规码扎进裤腰，再换大一码当外套，最后卷袖配长裙。三次都拍肩线和衣长，屏幕标出试穿者身高和对应尺码。"),
+    ("花艺绿植", "挑一束不撞色的花", "店主问答", 18,
+     "“朋友家是浅木色，送什么花？”跟花艺师选主花、搭配叶材、剪出高低差。最后拍包装完成的样子，教一个换水小窍门。"),
+    ("书店文创", "找一处能坐下读书的角落", "安静漫游", 20,
+     "从店员推荐书架开始，翻到一本本地作者的散文集。沿走廊找靠窗座位，拍阅读区的开放时间和本周分享会报名牌。"),
+    ("生鲜零售", "跟着店长挑当季水果", "实用教学", 18,
+     "同一筐水果，今天吃和周末吃怎么选？请店长各挑一个，近拍表皮、果蒂和切面。最后看当日价签，问清回家怎么存放。"),
+)
+
+DRAMAS = (
+    ("咖啡茶饮", "会议前借一把剪刀", "办公室反转", 18,
+     "同事抱着咖啡袋冲进来：“借剪刀！”我拉开易撕口，撑开挂耳架在杯沿。“那我借点热水。”镜头切到两只杯子并排滴滤。"),
+    ("家居收纳", "玄关失踪的钥匙", "家庭喜剧", 20,
+     "“又把钥匙放哪儿了？”两人同步翻包。画面倒回昨晚，进门随手把钥匙挂上磁吸挂钩。镜头回到玄关：“这回连备用的都在。”"),
+    ("厨房用具", "谁洗这一摞饭盒", "情侣对话", 20,
+     "“带三道菜，得洗三个盒子？”她拎出分格餐盒，依次装入饭、菜和水果。他取下隔板冲洗：“明天的午饭我也带一份。”"),
+    ("服饰穿搭", "十分钟后有个面试", "倒计时换装", 15,
+     "手机弹出视频面试提醒。室友：“你穿这身？”主角把针织开衫翻到纯色面，扣好领口。面试结束再翻回印花面：“走，逛街。”"),
+    ("美妆个护", "谁动了我的粉底", "闺蜜悬疑", 22,
+     "“你偷用我的色号了？”朋友把两张试色卡并排移到窗边。“原来是灯光！”镜头切换室内和自然光，定格在两人实际试用的色号。"),
+    ("数码配件", "插座旁的最后一个位子", "通勤喜剧", 18,
+     "候车室只剩一个插座，两人同时递出充电线。“你先。”“一起吧。”拿出双口充电器，拍清两个接口和同时供电时的功率标注。"),
+    ("母婴用品", "爸爸也会打包了", "亲子日常", 24,
+     "“纸巾呢？”爸爸拉开侧袋。“水杯呢？”转到保温隔层。“那你的东西呢？”他从背带小袋摸出车钥匙，一家人笑着出门。"),
+    ("户外运动", "说好轻装出门的", "好友互怼", 22,
+     "“你把客厅也搬来了？”好友展开折叠椅坐下。收营时一拉一折，装进背包侧袋。“等等，你发个尺寸给我，我也量量包。”"),
+    ("宠物用品", "掉毛案的另一位嫌疑人", "侦探喜剧", 17,
+     "沙发上一层毛，猫一脸无辜。主人拿除毛刷来回推两次，打开集毛盒。镜头转向穿毛衣的室友：“这根蓝色的，怎么解释？”"),
+    ("零食特产", "追剧时别出声", "原声喜剧", 15,
+     "“嘘，关键剧情！”咔嚓一声，室友扭头盯着我。近拍冻干果片的断面。下一秒又是咔嚓一声，这回她也捏着一片。"),
+    ("鞋靴箱包", "下班后直接去球场", "双线切换", 23,
+     "同事：“球鞋也跟电脑放一起？”我拉开背包底部独立鞋仓。切到球场，把鞋换上，电脑仍在夹层里。“你看，刚好各住一层。”"),
+    ("清洁用品", "白衬衫遇上早餐", "通勤急救", 20,
+     "“快看你袖口！”主角停在电梯前，拿出去渍笔。先看洗标，再按说明在隐蔽处试用。镜头记录轻按和吸干后的实际效果。"),
+    ("家居建材", "样窗前的两通电话", "场景对照", 25,
+     "“你那边怎么这么吵？”展厅店员指指开着的样窗。主角关窗再回拨，保持现场原声。“这扇怎么配的？”切到玻璃和窗框剖面。"),
+    ("文具办公", "被打断的灵感", "同事对戏", 16,
+     "“你刚在会上说的点子呢？”同事摊开活页本，取出速记页，换到项目分区。“在这儿，连你画的小草图一起归档了。”"),
+    ("旅行用品", "行李箱里的空位", "旅行反转", 20,
+     "“别买伴手礼了，箱子满了！”朋友拉上衣物收纳袋的压缩拉链，把衣服竖着排好。空出的一格刚好装下两盒点心。"),
+    ("家纺床品", "被芯又跑到哪儿了", "居家短剧", 22,
+     "“我这半边怎么只有被套？”两人把被套翻过来，将四角绑带逐一固定，再翻回铺平。次日清晨：“这次，轮到枕头失踪了。”"),
+)
+
+# The six clauses correspond to the six screens in the detail-page preset.
+DETAILS = (
+    ("咖啡茶饮", "单一产地咖啡豆风味卡", "暖调手绘",
+     "① 杯中风味与豆袋同框 ② 产区和海拔地图 ③ 处理法与烘焙度 ④ 干香、入口、余韵 ⑤ 建议粉水比与水温 ⑥ 净含量、烘焙日期和保存方式"),
+    ("家居建材", "系统窗选型说明书", "蓝图剖面",
+     "① 实景阳台展示开启方向 ② 窗框剖面标注型材 ③ 玻璃组合与厚度 ④ 五金和密封结构 ⑤ 测量方式与适配洞口 ⑥ 报价包含项及安装范围"),
+    ("美妆个护", "口红试色图鉴", "自然光实拍",
+     "① 主推色妆效 ② 全系色号排列 ③ 同一光源下薄涂和厚涂 ④ 膏体纹理特写 ⑤ 成分表与净含量 ⑥ 包装批号、保质期及色差提示"),
+    ("服饰穿搭", "通勤衬衫版型档案", "杂志排版",
+     "① 上身正面全景 ② 侧身与后背垂坠效果 ③ 领口及袖口细节 ④ 面料成分与透光实拍 ⑤ 平铺尺寸和试穿参考 ⑥ 洗护图标与晾晒方式"),
+    ("鞋靴箱包", "双肩包能装下什么", "平铺拆解",
+     "① 真人背负比例 ② 包身三围和空包重量 ③ 主仓实装物品清单 ④ 电脑夹层内尺寸 ⑤ 肩带与拉链细节 ⑥ 配色和随包附件"),
+    ("数码配件", "桌面充电器接口地图", "深色科技",
+     "① 桌面多设备场景 ② 每个输出口编号 ③ 单口输出参数 ④ 多口同时使用时的功率分配 ⑤ 支持协议及线材条件 ⑥ 包装清单与使用注意事项"),
+    ("厨房用具", "一口锅的结构与尺寸", "厨房实景",
+     "① 成菜端上餐桌 ② 锅口、锅底和锅高标尺 ③ 锅体材质剖面 ④ 锅柄与锅盖细节 ⑤ 可用炉具图示 ⑥ 清洗、养护及禁用工具"),
+    ("家纺床品", "四件套卧室配色方案", "柔光家居",
+     "① 整床铺陈 ② 同光线下的面料色卡 ③ 织纹和纤维成分 ④ 拉链、绑带与走线 ⑤ 床单款和床笠款尺寸对照 ⑥ 套件数量与洗护要求"),
+    ("零食特产", "坚果礼盒开箱清单", "节庆礼赠",
+     "① 礼盒正面与手提袋 ② 展开内盒排列 ③ 各款果仁近景 ④ 分袋克重和总净含量 ⑤ 配料与致敏原信息 ⑥ 保质期、贮存和发货包装"),
+    ("户外运动", "露营帐篷搭建指南", "户外图解",
+     "① 营地全景与人数参考 ② 展开尺寸和睡垫布局 ③ 帐杆、外帐及内帐材质 ④ 通风口与门厅 ⑤ 搭建步骤图 ⑥ 打包尺寸、重量和配件表"),
+    ("宠物用品", "猫咪出行包选码", "宠物视角",
+     "① 实拍猫咪进包 ② 测量身长和肩高 ③ 内部净尺寸及承重说明 ④ 透气网和观察窗 ⑤ 双向拉链与固定扣 ⑥ 底垫拆洗和收纳示意"),
+    ("母婴用品", "儿童餐具分龄选购", "明快插画",
+     "① 餐桌使用场景 ② 各件尺寸和容量 ③ 接触食物部分的材质 ④ 握柄与防滑底座特写 ⑤ 清洗方式与耐温标识 ⑥ 适用年龄和监护提示"),
+    ("家具收纳", "模块书架自由组合", "等距示意图",
+     "① 客厅组合实景 ② 单格内径与板厚 ③ 横排和竖排占地对照 ④ 单层承重条件 ⑤ 连接件及固定方式 ⑥ 组装工具和配送清单"),
+    ("花艺绿植", "桌面绿植到家指南", "植物图鉴",
+     "① 书桌摆放比例 ② 实发株高与冠幅范围 ③ 花盆外径及底孔 ④ 散射光摆放建议 ⑤ 观察土壤后浇水的步骤 ⑥ 运输包装及到货缓苗提示"),
+    ("文具办公", "手账本内页试写", "纸张拼贴",
+     "① 展示封面和书脊 ② 平摊尺寸与总页数 ③ 月历、周计划和空白页 ④ 纸张克重及网格间距 ⑤ 三种笔迹正反面对照 ⑥ 随附贴纸和可选封色"),
+    ("汽车用品", "后备箱收纳箱适配表", "实测标注",
+     "① 满载与整理后的后备箱 ② 箱体展开长宽高 ③ 折叠后厚度 ④ 隔板位置和提手走线 ⑤ 尾门开合与轮拱避让测量 ⑥ 选码、安装和清洁说明"),
+)

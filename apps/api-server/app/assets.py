@@ -287,11 +287,18 @@ def references(id: int, db: DB, user: User):
     agent_id = history_agent_id(db, user)
     if agent_id is not None:
         # Ordinary uploads stay visible. Only hide links to work performed under a different owner.
-        for kind, model in (("generation", Generation), ("mashup", Mashup)):
+        from .creative import Creation
+        from .digital_human import Avatar, DigitalProject
+
+        for kind, model in (("generation", Generation), ("mashup", Mashup), ("creative_creation", Creation)):
             prior = select(cast(model.id, String)).join(Task).where(
                 model.merchant_id == user.merchant_id, Task.merchant_id == user.merchant_id,
                 Task.agent_id.is_distinct_from(agent_id),
             )
+            query = query.where((Reference.kind != kind) | Reference.ref_id.not_in(prior))
+        for kind, model in (("digital_human_avatar", Avatar), ("digital_human_project", DigitalProject)):
+            prior = select(cast(model.id, String)).where(
+                model.merchant_id == user.merchant_id, model.agent_id.is_distinct_from(agent_id))
             query = query.where((Reference.kind != kind) | Reference.ref_id.not_in(prior))
     refs = db.scalars(query)
     items = [{"kind": r.kind, "ref_id": r.ref_id} for r in refs]

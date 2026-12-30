@@ -245,6 +245,9 @@ def session(request: Request) -> Session:
     return request.state.db
 
 
+CREATIVE_APPS = frozenset({"digital_human", "viral_clone", "shop_review", "short_drama", "ecom_detail"})
+
+
 def check_app(db, merchant, app_code):
     if not merchant:
         fail(40004)
@@ -252,7 +255,7 @@ def check_app(db, merchant, app_code):
     if merchant.status != "active" or (parent and parent.status != "active"):
         fail(10002)
     if app_code not in merchant.authorized_app_codes or (parent and app_code not in parent.allowed_app_codes):
-        fail(20001)
+        fail(10003 if app_code in CREATIVE_APPS else 20001)
     if beijing(merchant.expires_at) <= now():
         fail(20002)
 

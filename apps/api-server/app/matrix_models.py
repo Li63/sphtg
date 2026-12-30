@@ -26,6 +26,16 @@ class Conversation(Owned, Base):
     title: Mapped[str]
 
 
+class MatrixScriptDraft(Base):
+    """A script handed off before the merchant has chosen a model or paid for a generation."""
+    __tablename__ = "matrix_script_drafts"
+
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("matrix_conversations.id"), primary_key=True)
+    merchant_id: Mapped[int] = mapped_column(ForeignKey("merchants.id"), index=True)
+    agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id"))
+    script_text: Mapped[str]
+
+
 class Creation(Owned):
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.task_id"), unique=True)
     request_json: Mapped[dict] = mapped_column(JSON)
