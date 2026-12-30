@@ -124,7 +124,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { api, makeIdempotencyKey } from '@/api/client'
-import { pushToast, refreshMerchantSummary } from '@/store/session'
+import { pushToast, refreshMerchantSummary, session } from '@/store/session'
 
 const tab = ref<'ads' | 'setup' | 'exec'>('ads')
 const ads = ref<any[]>([])
@@ -132,7 +132,8 @@ const accounts = ref<any[]>([])
 const audiences = ref<any[]>([])
 const executions = ref<any[]>([])
 
-const adForm = reactive({ title: '', landing_page: '/c/group-buy/1', ad_copy: '到店享免费测量与方案设计，预约即送遮阳好礼' })
+const currentMerchantId = () => session.merchantSummary?.merchant?.id || session.user?.merchant_id || 1
+const adForm = reactive({ title: '', landing_page: `/c/group-buy/${currentMerchantId()}`, ad_copy: '到店享免费测量与方案设计，预约即送遮阳好礼' })
 const adBudgetYuan = ref('1500.00')
 const accForm = reactive({ auth_type: 'wechat', remark: '' })
 const audForm = reactive({ name: '', region: '太原市' })

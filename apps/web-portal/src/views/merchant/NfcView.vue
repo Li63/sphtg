@@ -92,25 +92,49 @@
       </div>
     </div>
 
-    <div v-if="tab === 'prizes'" class="grid-2">
-      <div class="card stack">
-        <div class="card-title">奖品库与库存</div>
-        <div class="row">
-          <input v-model="prizeForm.name" class="input" style="flex: 1" placeholder="奖品名称，如：美式免单券" />
-          <input v-model.number="prizeForm.total_stock" type="number" class="input mono" style="width: 90px" />
-          <button class="btn btn-primary btn-sm" @click="createPrize">添加奖品</button>
+    <div v-if="tab === 'prizes'" class="stack">
+      <div class="grid-2">
+        <div class="card stack">
+          <div class="card-title">奖品库与库存</div>
+          <div class="row">
+            <input v-model="prizeForm.name" class="input" style="flex: 1" placeholder="奖品名称，如：美式免单券" />
+            <input v-model.number="prizeForm.total_stock" type="number" class="input mono" style="width: 90px" />
+            <button class="btn btn-primary btn-sm" @click="createPrize">添加奖品</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>奖品</th><th>剩余 / 总库存</th><th>领取条件</th></tr></thead>
+              <tbody>
+                <tr v-for="p in prizes" :key="p.id">
+                  <td><strong>{{ p.name }}</strong></td>
+                  <td class="mono">{{ p.remaining_stock }} / {{ p.total_stock }}</td>
+                  <td>{{ p.claim_rules || '到店出示中奖码' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>奖品</th><th>剩余 / 总库存</th><th>领取条件</th></tr></thead>
-            <tbody>
-              <tr v-for="p in prizes" :key="p.id">
-                <td><strong>{{ p.name }}</strong></td>
-                <td class="mono">{{ p.remaining_stock }} / {{ p.total_stock }}</td>
-                <td>{{ p.claim_rules || '到店出示中奖码' }}</td>
-              </tr>
-            </tbody>
-          </table>
+
+        <div class="card stack">
+          <div class="card-title">碰一碰抽奖活动配置（供新商家启用顾客端抽奖）</div>
+          <div class="row">
+            <input v-model="lotteryForm.title" class="input" style="flex: 1" placeholder="抽奖活动名，如：到店碰一碰赢好礼" />
+            <input v-model.number="lotteryForm.win_rate_pct" type="number" min="1" max="100" class="input mono" style="width: 90px" placeholder="中奖率%" />
+            <button class="btn btn-primary btn-sm" @click="createLottery">创建抽奖活动</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>活动名称</th><th>中奖概率</th><th>状态</th></tr></thead>
+              <tbody>
+                <tr v-for="lt in lotteries" :key="lt.id">
+                  <td><strong>{{ lt.title }}</strong></td>
+                  <td class="mono">{{ lt.win_rate_pct ?? 80 }}%</td>
+                  <td><span class="badge badge-green">{{ lt.enabled === false ? '已停用' : '进行中' }}</span></td>
+                </tr>
+                <tr v-if="!lotteries.length"><td colspan="3" class="empty-state">暂无抽奖活动，请先添加奖品再创建活动</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -158,6 +182,7 @@ const overview = ref<any>(null)
 const tags = ref<any[]>([])
 const copywritings = ref<any[]>([])
 const prizes = ref<any[]>([])
+const lotteries = ref<any[]>([])
 const shareRecords = ref<any[]>([])
 const prizeClaims = ref<any[]>([])
 const tools = reactive<any>({ wifi_ssid: '', wifi_auth: 'WPA2', group_buy_url: '', custom_url: '' })
@@ -165,6 +190,7 @@ const tools = reactive<any>({ wifi_ssid: '', wifi_auth: 'WPA2', group_buy_url: '
 const tagForm = reactive({ tag_code: '', store_name: '', location_label: '' })
 const copyForm = reactive({ platform: 'xiaohongshu', title: '', content: '' })
 const prizeForm = reactive({ name: '', total_stock: 50, claim_rules: '限本店当月有效' })
+const lotteryForm = reactive({ title: '', win_rate_pct: 80 })
 
 async function createTag() {
   if (!tagForm.tag_code.trim()) return
@@ -197,6 +223,21 @@ async function createPrize() {
   await loadAll()
 }
 
+async function createLottery() {
+  if (!lotteryForm.title.trim()) return pushToast('请填写抽奖活动名称', 'warn')
+  try {
+    await api.post('/api/v1/merchant/nfc/lotteries', {
+      title: lotteryForm.title.trim(),
+      win_rate_pct: Number(lotteryForm.win_rate_pct || 80),
+      prize_ids: prizes.value.map((p) => p.id),
+      enabled: true,
+    })
+    pushToast('抽奖活动已创建并启用', 'success')
+    lotteryForm.title = ''
+    await loadAll()
+  } catch (e: any) { pushToast(e.message || '创建抽奖活动失败', 'error') }
+}
+
 async function verifyPrize(id: number) {
   await api.post(`/api/v1/merchant/nfc/prize-claims/${id}/verify`)
   pushToast('奖品核销发放成功', 'success')
@@ -210,11 +251,12 @@ async function saveTools() {
 
 async function loadAll() {
   try {
-    const [ov, tg, cp, pz, sr, pc, tl] = await Promise.all([
+    const [ov, tg, cp, pz, lt, sr, pc, tl] = await Promise.all([
       api.get('/api/v1/merchant/nfc/overview'),
       api.get('/api/v1/merchant/nfc/tags'),
       api.get('/api/v1/merchant/nfc/copywritings'),
       api.get('/api/v1/merchant/nfc/prizes'),
+      api.get('/api/v1/merchant/nfc/lotteries').catch(() => []),
       api.get('/api/v1/merchant/nfc/share-records'),
       api.get('/api/v1/merchant/nfc/prize-claims'),
       api.get('/api/v1/merchant/nfc/tools'),
@@ -223,6 +265,7 @@ async function loadAll() {
     tags.value = Array.isArray(tg) ? tg : tg?.items || []
     copywritings.value = Array.isArray(cp) ? cp : cp?.items || []
     prizes.value = Array.isArray(pz) ? pz : pz?.items || []
+    lotteries.value = Array.isArray(lt) ? lt : lt?.items || []
     shareRecords.value = Array.isArray(sr) ? sr : sr?.items || []
     prizeClaims.value = Array.isArray(pc) ? pc : pc?.items || []
     Object.assign(tools, tl || {})

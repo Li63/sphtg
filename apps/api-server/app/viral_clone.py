@@ -148,6 +148,7 @@ def extract(id: int, db: DB, user: User):
         if not text:
             fail(40001, "请先填写口播原文")
     else:
+        creative_media.require_demo_inference()
         # Offline demo: the pasted URL is never dereferenced by the API server.
         source = "授权分享视频" if row.source_mode == "douyin_url" else "门店素材"
         text = f"今天从{source}里选了一个真实场景，聊聊{row.name}。先看使用前后的区别，再跟着镜头看看细节，选购时可以现场试一试。"
@@ -186,6 +187,7 @@ def enhance(id: int, db: DB, user: User):
     row = owned(db, user, ViralStudio, id)
     if not row.original_text.strip():
         fail(40001, "请先填写或提取口播原文")
+    creative_media.require_demo_inference()
     return run_text(db, user, row, "viral_clone", "enhance",
                     lambda: dict(enhanced_text=rewrite(row), audio_url=None, video_url=None, status="enhanced"),
                     public)
@@ -195,13 +197,16 @@ def enhance(id: int, db: DB, user: User):
 def voice(id: int, db: DB, user: User):
     row = owned(db, user, ViralStudio, id)
     text = script(row)
-    return run_media(db, user, row, "viral_clone", "voice", 1, lambda: creative_media.voice(text), public)
+    service, provider = creative_media.voice_service(db, user.merchant, "viral_clone")
+    return run_media(db, user, row, "viral_clone", "voice", 1,
+                     lambda: creative_media.voice(service, text), public, provider=provider)
 
 
 @router.post("/studios/{id}/render")
 def render(id: int, db: DB, user: User):
     row = owned(db, user, ViralStudio, id)
     text = script(row)
+    creative_media.require_demo_inference()
     # This form has no duration input. Charge for the same timeline sent to the renderer.
     seconds = min(120, max(3, ceil(len(text) / 5)))
     audio = audio_path(row)

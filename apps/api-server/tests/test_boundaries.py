@@ -121,6 +121,8 @@ def test_concurrent_storage_quota_and_rollback(client, login):
     admin, h = login("admin"), login("coffee_direct")
     ok(client.patch(API+"/admin/merchants/1",headers=admin,json={"storage_limit_mb":1}))
     path = API+"/merchant/assets"
+    used = ok(client.get(API+"/merchant/workspace", headers=h))["storage_used_bytes"]
+    logs = ok(client.get(path+"/storage-logs", headers=h))["total"]
 
     def push(i):
         return client.post(path+"/upload", headers=h, files={"file":(f"{i}.png",bytes(600000),"image/png")}).json()
@@ -128,8 +130,8 @@ def test_concurrent_storage_quota_and_rollback(client, login):
         results = list(pool.map(push, range(3)))
     assert sorted(x["code"] for x in results) == [0,20004,20004]
     workspace = ok(client.get(API+"/merchant/workspace", headers=h))
-    assert workspace["storage_used_bytes"] == 600000 and workspace["storage_reserved_bytes"] == 0
-    assert ok(client.get(path+"/storage-logs",headers=h))["total"] == 2
+    assert workspace["storage_used_bytes"] == used + 600000 and workspace["storage_reserved_bytes"] == 0
+    assert ok(client.get(path+"/storage-logs",headers=h))["total"] == logs + 2
 
 
 def test_oss_credentials_never_return_and_failed_delete_preserves_asset(client, login, monkeypatch, caplog):

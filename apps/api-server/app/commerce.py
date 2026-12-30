@@ -62,31 +62,35 @@ def listing(db, model, mid, page, page_size, *conditions, serialize=fields):
     return {"items": [serialize(row) for row in rows], "total": total, "page": page, "page_size": page_size}
 
 
-_SECRET = re.compile(r"secret|password|passwd|token|private.?key|access.?key|api.?key|sign.?key|"
-                     r"credential|certificate|key$|密钥|密码|证书", re.I)
+_SECRET = re.compile(r"secret|password|passwd|token|key|authorization|credential|private|certificate|密钥|密码|证书", re.I)
+
+
+def _masked_secret(value):
+    # Never serialize a composite credential to derive a suffix.
+    return "****" + (value[-4:] if isinstance(value, str) and len(value) > 4 else "")
 
 
 def masked(value):
     if isinstance(value, list):
         return [masked(item) for item in value]
     if isinstance(value, dict):
-        return {key: ("******" if item else "") if _SECRET.search(key) else masked(item)
+        return {key: _masked_secret(item) if _SECRET.search(key) else masked(item)
                 for key, item in value.items()}
     return value
 
 
-def merge_config(old: dict, patch: dict):
-    """Keep saved secrets when the portal posts back a redacted form."""
-    values = dict(old)
+def merge_config(old, patch):
+    """Merge objects and replace arrays, matching redacted fields by their original path."""
+    if isinstance(patch, list):
+        prior = old if isinstance(old, list) else []
+        return [merge_config(prior[i] if i < len(prior) else None, value)
+                for i, value in enumerate(patch)]
+    if not isinstance(patch, dict):
+        return patch
+    values = dict(old) if isinstance(old, dict) else {}
     for key, value in patch.items():
-        previous = old.get(key)
-        if _SECRET.search(key) and (not value or isinstance(value, str) and not value.strip(" *")):
+        if _SECRET.search(key) and (not value or isinstance(value, str) and (
+                "****" in value or not value.strip(" *"))):
             continue
-        if isinstance(value, dict):
-            value = merge_config(previous if isinstance(previous, dict) else {}, value)
-        elif isinstance(value, list):
-            prior = previous if isinstance(previous, list) else []
-            value = [merge_config(prior[i] if i < len(prior) and isinstance(prior[i], dict) else {}, item)
-                     if isinstance(item, dict) else item for i, item in enumerate(value)]
-        values[key] = value
+        values[key] = merge_config(values.get(key), value)
     return values

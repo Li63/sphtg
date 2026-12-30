@@ -4,13 +4,13 @@ from uuid import uuid4
 
 from fastapi import APIRouter
 from pydantic import AliasChoices, Field
-from sqlalchemy import ForeignKey, select
+from sqlalchemy import JSON, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import assets, billing, creative_media
 from .core import Base, fail, money
 from .creative_jobs import get_asset
-from .crm import opt_out_count
+from .crm import Phone, marketing_list, opt_out_count, withdrawn_phones
 from .merchant_settings import DEFAULT_APPROVAL_FEN, MerchantSettings
 from .offline import (
     DB, Identifier, Input, Name, Owned, PositiveFen, Principal, add, owned, safe_link, scoped, view,
@@ -39,6 +39,8 @@ class Audience(Owned, Base):
     region: Mapped[str]
     tencent_audience_id: Mapped[str] = mapped_column(unique=True, default=lambda: "TX_AUD_" + uuid4().hex[:16])
     excluded_opt_out_count: Mapped[int]
+    count: Mapped[int] = mapped_column(default=0)
+    filtered_phones: Mapped[list | None] = mapped_column(JSON)
 
 
 class Campaign(Owned, Base):
@@ -88,6 +90,8 @@ class WechatInput(Input):
 class AudienceInput(Input):
     name: Name
     region: str = ""
+    count: int = Field(default=0, strict=True, ge=0, le=2_147_483_647)
+    phones: list[Phone] | None = None
 
 
 class CampaignInput(Input):
@@ -143,14 +147,15 @@ def create_wechat_app(body: WechatInput, db: DB, user: Principal):
 @router.get("/audiences")
 def audiences(db: DB, user: Principal):
     # A customer may withdraw after a package is saved. Always reflect the current suppression list.
-    excluded = opt_out_count(db, user.merchant_id)
-    return [{**row, "excluded_opt_out_count": excluded} for row in _rows(db, Audience, user.merchant_id)]
+    withdrawn = withdrawn_phones(db, user.merchant_id)
+    return [{**view(row), **marketing_list(row.filtered_phones, row.count, withdrawn, row.excluded_opt_out_count)}
+            for row in db.scalars(scoped(Audience, user.merchant_id))]
 
 
 @router.post("/audiences")
 def create_audience(body: AudienceInput, db: DB, user: Principal):
-    return view(add(db, Audience, user.merchant_id, **body.model_dump(),
-                    excluded_opt_out_count=opt_out_count(db, user.merchant_id)))
+    summary = marketing_list(body.phones, body.count, withdrawn_phones(db, user.merchant_id))
+    return view(add(db, Audience, user.merchant_id, name=body.name, region=body.region, **summary))
 
 
 @router.get("/campaigns")
@@ -199,7 +204,9 @@ def create_ad(body: AdInput, db: DB, user: Principal):
     return view(ad)
 
 
-def _review(db, mid, ad_id, body, approved):
+def _review(db, user, ad_id, body, approved):
+    user.require_permission("approve")
+    mid = user.merchant_id
     ad = owned(db, Ad, mid, ad_id)
     if ad.status != "pending_approval":
         fail(40001, "仅待审批广告可进行预算复核")
@@ -212,12 +219,12 @@ def _review(db, mid, ad_id, body, approved):
 
 @router.post("/ads/{id}/approve")
 def approve(id: int, db: DB, user: Principal, body: ReviewInput | None = None):
-    return _review(db, user.merchant_id, id, body, True)
+    return _review(db, user, id, body, True)
 
 
 @router.post("/ads/{id}/reject")
 def reject(id: int, db: DB, user: Principal, body: ReviewInput | None = None):
-    return _review(db, user.merchant_id, id, body, False)
+    return _review(db, user, id, body, False)
 
 
 @router.post("/ads/{id}/preview-wechat")

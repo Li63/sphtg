@@ -46,6 +46,11 @@ def test_demo_seed_is_repeatable(client, login, shop):
     avatars = data(client.get(DH + "/avatars", headers=h))
     assert len(avatars) == 1 and avatars[0]["status"] == "active"
     assert core.beijing(avatars[0]["auth_expires_at"]) > core.now()
+    videos = data(client.get(SHOP + "/assets?media_type=video", headers=h))["items"]
+    assert len(videos) == 1 and avatars[0]["video_asset_id"] == videos[0]["id"]
+    assert client.get(videos[0]["url"]).content[4:8] == b"ftyp"
+    refs = data(client.get(SHOP + f"/assets/{videos[0]['id']}/references", headers=h))["items"]
+    assert [(r["kind"], r["ref_id"]) for r in refs] == [("digital_human_avatar", str(avatars[0]["id"]))]
     studios = data(client.get(VC + "/studios", headers=h))
     assert len(studios) == 1 and studios[0]["original_text"] and studios[0]["decoration_json"]
 
@@ -80,7 +85,7 @@ def test_voice_and_render_charge_once_with_playable_urls(client, login, idem):
         if step == "voice":
             assert response.content.startswith(b"RIFF") and response.content[8:12] == b"WAVE"
         else:
-            assert response.content[4:8] == b"ftyp" or response.content.startswith(b"\x89PNG")
+            assert response.content[4:8] == b"ftyp"
         denied(client.get(result[field], headers=other))
         denied(client.get(urlsplit(result[field]).path))
         task = data(client.get(SHOP + "/tasks/" + result["task_id"], headers=h))
@@ -367,6 +372,7 @@ def test_revoked_portrait_during_render_cancels_delivery(client, login, idem, mo
     item = draft(client, shop)
     key = idem(shop)
     url = DH + f"/projects/{item['id']}/render"
+    initial_assets = data(client.get(SHOP + "/assets", headers=shop))["items"]
     observed = []
 
     def revoke(*args, **kwargs):
@@ -381,7 +387,7 @@ def test_revoked_portrait_during_render_cancels_delivery(client, login, idem, mo
     task = data(client.get(SHOP + "/tasks/" + reply.json()["data"]["task_id"], headers=shop))
     assert task["refund_status"] == "full" and task["status"] == "failed" and not task["outputs"]
     assert data(client.get(DH + "/projects", headers=shop)) == [item]
-    assert not data(client.get(SHOP + "/assets", headers=shop))["items"]
+    assert data(client.get(SHOP + "/assets", headers=shop))["items"] == initial_assets
 
 
 def test_no_credit_and_no_target_permission(client, login, idem):
@@ -423,7 +429,8 @@ def test_agent_cannot_resign_old_audio_or_view_a_mixed_draft(client, login, idem
         assert data(client.get(path, headers=h))
 
 
-def test_ffmpeg_fallback_and_video_duration_endpoints(client, login, idem, monkeypatch):
+@pytest.mark.parametrize("seconds,points", [(1, "5.00"), (30, "150.00")])
+def test_ffmpeg_failure_refunds_full_charge_once(client, login, idem, monkeypatch, seconds, points):
     from app import creative_media
 
     def unavailable(*args, **kwargs):
@@ -431,14 +438,67 @@ def test_ffmpeg_fallback_and_video_duration_endpoints(client, login, idem, monke
 
     monkeypatch.setattr(creative_media, "_ffmpeg", unavailable)
     h = login("coffee_direct")
-    for seconds in (1, 30):
-        result = data(client.post(CR + "shop_review/creations", headers=idem(h),
-                                  json={**FREE, "duration_sec": seconds}))
-        preview = client.get(result["result_url"])
-        assert preview.status_code == 200 and preview.headers["content-type"] == "image/png"
-        Image.open(BytesIO(preview.content)).verify()
-        task = data(client.get(SHOP + "/tasks/" + result["task_id"], headers=h))
-        assert task["quantity"] == seconds and Decimal(task["charged_points"]) == seconds * 5
+    key = idem(h)
+    url = CR + "shop_review/creations"
+    replies = [client.post(url, headers=key, json={**FREE, "duration_sec": seconds}) for _ in range(2)]
+    assert all(r.status_code == 400 and r.json()["code"] == 40001 for r in replies)
+    assert replies[0].json()["data"] == replies[1].json()["data"]
+    task = data(client.get(SHOP + "/tasks/" + replies[0].json()["data"]["task_id"], headers=h))
+    assert task["status"] == "failed" and task["refund_status"] == "full"
+    assert task["quantity"] == seconds and task["charged_points"] == task["refunded_points"] == points
+    assert task["net_points"] == "0.00" and not task["outputs"] and not task["result_url"]
+    assert [(e["scene"], e["delta_points"]) for e in task["ledgers"]] == [("charge", "-" + points),
+                                                                          ("refund", points)]
+    assert task["ledgers"][0]["balance_before"] == task["ledgers"][1]["balance_after"]
+
+
+@pytest.mark.parametrize("env", ["prod", " STAGING "])
+def test_unconfigured_production_ai_rejects_demo_before_billing(client, login, idem, monkeypatch, env):
+    h = login("coffee_direct")
+    project = draft(client, h)
+    urls = [DH + f"/projects/{project['id']}/{step}" for step in ("voice", "render")]
+    for mode in ("douyin_url", "asset"):
+        studio = data(client.post(VC + "/studios", headers=h, json={
+            "source_mode": mode, "source_url": "https://example.invalid/video"}))
+        urls.append(VC + f"/studios/{studio['id']}/extract")
+    seeded = next(row for row in data(client.get(VC + "/studios", headers=h)) if row["original_text"])
+    urls.extend(VC + f"/studios/{seeded['id']}/{step}" for step in ("voice", "render", "enhance"))
+    monkeypatch.setenv("LAIKE_ENV", env)
+    monkeypatch.setenv("LAIKE_OFFLINE", "0")
+    for url in urls:
+        response = client.post(url, headers=idem(h))
+        assert response.status_code == 503 and response.json()["code"] == 40001, response.text
+        assert response.json()["message"] == "生产环境请先配置真实上游 AI 语音/视频推理服务"
+    with Session(core.engine) as db:
+        for model in (Task, MerchantLedger):
+            assert db.scalar(select(model).where(model.app_code.in_(("digital_human", "viral_clone")))) is None
+        assert db.get(core.Merchant, 1).credit_balance == Decimal("10000.00")
+    assert data(client.get(DH + "/projects", headers=h)) == [project]
+
+
+def test_production_voice_uses_configured_service_without_mock_fallback(client, login, idem, monkeypatch):
+    from app import providers
+
+    h = login("coffee_direct")
+    project = draft(client, h, speed=1, volume=100)
+    path = DH + f"/projects/{project['id']}/voice"
+    monkeypatch.setenv("LAIKE_ENV", "prod")
+    monkeypatch.setenv("BAILIAN_API_KEY", "test-only-key")
+    calls = []
+
+    def synthesize(service, text, voice):
+        calls.append((service.settings["bailian_api_key"], text, voice))
+        return b"RIFFtestWAVE"
+
+    monkeypatch.setattr(providers.BailianLive, "tts", synthesize)
+    monkeypatch.setattr(providers.MockLive, "tts", lambda *_: pytest.fail("不应调用演示语音"))
+    assert client.post(path, headers=idem(h)).status_code == 503  # Offline overrides configured keys.
+    monkeypatch.setenv("LAIKE_OFFLINE", "0")
+    voiced = data(client.post(path, headers=idem(h)))
+    assert calls == [("test-only-key", project["script_text"], project["voice_spec"])]
+    assert client.get(voiced["audio_url"]).content == b"RIFFtestWAVE"
+    # No genuine rendering adapter is installed. A TTS key must not unlock mock video.
+    assert client.post(DH + f"/projects/{project['id']}/render", headers=idem(h)).status_code == 503
 
 
 def test_unpriced_creative_spec_blocks_charge_after_restart(client, login, idem):

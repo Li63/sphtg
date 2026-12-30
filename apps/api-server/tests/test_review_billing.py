@@ -130,4 +130,13 @@ def test_task_header_and_csv_share_filters_and_exact_task_totals(client, login):
     assert not csv_rows(**{**query, "app_code": "live"})
     assert not csv_rows(**{**query, "scene": "refund"})
     assert not csv_rows(**{**query, "range": "today"})
-    assert not csv_rows(task_id=task_id, scene="charge", range="30d")
+    for period in ("today", "7d", "30d"):
+        filters = dict(task_id=task_id, scene="charge", range=period)
+        summary = overview(**filters)
+        page = data(client.get(FINANCE + "/ledgers", headers=shop, params=filters))
+        exported = csv_rows(**filters)
+        assert len(exported) == page["total"] == summary["charge_count"] == 1
+        assert exported[0]["delta_points"] == page["items"][0]["delta_points"] == "-1440.00"
+        assert summary["net_points"] == "1440.00" and summary["refunded_points"] == "0.00"
+        assert csv_rows(**filters, business_id=exported[0]["business_id"]) == exported
+        assert not csv_rows(**filters, keyword="不匹配的关键词")

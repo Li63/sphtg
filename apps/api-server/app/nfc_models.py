@@ -48,6 +48,7 @@ class Lottery(Owned, Base):
     store_id: Mapped[int | None] = mapped_column(ForeignKey("nfc_stores.id"))
     title: Mapped[str]
     prize_id: Mapped[int] = mapped_column(ForeignKey("nfc_prizes.id"))
+    prize_ids: Mapped[list | None] = mapped_column(JSON)
     probability_bps: Mapped[int]
     enabled: Mapped[bool]
     start_at: Mapped[str | None]

@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter
 
-from . import group_buy, group_buy_members, identity, nfc, store_qr
+from . import group_buy, group_buy_members, group_buy_sales, identity, nfc, store_qr
 from .core import fail
 
 PREFIX = "/api/v1/customer/"
@@ -20,6 +20,9 @@ COOKIE = "laike_visitor"
 
 
 def identify(request, db):
+    if request.method == "POST" and request.url.path.rstrip("/") == PREFIX + "group-buy/orders":
+        # Check before validation and before any earlier development receipt can be replayed.
+        group_buy_sales.check_mock_payment()
     # A random browser handle supports guest claims without treating a nickname as identity.
     visitor = request.cookies.get(COOKIE, "")
     if not re.fullmatch(r"[a-f0-9]{32}", visitor):
@@ -52,6 +55,9 @@ async def receipt_slot(request, path, key):
     tenant = body.get("merchant_id") if family == "group-buy" else code
     identity = next((body[k] for k in ("customer_id", "guest_id", "openid", "phone", "customer_phone", "member_id")
                      if body.get(k)), request.state.db.info["visitor_id"])
+    if family == "group-buy" and code in {"orders", "points"}:
+        phone = body.get("phone") or body.get("customer_phone")
+        identity = [request.state.db.info["visitor_id"], phone or identity]
     scope = json.dumps([family, tenant, identity], sort_keys=True).encode()
     return ("customer:" + hashlib.sha256(scope).hexdigest(), key), body
 

@@ -78,6 +78,9 @@ def test_old_task_ignores_preset_range_but_respects_explicit_posting_dates(clien
 @pytest.mark.parametrize(("closed", "claim"), [
     ("周日闭店", "星期日可以预约"), ("星期天不营业", "周天可以预约量尺"),
     ("礼拜天不可预约", "周日正常营业"), ("周日、周一不接受预约", "星期天可以上门"),
+    ("周日闭店", "可以预约的日期是星期日。"), ("周日休息", "周天正常开门可预约。"),
+    ("星期日不可预约", "周六可以预约，开放预约的日子包括周日。"),
+    ("周日闭店", "可预约时间为周六、星期日。"),
 ])
 def test_sunday_contradiction_falls_back_without_caching(client, login, monkeypatch, closed, claim):
     shop = login("window_oem")
@@ -96,6 +99,15 @@ def test_sunday_contradiction_falls_back_without_caching(client, login, monkeypa
     assert ungrounded_answer("可以预约。", knowledge, "星期日能来吗")
 
 
+@pytest.mark.parametrize("answer", [
+    "周日不可以预约量尺。", "不接受预约的日期是星期天。", "可以预约的日期不是星期日。",
+    "周日休息，周六正常开门可预约。", "星期天闭店，可以预约的日期是周六。",
+    "预约时间为周六，周日不可预约。", "星期日不营业，不能预约。"
+])
+def test_weekday_guard_keeps_negations_and_other_days(answer):
+    assert not ungrounded_answer(answer, "周六可以预约，周日闭店。")
+
+
 def test_stale_cached_contradiction_is_removed(client, login, monkeypatch):
     shop = login("window_oem")
     sid = data(client.get(LIVE + "/scenes", headers=shop))["items"][0]["id"]
@@ -104,7 +116,7 @@ def test_stale_cached_contradiction_is_removed(client, login, monkeypatch):
     body = {"scene_id": sid, "comment_text": "介绍一下服务"}
     assert data(client.post(LIVE + "/test-reply", headers=shop, json=body))["status"] == "ai_generated"
     with core.transaction() as db:
-        db.scalar(select(Reply).filter_by(scene_id=sid)).answer = "周日可以预约"
+        db.scalar(select(Reply).filter_by(scene_id=sid)).answer = "可以预约的日期是星期日"
     monkeypatch.setattr(MockLive, "answer", lambda *_: "星期日可以预约")
     result = data(client.post(LIVE + "/test-reply", headers=shop, json=body))
     assert result["status"] == "fallback" and not result["cache_hit"]

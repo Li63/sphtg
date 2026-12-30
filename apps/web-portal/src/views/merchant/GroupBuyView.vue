@@ -206,7 +206,9 @@
                 <td>
                   <div class="row">
                     <button class="btn btn-sm" @click="voucherVerify.voucher_code = o.voucher_code">填入核销台</button>
-                    <button v-if="o.refund_status === 'none'" class="btn btn-sm btn-soft" @click="refundOrder(o.order_no)">退款并冲回佣金</button>
+                    <button v-if="o.pay_status === 'paid' && (o.refund_status === 'none' || o.refund_status === 'refunding')" class="btn btn-sm btn-soft" @click="refundOrder(o.order_no)">
+                      {{ o.refund_status === 'refunding' ? '同意退款并冲回佣金' : '退款并冲回佣金' }}
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -282,7 +284,7 @@
                 <td class="mono">{{ m.growth_value }}</td>
                 <td class="mono">¥{{ fenToYuan(m.balance_fen) }}</td>
                 <td class="mono">{{ m.points }}</td>
-                <td><button class="btn btn-sm" @click="rechargeMember(m)">模拟充 100 送 10</button></td>
+                <td><button class="btn btn-sm" :disabled="rechargingMemberId === m.id" @click="rechargeMember(m)">{{ rechargingMemberId === m.id ? '入账中...' : '模拟充 100 送 10' }}</button></td>
               </tr>
               <tr v-if="!members.length"><td colspan="5" class="empty-state">暂无会员记录</td></tr>
             </tbody>
@@ -324,6 +326,8 @@
             <option value="flash_sale">秒杀活动</option>
           </select>
           <input v-model="campForm.title" class="input" style="flex: 1" placeholder="活动名称，如：周末满100减15" />
+          <input v-if="campForm.campaign_type === 'points_item'" v-model.number="campForm.points_cost" type="number" min="1" class="input mono" style="width: 100px" placeholder="所需积分" />
+          <input v-if="campForm.campaign_type === 'points_item'" v-model.number="campForm.stock" type="number" min="1" class="input mono" style="width: 90px" placeholder="库存" />
           <button class="btn btn-primary btn-sm" @click="createCampaign">新增活动</button>
         </div>
         <div class="table-wrap">
@@ -350,7 +354,7 @@
                 <td class="mono">{{ cm.order_no }}</td>
                 <td>{{ cm.promoter_code }}</td>
                 <td class="mono">¥{{ fenToYuan(cm.commission_fen) }}</td>
-                <td><span class="badge" :class="cm.status === 'clawed_back' ? 'badge-red' : 'badge-green'">{{ cm.status }}</span></td>
+                <td><span class="badge" :class="['clawed_back', 'reversed', 'reversal'].includes(cm.status) ? 'badge-red' : 'badge-green'">{{ cm.status }}</span></td>
               </tr>
               <tr v-if="!commissions.length"><td colspan="4" class="empty-state">暂无分销佣金记录</td></tr>
             </tbody>
@@ -440,7 +444,7 @@ const voucherVerify = reactive({ voucher_code: '', store_id: 0, count: 1 })
 const verifyingVoucher = ref(false)
 const bookingVerify = reactive({ booking_code: '', store_id: 0 })
 const bookingFormCreate = reactive({ service_name: '', store_id: 0 })
-const campForm = reactive({ campaign_type: 'full_reduction', title: '', enabled: true })
+const campForm = reactive({ campaign_type: 'full_reduction', title: '', enabled: true, points_cost: 50, stock: 20 })
 const videoForm = reactive({ task_name: '团购套餐推广短片', aspect_ratio: '9:16', quantity: 1, middle_asset_ids: [] as number[], scripts_text: '双人套餐限时特惠，点击下方门店地址立即抢购！' })
 const poiForm = reactive({ store_id: 0, poi_name: '', category: '美食/本地生活', poi_link: 'https://channels.weixin.qq.com/poi/demo', address: '' })
 
@@ -517,17 +521,18 @@ async function refundOrder(orderNo: string) {
 async function createBookingForm() {
   if (!bookingFormCreate.service_name.trim()) return
   try {
+    const dynamicDates = Array.from({ length: 7 }, (_, i) => new Date(Date.now() + i * 86400000).toISOString().slice(0, 10))
     await api.post('/api/v1/merchant/group-buy/booking-forms', {
       service_name: bookingFormCreate.service_name,
       store_id: bookingFormCreate.store_id,
-      available_dates: ['2026-12-31', '2027-01-01', '2027-01-02'],
+      available_dates: dynamicDates,
       time_slots: [
         { slot: '10:00-12:00', capacity: 5, booked: 0 },
         { slot: '14:00-16:00', capacity: 5, booked: 0 },
       ],
       required_fields: ['customer_name', 'customer_phone'],
     })
-    pushToast('预约项目已创建', 'success')
+    pushToast('预约项目已创建（已自动配置未来 7 天可约日期）', 'success')
     bookingFormCreate.service_name = ''
     await loadAll()
   } catch (e: any) { pushToast(e.message || '创建失败', 'error') }
@@ -553,18 +558,29 @@ async function rescheduleBooking(b: any) {
   } catch (e: any) { pushToast(e.message || '改期失败', 'error') }
 }
 
+const rechargingMemberId = ref<number | null>(null)
+
 async function rechargeMember(m: any) {
+  if (rechargingMemberId.value !== null) return
+  rechargingMemberId.value = m.id
   try {
     await api.post(`/api/v1/merchant/group-buy/members/${m.id}/recharge`, { pay_fen: 10000, gift_fen: 1000, remark: '充100送10活动' }, { idempotencyKey: makeIdempotencyKey('gb_rech') })
     pushToast('会员储值已入账（含赠金分开记账）', 'success')
     await loadAll()
-  } catch (e: any) { pushToast(e.message || '储值失败', 'error') }
+  } catch (e: any) { pushToast(e.message || '储值失败', 'error') } finally { rechargingMemberId.value = null }
 }
 
 async function createCampaign() {
   if (!campForm.title.trim()) return
   try {
-    await api.post('/api/v1/merchant/group-buy/campaigns', { ...campForm, config_json: {} })
+    const config_json = campForm.campaign_type === 'points_item'
+      ? { points: Number(campForm.points_cost || 50), stock: Number(campForm.stock || 20) }
+      : {}
+    await api.post('/api/v1/merchant/group-buy/campaigns', {
+      campaign_type: campForm.campaign_type,
+      title: campForm.title,
+      config_json,
+    })
     pushToast('营销活动已创建', 'success')
     campForm.title = ''
     await loadAll()

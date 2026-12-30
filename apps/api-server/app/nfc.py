@@ -88,8 +88,10 @@ class PrizeInput(Input):
 
 class LotteryInput(StoreContent):
     title: Name = Field(default="到店抽奖", validation_alias=AliasChoices("title", "name"))
-    prize_id: Identifier
-    probability_pct: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
+    prize_id: Identifier | None = None
+    prize_ids: list[Identifier] | None = Field(default=None, min_length=1, max_length=1000)
+    probability_pct: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2,
+                                             validation_alias=AliasChoices("probability_pct", "win_rate_pct"))
     probability: Decimal | None = Field(default=None, ge=0, le=1, decimal_places=4)
     start_at: str | None = None
     end_at: str | None = None
@@ -207,8 +209,12 @@ def unbind(db: DB, who: Principal, item_id: int | None = None,
 
 
 def content_view(row):
+    details = masked(row.details)
+    # Guest Wi-Fi passwords stay fully hidden, including their suffix.
+    if "wifi_password" in details:
+        details["wifi_password"] = "******" if row.details["wifi_password"] else ""
     return {"id": row.id, "store_id": row.store_id, "enabled": row.enabled, "created_at": row.created_at,
-            **masked(row.details)}
+            **details}
 
 
 def save_content(db, mid, kind, body, row=None):
@@ -383,10 +389,21 @@ def create_prize(body: PrizeInput, db: DB, who: Principal):
     return prize_view(add(db, Prize, who.merchant_id, **body.model_dump(), remaining_stock=body.total_stock))
 
 
+def lottery_prizes(db, mid, ids):
+    rows = db.scalars(select(Prize).where(Prize.merchant_id == mid, Prize.id.in_(ids)))
+    by_id = {row.id: row for row in rows}
+    if len(by_id) != len(ids):
+        fail(40004, "未找到本店奖品")
+    return [by_id[key] for key in ids]
+
+
 def lottery_view(db, lottery):
     data = view(lottery)
     data["probability_pct"] = data.pop("probability_bps") / 100
-    data["prize"] = prize_view(owned(db, Prize, lottery.merchant_id, lottery.prize_id))
+    data["win_rate_pct"] = data["probability_pct"]
+    data["prize_ids"] = lottery.prize_ids or [lottery.prize_id]
+    data["prizes"] = [prize_view(p) for p in lottery_prizes(db, lottery.merchant_id, data["prize_ids"])]
+    data["prize"] = data["prizes"][0]
     return data
 
 
@@ -398,10 +415,18 @@ def lotteries(db: DB, who: Principal, page: int = 1, page_size: int = 20):
 @router.post("/lotteries")
 def create_lottery(body: LotteryInput, db: DB, who: Principal):
     mid = who.merchant_id
-    prize = owned(db, Prize, mid, body.prize_id)
+    if (body.prize_id is None) == (body.prize_ids is None):
+        fail(40001, "请指定单个奖品或奖品列表")
+    ids = body.prize_ids or [body.prize_id]
+    if len(set(ids)) != len(ids):
+        fail(40001, "请勿重复选择奖品")
+    prizes = lottery_prizes(db, mid, ids)
     if body.store_id:
         owned(db, Store, mid, body.store_id)
-    if prize.store_id and body.store_id and prize.store_id != body.store_id:
+    stores = {prize.store_id for prize in prizes if prize.store_id}
+    if body.store_id:
+        stores.add(body.store_id)
+    if len(stores) > 1:
         fail(40001, "活动与奖品适用门店不一致")
     if body.probability is not None and body.probability_pct is not None:
         fail(40001, "请仅指定一种中奖概率")
@@ -409,7 +434,7 @@ def create_lottery(body: LotteryInput, db: DB, who: Principal):
     if pct is None:
         pct = body.probability * 100 if body.probability is not None else Decimal(100)
     values = normalize_window(body.model_dump(exclude={"probability", "probability_pct"}))
-    values["store_id"] = body.store_id or prize.store_id
+    values.update(store_id=next(iter(stores), None), prize_id=ids[0], prize_ids=ids)
     return lottery_view(db, add(db, Lottery, mid, probability_bps=int(pct * 100), **values))
 
 
@@ -517,14 +542,16 @@ def draw(tag_code: str, body: DrawInput, db: DB):
     key = body.key(db, mid)
     if db.scalar(select(Draw.id).filter_by(merchant_id=mid, lottery_id=lottery.id, visitor_key=key)):
         fail(40009, "您已参加过本次抽奖")
-    prize = owned(db, Prize, mid, lottery.prize_id)
-    if prize.store_id not in (None, tag.store_id):
-        fail(40001, "奖品不适用于当前门店")
-    if prize.requires_share and not db.scalar(select(Share.id).filter_by(
-            merchant_id=mid, store_id=tag.store_id, visitor_key=key).limit(1)):
-        fail(40001, "请先领取本店分享草稿")
-    if prize.remaining_stock <= 0:
+    prizes = lottery_prizes(db, mid, lottery.prize_ids or [lottery.prize_id])
+    available = [p for p in prizes if p.remaining_stock > 0 and p.store_id in (None, tag.store_id)]
+    if not available:
         fail(40001, "奖品已领完")
+    if any(p.requires_share for p in available) and not db.scalar(select(Share.id).filter_by(
+            merchant_id=mid, store_id=tag.store_id, visitor_key=key).limit(1)):
+        available = [p for p in available if not p.requires_share]
+        if not available:
+            fail(40001, "请先领取本店分享草稿")
+    prize = secrets.choice(available)
     won = secrets.randbelow(10000) < lottery.probability_bps
     if won:
         changed = db.execute(update(Prize).where(Prize.merchant_id == mid, Prize.id == prize.id,

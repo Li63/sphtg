@@ -185,18 +185,28 @@ def unsupported(question, knowledge):
 _DAY_GROUP = re.compile(r"周[一二三四五六日](?:\s*[、和及与或]\s*周[一二三四五六日])*")
 _CLOSED = re.compile(r"闭店|店休|休息|休店|歇业|停业|打烊|休业|"
                      r"(?:不|无法|不能|暂停|暂不|停止)(?:可(?:以)?|能|接受|提供|支持|对外)?"
-                     r"(?:营业|开门|开放|接待|预约|预订|预定|上门|量尺|安排)")
+                     r"(?:营业|开门|开放|接待|预约|预订|预定|上门|量尺|安排|约)+")
 _AVAILABLE = re.compile(r"营业|开门|开放|接待|预约|预订|预定|上门|量尺|可约|能约|可安排|有档期|欢迎到店")
+_EXCLUDED_DAY = re.compile(r"(?:不是|并非|不含|不包括|不包含|除了?|排除)\s*(?:每个?|本|这)?$")
 
 
 def weekday_conflict(answer, knowledge, question):
-    # Bind each availability statement to its own day(s), including “周六、周日闭店”.
     def clauses(text):
+        # Keep predicates on both sides of a date, without carrying a preceding
+        # day's predicate across the comma in “周六可预约，周日休息”.
         for sentence in re.split(r"[。！？；;\n]", text):
-            groups = list(_DAY_GROUP.finditer(sentence))
-            for index, group in enumerate(groups):
-                end = groups[index + 1].start() if index + 1 < len(groups) else len(sentence)
-                yield {m[0] for m in _WEEKDAY.finditer(group[0])}, sentence[group.end():end]
+            days = set()
+            for clause in re.split(r"[，,]", sentence):
+                groups = list(_DAY_GROUP.finditer(clause))
+                if not groups and days:
+                    yield days, clause
+                for index, group in enumerate(groups):
+                    days = {m[0] for m in _WEEKDAY.finditer(group[0])}
+                    prefix = clause[:group.start()] if index == 0 else ""
+                    end = groups[index + 1].start() if index + 1 < len(groups) else len(clause)
+                    if _EXCLUDED_DAY.search(prefix):
+                        prefix = ""
+                    yield days, prefix + clause[group.end():end]
 
     closed = set()
     for days, statement in clauses(knowledge):

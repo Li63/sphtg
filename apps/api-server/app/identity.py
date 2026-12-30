@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import secrets
 from datetime import timedelta
 from typing import Annotated, Literal
@@ -39,9 +40,17 @@ def password_hash(password, salt=None):
 
 
 def principal(db, user, operator=None):
+    if not user.enabled:
+        fail(10001)
     who = Actor(user, impersonated_by=operator)
     if user.role == "merchant":
         who.merchant = db.scalar(select(Merchant).filter_by(user_id=user.id))
+        if not who.merchant:
+            from .merchant_settings import Staff
+            who.staff = db.scalar(select(Staff).filter_by(user_id=user.id))
+            if not who.staff or not who.staff.enabled:
+                fail(10001)
+            who.merchant = db.get(Merchant, who.staff.merchant_id)
         if not who.merchant or who.merchant.status != "active":
             fail(10002)
         if who.merchant.agent_id and db.get(Agent, who.merchant.agent_id).status != "active":
@@ -65,6 +74,21 @@ def reject_overlay(request: Request):
         fail(10003, "字幕令牌仅允许连接字幕屏")
 
 
+def _staff_access(who, request):
+    """Limit the new staff credential before idempotent replay or dispatch."""
+    path = request.url.path.rstrip("/")
+    if path in {"/api/v1/auth/me", "/api/v1/auth/logout"}:
+        return
+    if request.method == "POST":
+        if path in {"/api/v1/merchant/group-buy/verify/voucher", "/api/v1/merchant/group-buy/verify/booking"}:
+            return who.require_permission("verify")
+        if re.fullmatch(r"/api/v1/merchant/moments-ad/ads/[0-9]+/(?:approve|reject)", path):
+            return who.require_permission("approve")
+    if request.method in {"GET", "HEAD"} and path.startswith("/api/v1/merchant/") and not path.endswith("/bridge-status"):
+        return who.require_permission("export" if path.endswith("/export") else "view")
+    fail(10003, "该操作须由商家主账号执行")
+
+
 def authenticate(db, request: Request):
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer":
@@ -81,6 +105,10 @@ def authenticate(db, request: Request):
     who = principal(db, user, payload.get("operator"))
     if user.version != payload["ver"]:
         fail(10001)
+    if who.staff:
+        if payload.get("staff_id") != who.staff.id:
+            fail(10001)
+        _staff_access(who, request)
     if who.impersonated_by:
         original = db.get(User, who.impersonated_by)
         if not original or original.version != payload.get("operator_ver"):
@@ -111,6 +139,9 @@ def profile(who):
                     permissions=who.merchant.authorized_app_codes)
     else:
         data["permissions"] = ["*"]
+    if who.staff:
+        data.update(staff_id=who.staff.id, display_name=who.staff.name,
+                    staff_permissions=who.staff.permissions, store_scope=who.staff.store_scope)
     return data
 
 
@@ -118,6 +149,8 @@ def issue(who, operator=None):
     expiry = now() + (timedelta(minutes=15) if operator else timedelta(hours=12))
     claims = {"sub": str(who.id), "ver": who.account.version, "iss": "laike",
               "jti": secrets.token_hex(16), "exp": expiry}
+    if who.staff:
+        claims["staff_id"] = who.staff.id
     if operator:
         claims.update(operator=operator.id, operator_ver=operator.account.version)
     else:
@@ -144,6 +177,13 @@ def login(body: Login, db: DB):
     if who.merchant and not who.merchant.allow_multi_login and account.login_until and beijing(account.login_until) > now():
         fail(10002, "当前账号已有有效会话")
     return issue(who)
+
+
+@router.post("/auth/logout")
+def logout(db: DB, user: Principal):
+    # Clear this browser's bridge ticket without invalidating independent multi-login sessions.
+    db.info["clear_geo_session"] = True
+    return {"logged_out": True}
 
 
 @router.get("/auth/me")

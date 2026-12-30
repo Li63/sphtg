@@ -90,8 +90,8 @@ def _settle(db, row):
     cash_entry(db, row.merchant_id, "group_buy", "commission", row.order_no, -row.amount_fen)
 
 
-def on_paid(db, order, promoter_code, customer_key):
-    mid = order.merchant_id
+def on_paid(db, order, promoter_code):
+    mid, customer_key = order.merchant_id, order.customer_key
     rule = db.get(Distribution, mid)
     if not rule or not rule.enabled or rule.product_ids and order.product_id not in rule.product_ids:
         return
@@ -128,6 +128,29 @@ def on_refunded(db, order):
                       amount_fen=-entry.amount_fen, promoter_code=entry.promoter_code, status="reversal"))
     if entry.settled_at:
         cash_entry(db, entry.merchant_id, "group_buy", "commission_reversal", entry.order_no, entry.amount_fen)
+        _release_excess_holds(db, entry.merchant_id, entry.promoter_code)
+
+
+def _available_commission(db, mid, code):
+    earned = db.scalar(select(func.sum(Commission.amount_fen)).filter_by(
+        merchant_id=mid, promoter_code=code, status="settled")) or 0
+    reserved = db.scalar(select(func.sum(Withdrawal.apply_fen)).filter_by(
+        merchant_id=mid, promoter_code=code).where(Withdrawal.status.not_in(("rejected", "cancelled")))) or 0
+    return earned - reserved
+
+
+def _release_excess_holds(db, mid, code):
+    # Honour older applications first. Already paid withdrawals remain charged against future income.
+    available = _available_commission(db, mid, code)
+    if available >= 0:
+        return
+    pending = select(Withdrawal).filter_by(merchant_id=mid, promoter_code=code, status="pending")
+    for row in db.scalars(pending.order_by(Withdrawal.id.desc()).with_for_update()):
+        row.status = "cancelled"
+        cash_entry(db, mid, "group_buy", "withdrawal_release", row.id, row.apply_fen)
+        available += row.apply_fen
+        if available >= 0:
+            break
 
 
 @router.get("/relations")
@@ -163,11 +186,7 @@ def withdraw(body: Apply, db: DB, user: Principal):
     if body.apply_fen <= body.fee_fen:
         fail(40001, "申请金额必须大于手续费")
     mid, code = user.merchant_id, body.promoter_code
-    earned = db.scalar(select(func.sum(Commission.amount_fen)).filter_by(
-        merchant_id=mid, promoter_code=code, status="settled")) or 0
-    reserved = db.scalar(select(func.sum(Withdrawal.apply_fen)).filter_by(
-        merchant_id=mid, promoter_code=code).where(Withdrawal.status != "rejected")) or 0
-    if body.apply_fen > earned - reserved:
+    if body.apply_fen > _available_commission(db, mid, code):
         fail(40001, "可提现佣金不足")
     row = add(db, Withdrawal(merchant_id=mid, **body.model_dump(), actual_fen=body.apply_fen - body.fee_fen))
     cash_entry(db, mid, "group_buy", "withdrawal_hold", row.id, -row.apply_fen)

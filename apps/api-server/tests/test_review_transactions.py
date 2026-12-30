@@ -119,13 +119,25 @@ def test_second_phase_failure_refunds_exactly_once(client, login, idem, monkeypa
         assert events[0].delta_points == -events[1].delta_points
 
 
-def test_failed_save_after_concurrent_quota_change_keeps_new_balance(client, login, idem, monkeypatch):
+@pytest.fixture
+def empty_shop(client, login, idem):
+    # Demo merchants now own a referenced avatar. Exercise zero quota with a truly empty tenant.
     admin = login("admin")
-    h = idem(login("coffee_direct"))
+    account = {"username": "empty", "name": "空素材库", "password": "test-no-assets",
+               "authorized_app_codes": ["matrix"]}
+    mid = data(client.post("/api/v1/admin/merchants", headers=admin, json=account))["id"]
+    data(client.post(f"/api/v1/admin/merchants/{mid}/credits/adjust", headers=idem(admin),
+                     json={"delta_points": "10000", "reason": "测试初始余额"}))
+    return mid, admin, login(account["username"], account["password"])
+
+
+def test_failed_save_after_concurrent_quota_change_keeps_new_balance(client, empty_shop, idem, monkeypatch):
+    mid, admin, shop = empty_shop
+    h = idem(shop)
     results = []
 
     def changing_quota(*args):
-        results.append(client.patch("/api/v1/admin/merchants/1", headers=admin, json={"storage_limit_mb":0}))
+        results.append(client.patch(f"/api/v1/admin/merchants/{mid}", headers=admin, json={"storage_limit_mb":0}))
         return b"no-room"
 
     monkeypatch.setattr(matrix, "generate_media", changing_quota)
@@ -133,10 +145,10 @@ def test_failed_save_after_concurrent_quota_change_keeps_new_balance(client, log
     assert results[0].status_code == 200
     assert result["code"] == 20004
     with Session(core.engine) as db:
-        account = db.get(core.Merchant, 1)
+        account = db.get(core.Merchant, mid)
         assert account.storage_limit_mb == 0 and account.credit_balance == 10000
         assert account.used_bytes == account.reserved_bytes == 0
-        assert not db.scalar(select(Asset.id).filter_by(merchant_id=1))
+        assert not db.scalar(select(Asset.id).filter_by(merchant_id=mid))
         assert db.get(Task, result["data"]["task_id"]).status == "failed"
 
 
@@ -147,13 +159,13 @@ def test_invalid_still_does_not_enter_ffmpeg_image_loop(tmp_path):
     assert "video" not in probe(sample)[0]
 
 
-def test_concurrent_writes_survive_failed_job_and_cleanup(client, login, idem, monkeypatch):
-    admin, shop = login("admin"), login("coffee_direct")
+def test_concurrent_writes_survive_failed_job_and_cleanup(client, empty_shop, idem, monkeypatch):
+    mid, admin, shop = empty_shop
     headers = idem(shop)
     captured = []
 
     def deposit_then_generate(*args):
-        captured.append(client.post("/api/v1/admin/merchants/1/credits/adjust", headers=idem(admin),
+        captured.append(client.post(f"/api/v1/admin/merchants/{mid}/credits/adjust", headers=idem(admin),
                                     json={"delta_points":"7.23", "reason":"并发入账"}))
         return b"file-bytes"
 
@@ -167,7 +179,7 @@ def test_concurrent_writes_survive_failed_job_and_cleanup(client, login, idem, m
     assert first["code"] == replay["code"] == 40001 and first["data"] == replay["data"]
     assert len(captured) == 1 and captured[0].status_code == 200
     with Session(core.engine) as db:
-        assert str(db.get(core.Merchant, 1).credit_balance) == "10007.23"
-        assert not db.scalar(select(Asset.id).filter_by(merchant_id=1))
+        assert str(db.get(core.Merchant, mid).credit_balance) == "10007.23"
+        assert not db.scalar(select(Asset.id).filter_by(merchant_id=mid))
         assert db.get(Task, first["data"]["task_id"]).status == "failed"
-    assert not list((core.MEDIA / "1").glob("*"))
+    assert not list((core.MEDIA / str(mid)).glob("*"))

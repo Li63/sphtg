@@ -182,6 +182,7 @@ export async function exitImpersonate() {
 }
 
 export function logout() {
+  api.post('/api/v1/auth/logout', {}).catch(() => {})
   setStoredToken('')
   localStorage.removeItem(BACKUP_TOKEN_KEY)
   session.user = null

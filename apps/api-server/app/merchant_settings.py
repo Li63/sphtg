@@ -1,14 +1,15 @@
 """Merchant-wide settings. Never serialize the row containing map credentials directly."""
+import secrets
 from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import Field, StrictBool
-from sqlalchemy import JSON, ForeignKey
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import JSON, ForeignKey, inspect, select, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .commerce import Name as StoreName
-from .core import Base, fail
-from .identity import CATALOG
+from .core import Base, User, fail
+from .identity import CATALOG, issue, password_hash, principal
 from .offline import DB, Identifier, Input, Name, Owned, Principal, add, owned, patch, scoped, target
 
 router = APIRouter(prefix="/api/v1/merchant/settings", tags=["商家配置"])
@@ -33,11 +34,31 @@ class Staff(Owned, Base):
     __tablename__ = "merchant_staff"
     # Deleted grants must never be addressable again through a stale staff ID.
     __table_args__ = {"sqlite_autoincrement": True}
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    account: Mapped[User] = relationship()
     name: Mapped[str]
     store_scope: Mapped[str]
     role_title: Mapped[str]
     permissions: Mapped[list] = mapped_column(JSON)
     enabled: Mapped[bool]
+
+
+def _account(enabled):
+    # Token-only accounts: no shared, recoverable or predictable password.
+    return User(username="staff_" + secrets.token_hex(16), role="merchant", enabled=enabled,
+                password_hash=password_hash(secrets.token_urlsafe(32)))
+
+
+def migrate(db):
+    schema = inspect(db.connection())
+    if "enabled" not in {col["name"] for col in schema.get_columns("users")}:
+        db.execute(text("ALTER TABLE users ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT TRUE"))
+    if "user_id" not in {col["name"] for col in schema.get_columns("merchant_staff")}:
+        db.execute(text("ALTER TABLE merchant_staff ADD COLUMN user_id INTEGER REFERENCES users(id)"))
+        db.execute(text("CREATE UNIQUE INDEX ix_merchant_staff_user_id ON merchant_staff(user_id)"))
+    for row in db.scalars(select(Staff).where(Staff.user_id.is_(None))):
+        row.account = _account(row.enabled)
+    db.flush()
 
 
 class MapInput(Input):
@@ -57,8 +78,8 @@ class StaffInput(Input):
     name: Name
     store_scope: Name = "全部门店"
     role_title: Name = "店员"
-    permissions: list[Literal["view", "create", "publish", "export", "verify"]] = Field(
-        default_factory=list, max_length=5)
+    permissions: list[Literal["view", "create", "publish", "export", "verify", "approve"]] = Field(
+        default_factory=list, max_length=6)
     enabled: StrictBool = True
 
 
@@ -125,7 +146,7 @@ def save_profile(body: ProfileInput, db: DB, user: Principal):
 
 
 def _staff(row):
-    return {"id": row.id, **StaffInput.model_validate(row, from_attributes=True).model_dump()}
+    return {"id": row.id, "user_id": row.user_id, **StaffInput.model_validate(row, from_attributes=True).model_dump()}
 
 
 @router.get("/staff")
@@ -135,7 +156,21 @@ def staff(db: DB, user: Principal):
 
 @router.post("/staff")
 def create_staff(body: StaffInput, db: DB, user: Principal):
-    return _staff(add(db, Staff, user.merchant_id, **body.model_dump()))
+    return _staff(add(db, Staff, user.merchant_id, account=_account(body.enabled), **body.model_dump()))
+
+
+@router.post("/staff/{id}/token")
+def staff_token(id: int, db: DB, user: Principal):
+    row = owned(db, Staff, user.merchant_id, id)
+    if not row.enabled or not row.account.enabled:
+        fail(10003, "员工授权已停用")
+    return issue(principal(db, row.account))
+
+
+def _disable(row):
+    row.account.version += 1
+    row.account.enabled = False
+    row.account.login_until = None
 
 
 @router.put("/staff")
@@ -143,6 +178,11 @@ def create_staff(body: StaffInput, db: DB, user: Principal):
 def update_staff(body: StaffUpdate, db: DB, user: Principal, id: int | None = None):
     row = owned(db, Staff, user.merchant_id, target(id, body.id))
     data = body.model_dump(exclude={"id"}, exclude_unset=True, exclude_none=True)
+    if "enabled" in data and data["enabled"] != row.enabled:
+        if data["enabled"]:
+            row.account.enabled = True
+        else:
+            _disable(row)
     return _staff(patch(db, row, data))
 
 
@@ -150,6 +190,7 @@ def update_staff(body: StaffUpdate, db: DB, user: Principal, id: int | None = No
 @router.delete("/staff/{id}")
 def revoke_staff(db: DB, user: Principal, id: int | None = None, body: StaffTarget | None = None):
     row = owned(db, Staff, user.merchant_id, target(id, body and body.id))
+    _disable(row)
     db.delete(row)
     return {"id": row.id, "enabled": False, "deleted": True}
 
@@ -163,7 +204,7 @@ def seed(db, merchant):
         address="太原市迎泽区柳巷 18 号" if coffee else "太原市小店区长风街 56 号",
         selling_points="自家烘焙，工作日提供早餐套餐" if coffee else "隔音窗现场体验，预约免费上门量尺",
         allowed_apps=["matrix", "live", "group_buy"])
-    add(db, Staff, merchant.id, name="张店长", store_scope="全部门店", role_title="店长",
+    add(db, Staff, merchant.id, account=_account(True), name="张店长", store_scope="全部门店", role_title="店长",
         permissions=["view", "create", "publish", "export", "verify"], enabled=True)
-    add(db, Staff, merchant.id, name="小于", store_scope="总店", role_title="剪辑师",
+    add(db, Staff, merchant.id, account=_account(True), name="小于", store_scope="总店", role_title="剪辑师",
         permissions=["view", "create"], enabled=True)

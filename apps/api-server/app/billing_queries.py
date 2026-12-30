@@ -133,11 +133,17 @@ class LedgerFilter:
         self.end_date = end_date
         self.period = range
 
+    def merchant_period(self, default=None):
+        # A task drill-down ignores dashboard presets. Explicit dates still apply.
+        if self.start_date or self.end_date:
+            return self.period
+        return None if self.task_id else self.period or default
+
 
 Filter = Annotated[LedgerFilter, Depends()]
 
 
-def _filter_ledger(stmt, query, model):
+def _filter_ledger(stmt, query, model, period):
     for key in ("merchant_id", "agent_id", "scene", "app_code", "task_id", "business_id"):
         value = getattr(query, key)
         if key == "app_code" and value == "adjust":
@@ -146,7 +152,7 @@ def _filter_ledger(stmt, query, model):
             stmt = stmt.where(getattr(model, key) == value)
     if query.keyword:
         stmt = stmt.where(model.reason.contains(query.keyword, autoescape=True))
-    return _dates(stmt, model.created_at, query.start_date, query.end_date, query.period)
+    return _dates(stmt, model.created_at, query.start_date, query.end_date, period)
 
 
 def _ledger_rows(db, user, query, model):
@@ -156,13 +162,11 @@ def _ledger_rows(db, user, query, model):
             .outerjoin(Agent, model.agent_id == Agent.id))
     if user.role == "merchant":
         stmt = stmt.where(model.merchant_id == user.merchant_id)
-        # Match the single-task header. A drill-down into a particular entry keeps its own dates.
-        if query.task_id and not (query.start_date or query.end_date or query.scene or query.business_id or query.keyword):
-            query.period = None
+    period = query.merchant_period() if user.role == "merchant" else query.period
     agent_id = history_agent_id(db, user)
     if agent_id is not None:
         stmt = stmt.where(model.agent_id == agent_id)
-    stmt = _filter_ledger(stmt, query, model).order_by(model.created_at.desc(), model.id.desc())
+    stmt = _filter_ledger(stmt, query, model, period).order_by(model.created_at.desc(), model.id.desc())
     result = []
     for row, task, merchant_name, agent_name, current_agent_id in db.execute(stmt):
         entry = _entry(row, task)
@@ -263,10 +267,7 @@ def trends(db: Session, merchant_ids: list[int] | None, days: int, *, agent_id: 
 @router.get("/api/v1/merchant/finance/overview")
 def finance(db: DB, user: User, query: Filter):
     scoped = _expenses([user.merchant_id], history_agent_id(db, user))
-    if not (query.start_date or query.end_date):
-        # 任务详情会携带工作台的预设周期。只有显式日期才能限定该任务的入账日。
-        query.period = None if query.task_id else (query.period or "7d")
-    stmt = _filter_ledger(scoped, query, MerchantLedger)
+    stmt = _filter_ledger(scoped, query, MerchantLedger, query.merchant_period("7d"))
     totals = Totals()
     by_app = {}
     for row in db.scalars(stmt):

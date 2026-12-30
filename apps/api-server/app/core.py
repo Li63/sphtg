@@ -8,11 +8,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 from fastapi import Request
 from sqlalchemy import JSON, BigInteger, ForeignKey, Numeric, TypeDecorator, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+
+if TYPE_CHECKING:
+    from .merchant_settings import Staff
 
 BJ = timezone(timedelta(hours=8))
 DATA = Path(os.environ.get("LAIKE_DATA_DIR", Path(__file__).resolve().parents[1] / "data"))
@@ -109,6 +112,7 @@ class User(Base):
     phone: Mapped[str | None] = mapped_column(unique=True)
     version: Mapped[int] = mapped_column(default=1)
     login_until: Mapped[str | None]
+    enabled: Mapped[bool] = mapped_column(default=True)
 
 
 class Organization:
@@ -217,6 +221,11 @@ class Actor:
     agent: Agent | None = None
     merchant: Merchant | None = None
     impersonated_by: int | None = None
+    staff: Staff | None = None
+
+    def require_permission(self, permission):
+        if self.staff and permission not in self.staff.permissions:
+            fail(10003, "员工无此操作权限")
 
     @property
     def role(self):

@@ -1,5 +1,6 @@
 """Digital-human authorizations and merchant-owned narration projects."""
 from datetime import timedelta
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
@@ -193,11 +194,11 @@ def voice_project(id: int, db: DB, user: User):
     require_avatar(db, user, row.avatar_id)
     if row.voice_source != "tts" or not row.script_text.strip():
         fail(40001, "请使用文案配音并填写口播文案")
-    if row.voice_spec.startswith("cloned:"):
-        voice_target(db, user.merchant, row.voice_spec)
+    service, provider = creative_media.voice_service(db, user.merchant, "digital_human")
+    target = voice_target(db, user.merchant, row.voice_spec)
     return run_media(db, user, row, "digital_human", "voice", 1,
-                     lambda: creative_media.voice(row.script_text, row.speed, row.volume, voice_spec=row.voice_spec),
-                     public)
+                     lambda: creative_media.voice(service, row.script_text, row.speed, row.volume, voice_spec=target),
+                     public, provider=provider)
 
 
 def audio_path(row):
@@ -209,6 +210,7 @@ def audio_path(row):
 def render_project(id: int, db: DB, user: User):
     row = owned(db, user, DigitalProject, id)
     avatar = require_avatar(db, user, row.avatar_id)
+    creative_media.require_demo_inference()
     video = assets.asset_path(get_asset(db, user, avatar.video_asset_id, "video")) if avatar.video_asset_id else None
     audio = audio_path(row)
     if row.voice_source == "existing_audio":
@@ -227,8 +229,20 @@ def from_script(db, user, name, script):
 
 
 def seed(db, merchant):
-    if db.scalar(select(Avatar.id).filter_by(merchant_id=merchant.id).limit(1)) is None:
-        db.add(Avatar(merchant_id=merchant.id, agent_id=merchant.agent_id,
-                      name="拾光咖啡主理人" if merchant.user.username == "coffee_direct" else "静界门窗顾问",
-                      auth_expires_at=(now() + timedelta(days=730)).isoformat(timespec="seconds"),
-                      auth_scope="门店介绍、新品讲解与常见问题解答"))
+    name = "拾光咖啡主理人" if merchant.user.username == "coffee_direct" else "静界门窗顾问"
+    # Upgrade the original empty demonstration avatar, never a merchant-created profile.
+    avatar = db.scalar(select(Avatar).filter_by(merchant_id=merchant.id).order_by(Avatar.id).limit(1))
+    if avatar is None:
+        avatar = add(db, Avatar(merchant_id=merchant.id, agent_id=merchant.agent_id, name=name,
+                                auth_expires_at=(now() + timedelta(days=730)).isoformat(timespec="seconds"),
+                                auth_scope="门店介绍、新品讲解与常见问题解答"))
+    if avatar.video_asset_id is None and avatar.name == name:
+        content = Path(__file__).with_name("presets").joinpath("demo_presenter.mp4").read_bytes()
+        if (beijing(merchant.expires_at) <= now() or
+                merchant.used_bytes + merchant.reserved_bytes + len(content) > merchant.storage_limit_mb * core.MB):
+            return
+        assets.reserve(db, merchant, len(content))
+        asset = assets.stage_asset(merchant.id, name + ".mp4", "video", content, None)
+        assets.register_asset(db, merchant, asset, reserved=True)
+        avatar.video_asset_id = asset.id
+        assets.reference(db, merchant.id, asset.id, "digital_human_avatar", avatar.id)

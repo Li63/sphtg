@@ -1,7 +1,7 @@
 """Membership, prepaid balances, campaigns and stock-backed point redemptions."""
 from datetime import timedelta
 from decimal import Decimal
-from secrets import token_urlsafe
+from secrets import compare_digest, token_urlsafe
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body
@@ -140,6 +140,7 @@ class Redeem(Form):
     merchant_id: Id
     member_id: Id
     member_code: str | None = None
+    phone: str | None = Field(default=None, max_length=32)
     campaign_id: Id = Field(validation_alias=AliasChoices("campaign_id", "item_id", "points_item_id"))
     quantity: Id = 1
 
@@ -183,7 +184,8 @@ def members(db: DB, user: Principal, store_id: int | None = None, level_id: int 
     return listing(db, Member, user.merchant_id, page, page_size,
                    Member.store_id == store_id if store_id is not None else True,
                    Member.level_id == level_id if level_id is not None else True,
-                   Member.phone == phone if phone else True)
+                   Member.phone == phone if phone else True,
+                   serialize=lambda row: {**fields(row), "member_code": "****" + row.member_code[-4:]})
 
 
 def _register(db, mid, body):
@@ -320,9 +322,9 @@ def storefront(db, merchant_id, member_id=None):
 def check_redeem(db, body):
     check_app(db, db.get(Merchant, body.merchant_id), "group_buy")
     member = owned(db, Member, body.merchant_id, body.member_id)
-    # A public store must never disclose a member's redemption credential.
-    if (body.member_code or not demo_mode()) and body.member_code != member.member_code:
-        fail(10003, "会员凭证无效")
+    if (not body.phone or body.phone != member.phone or not body.member_code or
+            not compare_digest(body.member_code.encode(), member.member_code.encode())):
+        fail(10003, "会员凭证或手机号无效")
     return member
 
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from . import crm
 from .commerce import masked, merge_config
-from .core import Base, check_app, now
+from .core import Base, check_app, fail, now
 from .offline import DB, Input, Name, Owned, Principal, add, owned, scoped, view
 
 router = APIRouter(prefix="/api/v1/merchant/map-leads", tags=["地图获客"])
@@ -46,6 +46,7 @@ class Pack(Owned, Base):
     source_desc: Mapped[str]
     submitted_count: Mapped[int]
     excluded_opt_out_count: Mapped[int]
+    filtered_phones: Mapped[list | None] = mapped_column(JSON)
     # Null marks a manually supplied total. A generated pack freezes its inquiry population.
     last_inquiry_id: Mapped[int | None]
 
@@ -66,7 +67,8 @@ class InquiryInput(Input):
 class PhonePack(Input):
     name: Name
     source_desc: str = Field(min_length=1)
-    count: int = Field(strict=True, gt=0, le=2_147_483_647)
+    count: int | None = Field(default=None, strict=True, ge=0, le=2_147_483_647)
+    phones: list[crm.Phone] | None = None
 
 
 class CustomerPack(Input):
@@ -99,12 +101,15 @@ def search_pois(body: Search):
     return {"mode": "builtin_demo", "shape": body.shape, "items": sorted(items, key=lambda p: p["distance_m"])}
 
 
-def pack_view(row, withdrawn):
-    # Reapply later withdrawals when reopening a previously registered list.
-    excluded = max(row.excluded_opt_out_count, withdrawn)
+def pack_view(row, withdrawn, matches=None):
+    if row.last_inquiry_id is not None:
+        # Generated inquiry packs can use the exact number of matching withdrawals.
+        summary = {"count": max(0, row.submitted_count - matches), "excluded_opt_out_count": matches}
+    else:
+        summary = crm.marketing_list(row.filtered_phones, row.submitted_count, withdrawn,
+                                     row.excluded_opt_out_count)
     return {"id": row.id, "name": row.name, "source_desc": row.source_desc,
-            "count": max(0, row.submitted_count - excluded), "excluded_opt_out_count": excluded,
-            "created_at": row.created_at}
+            **summary, "created_at": row.created_at}
 
 
 def inquiry_exclusions(mid, through):
@@ -116,26 +121,33 @@ def inquiry_exclusions(mid, through):
 
 
 def packs(db, mid, kind):
-    withdrawn = crm.opt_out_count(db, mid)
+    withdrawn = crm.withdrawn_phones(db, mid)
     query = scoped(Pack, mid, kind=kind)
     if kind == "phone":
         return [pack_view(row, withdrawn) for row in db.scalars(query)]
     query = query.add_columns(inquiry_exclusions(mid, Pack.last_inquiry_id).scalar_subquery())
-    return [pack_view(row, withdrawn if row.last_inquiry_id is None else matches)
+    return [pack_view(row, withdrawn, matches)
             for row, matches in db.execute(query)]
 
 
 def create_pack(db, mid, kind, body):
-    count, last_id = body.count, None
-    if count is None:
+    withdrawn = crm.withdrawn_phones(db, mid)
+    count, last_id, filtered = body.count, None, None
+    if kind == "phone":
+        if body.phones is None and not count:
+            fail(40001, "请提供号码名单或有效人数")
+        summary = crm.marketing_list(body.phones, count, withdrawn)
+        filtered, excluded = summary["filtered_phones"], summary["excluded_opt_out_count"]
+        count = summary["count"] + excluded if filtered is not None else count
+    elif count is None:
         count, last_id = db.execute(select(func.count(Inquiry.phone.distinct()),
                                            func.coalesce(func.max(Inquiry.id), 0)).filter_by(merchant_id=mid)).one()
         excluded = db.scalar(inquiry_exclusions(mid, last_id))
     else:
-        excluded = crm.opt_out_count(db, mid)
+        excluded = len(withdrawn)
     row = add(db, Pack, mid, kind=kind, name=body.name, source_desc=body.source_desc, last_inquiry_id=last_id,
-              submitted_count=count, excluded_opt_out_count=excluded)
-    return pack_view(row, excluded)
+              submitted_count=count, filtered_phones=filtered, excluded_opt_out_count=excluded)
+    return pack_view(row, withdrawn, excluded)
 
 
 @router.get("/phone-packs")

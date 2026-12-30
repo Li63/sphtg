@@ -358,6 +358,8 @@ def test_verifier_scope_and_refund_failure_roll_back_all_effects(client, shop, m
     reject(client.post(M + "/verify/voucher", headers=h, json=code), 10003)
     ok(client.put(M + f"/verifiers/{staff['id']}", headers=h, json={"store_ids": [a], "enabled": False}))
     reject(client.post(M + "/verify/voucher", headers=h, json=code), 10003)
+    withdrawal = ok(client.post(M + "/distribution/withdrawals", headers=h, json={
+        "promoter_code": "REFUND-TEST", "apply_fen": 680}))
     ok(client.post(f"{C}/orders/{no}/refund-apply"))
     original = group_buy.sales.distribution.on_refunded
 
@@ -372,9 +374,12 @@ def test_verifier_scope_and_refund_failure_roll_back_all_effects(client, shop, m
     assert read(client, h, "/products")["items"][0]["stock"] == 98
     commissions = read(client, h, "/distribution/commissions", order_no=no)
     assert commissions["total"] == 1 and commissions["items"][0]["status"] == "settled"
+    assert read(client, h, "/distribution/withdrawals")["items"] == [withdrawal]
     with core.transaction() as db:
         assert set(db.scalars(select(CashEntry.event).filter_by(reference=no))) == {"order_paid", "commission"}
+        assert db.scalar(select(CashEntry).filter_by(event="withdrawal_release")) is None
     assert ok(client.post(f"{M}/orders/{no}/refund", headers=h))["refund_status"] == "refunded"
+    assert read(client, h, "/distribution/withdrawals")["items"][0]["status"] == "cancelled"
     assert read(client, h, "/products")["items"][0]["stock"] == 99
 
 

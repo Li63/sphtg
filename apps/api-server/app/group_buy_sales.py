@@ -1,5 +1,6 @@
 """Cash orders and voucher redemption share the request transaction, including commissions."""
 import hashlib
+import os
 from datetime import date, timedelta
 from secrets import token_hex
 from typing import Literal
@@ -30,12 +31,21 @@ class Visitor(Input):
         return customer_key(mid, identity)
 
 
-def customer_key(mid, identity):
-    return hashlib.sha256(f"{mid}:{identity}".encode()).hexdigest()
+def customer_key(mid, identity, visitor=None):
+    # Keep appointment and pre-upgrade receipt keys distinct from browser-scoped purchases.
+    scope = f"guest:{mid}:{visitor}:" if visitor else f"{mid}:"
+    return hashlib.sha256(f"{scope}{identity}".encode()).hexdigest()
+
+
+def check_mock_payment():
+    # This endpoint has no authenticated payment callback. A configured key alone is insufficient.
+    if os.getenv("LAIKE_ENV", "dev").strip().lower() not in {"dev", "development", "test", "local"}:
+        fail(10003, "生产环境禁止直接模拟支付，请接入真实微信支付回调")
 
 
 class Purchase(Visitor):
     product_id: Id
+    phone: Name | None = Field(default=None, validation_alias=AliasChoices("phone", "customer_phone"))
     quantity: int = Field(default=1, strict=True, ge=1, le=10000, validation_alias=AliasChoices("quantity", "count"))
     promoter_code: str | None = Field(default=None, max_length=120)
 
@@ -73,7 +83,10 @@ def customer_order(db, order_no, merchant_id=None, customer_id=None):
     # The random 128-bit order number is the receipt for an anonymous H5 visitor.
     order = db.scalar(select(Order).filter_by(order_no=order_no))
     if (not order or merchant_id is not None and order.merchant_id != merchant_id or
-            customer_id is not None and order.customer_key != customer_key(order.merchant_id, customer_id)):
+            customer_id is not None and order.customer_key not in {
+                customer_key(order.merchant_id, customer_id, db.info.get("visitor_id")),
+                customer_key(order.merchant_id, customer_id),  # Receipts issued before cookie binding.
+            }):
         fail(40004)
     check_app(db, db.get(Merchant, order.merchant_id), "group_buy")
     return order
@@ -81,13 +94,18 @@ def customer_order(db, order_no, merchant_id=None, customer_id=None):
 
 def verifier(db, user, body):
     mid = user.merchant_id
-    active_store(db, mid, body.store_id)
+    user.require_permission("verify")
+    store = active_store(db, mid, body.store_id)
+    if user.staff and user.staff.store_scope != "全部门店":
+        scope = user.staff.store_scope
+        if scope != (str(store.id) if scope.isdecimal() else store.name):
+            fail(10003, "该员工无此门店的核销权限")
     if body.verifier_id:
         staff = owned(db, Verifier, mid, body.verifier_id)
     elif body.verifier_name:
         staff = db.scalar(select(Verifier).filter_by(merchant_id=mid, employee_name=body.verifier_name))
     else:
-        return user.account.username
+        return user.staff.name if user.staff else user.account.username
     if (not staff or not staff.enabled or body.store_id not in staff.store_ids or
             body.verifier_name and body.verifier_name != staff.employee_name):
         fail(10003, "该核销员无此门店的核销权限")
@@ -108,6 +126,7 @@ def order_view(order, *, public=False):
 
 
 def purchase(db, product, body, *, demo_code=None):
+    check_mock_payment()
     mid = product.merchant_id
     if product.status != "on_sale":
         fail(40001, "套餐已下架")
@@ -129,16 +148,18 @@ def purchase(db, product, body, *, demo_code=None):
         fail(40001, "库存不足")
     paid = now()
     order_no = "GB" + token_hex(16).upper()
+    visitor = db.info.get("visitor_id")
+    identity = body.phone or body.customer_id or (f"member:{body.member_id}" if body.member_id else visitor or order_no)
     order = add(db, Order(
         merchant_id=mid, product_id=product.id, store_id=store.id, member_id=body.member_id,
-        customer_key=body.key(mid, order_no), order_no=order_no,
+        customer_key=customer_key(mid, identity, visitor), order_no=order_no,
         voucher_code=demo_code or "V-" + token_hex(10).upper(), product_title=product.title,
         usage_rules=product.usage_rules, applicable_store_ids=list(product.applicable_store_ids),
         quantity=body.quantity, unit_price_fen=product.price_fen, amount_fen=product.price_fen * body.quantity,
         paid_at=paid.isoformat(timespec="seconds"), expires_at=(paid + timedelta(days=product.valid_days)).isoformat(
             timespec="seconds")))
     cash_entry(db, mid, "group_buy", "order_paid", order_no, order.amount_fen)
-    distribution.on_paid(db, order, body.promoter_code, order.customer_key)
+    distribution.on_paid(db, order, body.promoter_code)
     return order
 
 

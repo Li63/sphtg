@@ -38,11 +38,19 @@ class Visitor(Input):
 
 
 def migrate(db):
-    """Support a development database created before the H5 form fields were added."""
+    """Add missing columns to existing stores without rebuilding their tables."""
     db_schema = inspect(db.connection())
-    for table, column in (("qr_shops", "entity_name"), ("nfc_tags", "location_label"), ("nfc_shares", "content")):
+    for table, column, definition in (
+        ("qr_shops", "entity_name", "VARCHAR DEFAULT '' NOT NULL"),
+        ("nfc_tags", "location_label", "VARCHAR DEFAULT '' NOT NULL"),
+        ("nfc_shares", "content", "VARCHAR DEFAULT '' NOT NULL"),
+        ("nfc_lotteries", "prize_ids", "JSON"),
+        ("map_packs", "filtered_phones", "JSON"),
+        ("moments_audiences", "filtered_phones", "JSON"),
+        ("moments_audiences", "count", "INTEGER NOT NULL DEFAULT 0"),
+    ):
         if column not in {field["name"] for field in db_schema.get_columns(table)}:
-            db.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} VARCHAR DEFAULT '' NOT NULL"))
+            db.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
 
 
 def target(*ids):

@@ -11,7 +11,7 @@ from uuid import uuid4
 from anyio import CapacityLimiter
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -49,6 +49,7 @@ def initialize():
     with core.transaction() as db:
         matrix.migrate_history(db)
         offline.migrate(db)
+        merchant_settings.migrate(db)
         demo_shops = identity.bootstrap(db)
         if db.get(matrix.MatrixPolicy, 1) is None:
             matrix.seed(db)
@@ -251,6 +252,15 @@ def create_app():
         CORSMiddleware,
         allow_origins=["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:8000"],
         allow_credentials=True, allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Request-Id"])
+
+    @service.get("/c/{path:path}", include_in_schema=False)
+    def customer_short_link(request: Request, path: str):
+        origin = os.getenv("LAIKE_WEB_ORIGIN", "").strip().rstrip("/")
+        # Keep encoded path components and repeated query parameters inside the H5 hash route.
+        suffix = request.scope["raw_path"].decode("ascii")
+        if request.scope["query_string"]:
+            suffix += "?" + request.scope["query_string"].decode("ascii")
+        return RedirectResponse(f"{origin}/#{suffix}", status_code=302)
 
     @service.get("/api/v1/health")
     def health():

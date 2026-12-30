@@ -4,7 +4,7 @@
 
 ## 项目结构
 
-- `apps/api-server/`：Python 3.12 + FastAPI 全量后端服务（兼容 SQLite 本地零配置运行与 PostgreSQL 生产部署，含 **262 项 pytest 回归测试**）
+- `apps/api-server/`：Python 3.12 + FastAPI 全量后端服务（兼容 SQLite 本地零配置运行与 PostgreSQL 生产部署，含 **306 项 pytest 回归测试**）
 - `apps/web-portal/`：Vue 3 + TypeScript + Vite 四端一体化工作台（总后台 5 页、代理端 5 页、商家端 15 项业务应用 + 5 项公共中心、3 个免登录手机自适应顾客端 H5、贴牌动态域名登录页）
 - `services/geo-system/`：并入本仓库统一管理的自有 GEO 优化系统源码（Go 1.25 + MySQL + Redis + 3 套 Vue 3 SPA，含城市站群引擎），通过后端同域反代 `/geo-embed/*` 无缝内嵌到商家工作台，离线时自动切换聚合演示模式
 - `apps/android-live-helper/`：Kotlin 原生轻量安卓实景直播助手（无障碍弹幕捕获、三模式播控状态机、WebSocket 实时答复与 `PLAYBACK_STATE` 回执）
@@ -38,7 +38,7 @@
 ## 自动化验证与生产部署说明
 
 ```powershell
-# 后端全量测试（262 项）
+# 后端全量测试（306 项）
 cd apps/api-server
 uv run pytest -q --basetemp=.pytest_tmp
 

@@ -8,9 +8,9 @@ from sqlalchemy import func, select
 from app import core, identity, main
 from app.billing_models import MerchantLedger, Spec, Task
 from app.commerce import CashEntry
-from app.group_buy_distribution import Commission
+from app.group_buy_distribution import Commission, Relation
 from app.group_buy_members import Campaign, Member
-from app.group_buy_models import Order
+from app.group_buy_models import Order, Product
 
 API = "/api/v1"
 GB = API + "/merchant/group-buy"
@@ -154,11 +154,23 @@ def test_redeem_last_item_atomically_with_tenant_and_member_checks(client, login
     body = {"merchant_id": 1, "campaign_id": item["id"], "member_id": member["id"]}
     route = H5 + "/points/redeem"
     public = ok(client.get(H5 + "/store/1", params={"member_id": member["id"]}))
-    assert member["member_code"] not in str(public) and member["phone"] not in str(public)
+    with core.transaction() as db:
+        code = db.get(Member, member["id"]).member_code
+    assert code not in str(public) and member["phone"] not in str(public)
+    assert code not in str(member) and member["member_code"].endswith(code[-4:])
+    readonly = ok(client.post(API + "/auth/impersonate", headers=login("admin"), json={
+        "target_type": "merchant", "target_id": 1, "reason": "核验会员凭证脱敏"}))
+    headers = {"Authorization": "Bearer " + readonly["access_token"]}
+    assert get(client, headers, "/members")["items"][0]["member_code"] == member["member_code"]
+    for credentials in ({}, {"phone": member["phone"]}, {"member_code": code},
+                        {"phone": "13800000009", "member_code": code},
+                        {"phone": member["phone"], "member_code": member["member_code"]}):
+        response = client.post(route, json={**body, **credentials}, headers=idem({}))
+        assert response.status_code == 403 and response.json()["code"] == 10003
     assert client.post(route, json={**body, "merchant_id": 2}, headers=idem({})).status_code == 404
     monkeypatch.setenv("LAIKE_ENV", "prod")
     assert client.post(route, json=body, headers=idem({})).status_code == 403
-    body["member_code"] = member["member_code"]
+    body.update(phone=member["phone"], member_code=code)
     keys = [idem({}), idem({})]
     with ThreadPoolExecutor(2) as pool:
         responses = list(pool.map(lambda k: client.post(route, headers=k, json=body), keys))
@@ -169,6 +181,9 @@ def test_redeem_last_item_atomically_with_tenant_and_member_checks(client, login
     assert result["remaining_stock"] == 0 and result["remaining_points"] == member["points"] - 100
     assert get(client, h, "/members/points-logs")["items"][0]["delta_points"] == -100
     assert get(client, h, "/campaigns/records?campaign_type=points_item")["total"] == 1
+    with core.transaction() as db:
+        db.get(Member, member["id"]).phone = "13800000009"
+    assert client.post(route, headers=keys[winner], json=body).status_code == 403
     with core.transaction() as db:
         assert db.get(Campaign, item["id"]).config_json["stock"] == 0
         assert db.get(Member, member["id"]).points == member["points"] - 100
@@ -198,3 +213,87 @@ def test_verified_settlement_freezes_rate_and_blocks_excess_withdrawal(client, l
     with core.transaction() as db:
         assert db.scalar(select(Commission).filter_by(order_no=order["order_no"])).settled_at
         assert db.get(core.Merchant, 1).credit_balance == Decimal("10000.00")
+
+
+def test_mock_payment_blocked_before_writes_and_replay_outside_development(client, idem, monkeypatch):
+    product = ok(client.get(H5 + "/store/1"))["products"][0]
+    body = {"merchant_id": 1, "product_id": product["id"], "phone": "13800000000", "promoter_code": "REF"}
+    key = idem({})
+    monkeypatch.delenv("LAIKE_ENV")
+    assert ok(client.post(H5 + "/orders", headers=key, json=body))["payment_mode"] == "mock"
+
+    def snapshot():
+        with core.transaction() as db:
+            return (db.get(Product, product["id"]).stock, *(
+                db.scalar(select(func.count()).select_from(model)) for model in (Order, CashEntry, Commission, Relation)))
+
+    before = snapshot()
+    for environment in ("prod", " staging ", "PRODUCTION", ""):
+        monkeypatch.setenv("LAIKE_ENV", environment)
+        for headers in (idem({}), key, {}):
+            response = client.post(H5 + "/orders", headers=headers, json=body)
+            assert response.status_code == 403 and response.json()["code"] == 10003
+            assert response.json()["message"] == "生产环境禁止直接模拟支付，请接入真实微信支付回调"
+    assert snapshot() == before
+
+
+def test_order_commission_and_retries_are_scoped_to_visitor_and_phone(client, login, idem):
+    h = login("coffee_direct")
+    product = ok(client.get(H5 + "/store/1"))["products"][0]
+    body = {"merchant_id": 1, "product_id": product["id"], "customer_id": "shared", "customer_phone": "13800000001"}
+
+    def order(key, **values):
+        return ok(client.post(H5 + "/orders", json={**body, **values}, headers=key))["order_no"]
+
+    key = idem({})
+    first = order(key, promoter_code="A")
+    assert order(key, promoter_code="A") == first
+    repeat = order(idem({}))
+    other_phone = order(idem({}), customer_phone="13800000002")
+    other_promo = order(idem({}), customer_phone="13800000002", promoter_code="B")
+    client.cookies.clear()
+    ok(client.get(H5 + "/store/1"))
+    second = order(key, promoter_code="C")
+    client.cookies.clear()
+    ok(client.get(H5 + "/store/1"))
+    anonymous = order(idem({}))
+    assert len({first, repeat, other_phone, other_promo, second, anonymous}) == 6
+    entries = get(client, h, "/distribution/commissions")["items"]
+    assert {row["order_no"]: row["promoter_code"] for row in entries} == {
+        first: "A", repeat: "A", other_promo: "B", second: "C"}
+    assert get(client, h, "/distribution/relations")["total"] == 3
+
+
+@pytest.mark.parametrize("apply_first", [False, True])
+def test_refund_releases_only_unfunded_withdrawals_once(client, login, idem, apply_first):
+    h = login("coffee_direct")
+    product = ok(client.get(H5 + "/store/1"))["products"][0]
+    body = {"merchant_id": 1, "product_id": product["id"], "phone": "13800000001", "promoter_code": "A"}
+    orders = [ok(client.post(H5 + "/orders", json=body, headers=idem({}))) for _ in range(2)]
+    ok(client.post(H5 + "/orders", json={**body, "phone": "13800000002", "promoter_code": "B"}, headers=idem({})))
+    path = "/distribution/withdrawals"
+    pending = [post(client, h, path, {"promoter_code": code, "apply_fen": amount, "fee_fen": 10})
+               for code, amount in (("A", 500), ("A", 800), ("B", 680))]
+    first = "/orders/" + orders[0]["order_no"]
+    if apply_first:
+        assert ok(client.post(H5 + first + "/refund-apply"))["refund_status"] == "refunding"
+        voucher = {"store_id": orders[0]["store_id"], "voucher_code": orders[0]["voucher_code"]}
+        assert client.post(GB + "/verify/voucher", headers=h, json=voucher).json()["code"] == 40001
+    for _ in range(2):
+        assert post(client, h, first + "/refund", {})["refund_status"] == "refunded"
+    assert get(client, h, "/products")["items"][0]["stock"] == product["stock"] - 2
+    statuses = {row["id"]: row["status"] for row in get(client, h, path)["items"]}
+    assert [statuses[row["id"]] for row in pending] == ["pending", "cancelled", "pending"]
+    with core.transaction() as db:
+        releases = db.scalars(select(CashEntry).filter_by(event="withdrawal_release")).all()
+        assert [(row.reference, row.amount_fen) for row in releases] == [(str(pending[1]["id"]), 800)]
+    assert post(client, h, path, {"promoter_code": "A", "apply_fen": 180})["status"] == "pending"
+    assert client.post(GB + path, headers=h, json={"promoter_code": "A", "apply_fen": 1}).status_code == 400
+    post(client, h, "/orders/" + orders[1]["order_no"] + "/refund", {})
+    assert all(row["status"] == "cancelled" for row in get(client, h, path + "?promoter_code=A")["items"])
+    with core.transaction() as db:
+        amounts = db.scalars(select(CashEntry.amount_fen).filter_by(event="withdrawal_release"))
+        assert sorted(amounts) == [180, 500, 800]
+        holds = db.scalar(select(func.sum(CashEntry.amount_fen)).where(
+            CashEntry.event.in_(("withdrawal_hold", "withdrawal_release"))))
+        assert holds == -680  # Only promoter B still has a pending application.

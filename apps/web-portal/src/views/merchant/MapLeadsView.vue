@@ -99,6 +99,10 @@
         <input v-model.number="packForm.count" type="number" class="input mono" style="width: 100px" />
         <button class="btn btn-primary btn-sm" @click="createPack">登记授权包</button>
       </div>
+      <div class="form-field">
+        <label>可选：粘贴授权手机号名单（每行或逗号分隔，提交时自动按真实号码剔除 CRM 已撤权用户）</label>
+        <textarea v-model="packForm.phones_text" class="textarea mono" rows="2" placeholder="13800001111, 13800002222"></textarea>
+      </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>包名称</th><th>授权来源与用途</th><th>有效数量（已排拒收）</th><th>创建时间</th></tr></thead>
@@ -130,7 +134,7 @@ const pois = ref<any[]>([])
 const radar = ref<any[]>([])
 const inquiries = ref<any[]>([])
 const packs = ref<any[]>([])
-const packForm = reactive({ name: '老客回访活动包', source_desc: '门店会员明确同意接收开业活动通知', count: 120 })
+const packForm = reactive({ name: '老客回访活动包', source_desc: '门店会员明确同意接收开业活动通知', count: 120, phones_text: '' })
 
 async function searchPois() {
   try {
@@ -148,8 +152,15 @@ async function syncToCrm(id: number) {
 
 async function createPack() {
   if (!packForm.name.trim()) return
-  await api.post('/api/v1/merchant/map-leads/phone-packs', packForm)
-  pushToast('推广包已登记', 'success')
+  const phones = packForm.phones_text.split(/[\n,，\s]+/).map((s) => s.trim()).filter(Boolean)
+  await api.post('/api/v1/merchant/map-leads/phone-packs', {
+    name: packForm.name,
+    source_desc: packForm.source_desc,
+    count: phones.length ? phones.length : packForm.count,
+    phones: phones.length ? phones : undefined,
+  })
+  packForm.phones_text = ''
+  pushToast('推广包已登记（已按真实撤权名单校验）', 'success')
   await loadAll()
 }
 

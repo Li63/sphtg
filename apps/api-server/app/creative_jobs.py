@@ -63,7 +63,7 @@ def run_text(db, user, row, app_code, spec_key, producer, serialize):
     return serialize(row)
 
 
-def deliver(db, user, task, pending, producer, complete):
+def deliver(db, user, task, pending, producer, complete, *, provider="mock"):
     """Reuse matrix's precharge receipt and failure recovery for a local demo file."""
     def publish(final, current):
         merchant = final.get(Merchant, current.merchant_id)
@@ -72,10 +72,16 @@ def deliver(db, user, task, pending, producer, complete):
         assets.reference(final, current.merchant_id, asset_id, "creative_output", current.task_id)
         return complete(final, current)
 
-    return matrix.produce_media(db, user.merchant, task, pending, lambda: (producer(),), publish, "mock")
+    def files():
+        result = producer()
+        if task.service_type == "video" and result[1] != "video":
+            raise ValueError("视频合成未得到视频文件")
+        yield result
+
+    return matrix.produce_media(db, user.merchant, task, pending, files, publish, provider)
 
 
-def run_media(db, user, row, app_code, spec_key, quantity, producer, serialize):
+def run_media(db, user, row, app_code, spec_key, quantity, producer, serialize, *, provider="mock"):
     matrix.require_space(user.merchant)
     task = start(db, user, app_code, spec_key, quantity, row.name)
     snapshot = serialize(row)
@@ -100,4 +106,4 @@ def run_media(db, user, row, app_code, spec_key, quantity, producer, serialize):
         final.flush()
         return serialize(saved)
 
-    return deliver(db, user, task, pending, producer, complete)
+    return deliver(db, user, task, pending, producer, complete, provider=provider)

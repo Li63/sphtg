@@ -36,9 +36,13 @@
           <div class="form-field"><label>指派销售 / 门店</label><input v-model="leadForm.owner_name" class="input" placeholder="如：城东店小李" /></div>
           <div class="form-field full"><label>具体需求与跟进计划</label><input v-model="leadForm.demand" class="input" placeholder="三室两厅隔音窗量尺，周六下午回访" /></div>
         </div>
+        <div class="form-field full">
+          <label>批量导入名单（每行一条：姓名,手机号,来源,需求）</label>
+          <textarea v-model="batchImportText" class="textarea mono" rows="2" placeholder="周先生,13911112222,offline,全屋隔音窗换新"></textarea>
+        </div>
         <div class="row">
           <button class="btn btn-primary btn-sm" @click="createLead">登记线索（自动查重）</button>
-          <button class="btn btn-sm" @click="batchImportDemo">示例批量导入 2 条</button>
+          <button class="btn btn-sm" @click="batchImportLeads">批量导入名单</button>
         </div>
       </div>
 
@@ -90,6 +94,8 @@
                   <button v-if="l.stage !== 'won'" class="btn btn-sm btn-primary" @click="convertStage(l.id, l.stage === 'lead' ? 'customer' : 'won')">
                     {{ l.stage === 'lead' ? '转客户' : '确认成交' }}
                   </button>
+                  <button class="btn btn-sm" @click="assignLead(l)">派单</button>
+                  <button class="btn btn-sm" @click="mergeLeadPrompt(l)">合并重复</button>
                   <button v-if="l.stage !== 'pool' && l.stage !== 'won'" class="btn btn-sm" @click="reclaimLead(l.id)">回公海</button>
                   <button v-if="!l.marketing_opt_out" class="btn btn-sm btn-soft" @click="optOut(l.id)">撤回许可</button>
                 </div>
@@ -114,12 +120,13 @@ const keyword = ref('')
 const stageFilter = ref('')
 
 const leadForm = reactive({ name: '', phone: '', source: 'offline', owner_name: '门店销售A', demand: '' })
+const batchImportText = ref('周先生（展会）,13911112222,offline,全屋断桥窗换新\n吴女士（广告）,13911113333,moments_ad,阳台封窗免费量尺')
 
 async function createLead() {
   if (!leadForm.name.trim() || !leadForm.phone.trim()) return pushToast('请填写客户姓名与手机号', 'warn')
   try {
     const res = await api.post('/api/v1/merchant/crm/leads', leadForm)
-    if (res.duplicate_hint) pushToast(`已登记（提示：检测到同手机号历史记录 #${res.duplicate_lead_id}，可人工核对合并）`, 'warn')
+    if (res.duplicate_hint) pushToast(`已登记（提示：检测到同手机号历史记录 #${res.duplicate_lead_id}，可点击「合并重复」核对合并）`, 'warn')
     else pushToast('线索登记成功', 'success')
     leadForm.name = ''
     leadForm.phone = ''
@@ -128,15 +135,34 @@ async function createLead() {
   } catch (e: any) { pushToast(e.message || '登记失败', 'error') }
 }
 
-async function batchImportDemo() {
-  await api.post('/api/v1/merchant/crm/leads/import', {
-    items: [
-      { name: '周先生（展会）', phone: '13911112222', source: 'offline', demand: '全屋断桥窗换新' },
-      { name: '吴女士（广告）', phone: '13911113333', source: 'moments_ad', demand: '阳台封窗免费量尺' },
-    ],
-  })
-  pushToast('已批量导入 2 条授权咨询名单', 'success')
+async function batchImportLeads() {
+  const rows = batchImportText.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [name = '', phone = '', source = 'offline', demand = ''] = line.split(/[,，]/).map((s) => s.trim())
+    return { name, phone, source: source || 'offline', demand }
+  }).filter((item) => item.name && item.phone)
+  if (!rows.length) return pushToast('请按「姓名,手机号,来源,需求」格式填写导入名单', 'warn')
+  const res = await api.post('/api/v1/merchant/crm/leads/import', { items: rows })
+  pushToast(`已批量导入 ${res.imported_count ?? rows.length} 条授权咨询名单`, 'success')
   await loadAll()
+}
+
+async function assignLead(l: any) {
+  const owner = prompt(`请输入指派给「${l.name}」的销售或门店负责人`, l.owner_name || '门店销售B')
+  if (!owner || !owner.trim()) return
+  await api.post(`/api/v1/merchant/crm/leads/${l.id}/assign`, { owner_name: owner.trim() })
+  pushToast('线索派单成功', 'success')
+  await loadAll()
+}
+
+async function mergeLeadPrompt(l: any) {
+  const dupIdStr = prompt(`将另一条重复线索合并入当前主线索 #${l.id}（${l.name}），请输入被合并的重复线索 ID：`)
+  const dupId = Number(dupIdStr)
+  if (!dupId || dupId === l.id) return
+  try {
+    await api.post('/api/v1/merchant/crm/leads/merge', { primary_id: l.id, duplicate_id: dupId })
+    pushToast(`已合并重复线索 #${dupId} 至 #${l.id}，全部来源已保留`, 'success')
+    await loadAll()
+  } catch (e: any) { pushToast(e.message || '合并失败', 'error') }
 }
 
 async function convertStage(id: number, targetStage: string) {

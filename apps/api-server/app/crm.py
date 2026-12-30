@@ -114,6 +114,22 @@ def opt_out_count(db, merchant_id):
         merchant_id=merchant_id, merged_into_id=None).where(CrmLead.marketing_opt_out))
 
 
+def withdrawn_phones(db, mid):
+    # Withdrawal is also the source of CrmLead.marketing_opt_out. Retain opt-outs
+    # for old numbers after a contact is edited or merged.
+    return set(db.scalars(select(Withdrawal.phone).filter_by(merchant_id=mid)))
+
+
+def marketing_list(phones, count, withdrawn, previously_excluded=0):
+    if phones is None:
+        # A manually reported total contains no evidence of overlap.
+        return {"count": count, "filtered_phones": None, "excluded_opt_out_count": len(withdrawn)}
+    unique = dict.fromkeys(phones)
+    valid = [phone for phone in unique if phone not in withdrawn]
+    return {"count": len(valid), "filtered_phones": valid,
+            "excluded_opt_out_count": previously_excluded + len(unique) - len(valid)}
+
+
 def active_lead(db, mid, lead_id):
     row = owned(db, CrmLead, mid, lead_id)
     if row.merged_into_id is not None:

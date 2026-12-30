@@ -1,5 +1,6 @@
 """Offline previews. Only local assets checked by the calling merchant route are accepted."""
 from io import BytesIO
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -8,6 +9,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw, ImageOps
 
 from . import providers
+from .core import BusinessError, project_config
 from .matrix_media import _ENCODE, _READ_FLAGS, _ffmpeg
 from .matrix_provider import font
 
@@ -20,11 +22,33 @@ _PALETTES = {
 }
 
 
-def voice(text, speed=1, volume=100, *, voice_spec="builtin:Cherry"):
-    raw = providers.mock_audio(text)
-    # The local provider supplies mono 48 kHz PCM. Lower the demonstration
-    # voice for Ethan, compensating for the rate change in the tempo filter.
-    pitch = 0.90 if voice_spec == "builtin:Ethan" else 1.0
+def demo_environment():
+    return os.getenv("LAIKE_ENV", "dev").strip().lower() in {"dev", "development", "test", "local"}
+
+
+def require_demo_inference():
+    # A configured general-purpose key cannot make a local preview a real inference result.
+    if not demo_environment():
+        error = BusinessError(40001, "生产环境请先配置真实上游 AI 语音/视频推理服务")
+        error.status = 503
+        raise error
+
+
+def voice_service(db, merchant, app_code):
+    if demo_environment():
+        return providers.MockLive(), "mock"
+    config = project_config(db, merchant, app_code)
+    key = (config.get("api_key") or "").strip()
+    if os.getenv("LAIKE_OFFLINE") == "1" or not key or "*" in key:
+        require_demo_inference()
+    return providers.BailianLive(config), "bailian"
+
+
+def voice(service, text, speed=1, volume=100, *, voice_spec="builtin:Cherry"):
+    raw = service.tts(text, voice_spec)
+    # Only the local provider needs a pitch adjustment for Ethan.
+    demo = isinstance(service, providers.MockLive)
+    pitch = 0.90 if demo and voice_spec == "builtin:Ethan" else 1.0
     if (pitch, speed, volume) != (1.0, 1, 100):
         filters = (f"asetrate={int(48000 * pitch)},aresample=48000,"
                    f"atempo={float(speed) / pitch},volume={float(volume) / 100}")
@@ -34,8 +58,9 @@ def voice(text, speed=1, volume=100, *, voice_spec="builtin:Cherry"):
             try:
                 raw = _ffmpeg(["-i", str(source), "-af", filters], Path(folder, "voice.wav"))
             except (OSError, subprocess.SubprocessError):
-                pass  # The provider's original WAV still plays without FFmpeg.
-    return "本地配音.wav", "audio", raw
+                if not demo:
+                    raise
+    return "本地配音.wav" if demo else "口播配音.wav", "audio", raw
 
 
 def _png(image):
@@ -123,8 +148,5 @@ def video(title, text, duration_sec, *, subtitle="", preset="modern", refs=(), a
         args = [*inputs, "-filter_complex", filters + "[out]", "-map", "[out]"]
         if audio:
             args += ["-map", "2:a:0" if avatar else "1:a:0", "-af", "apad", "-c:a", "aac"]
-        try:
-            content = _ffmpeg([*args, "-t", str(seconds), *_ENCODE], root / "preview.mp4")
-            return "创作成片.mp4", "video", content
-        except (OSError, subprocess.SubprocessError):
-            return "创作预览.png", "image", (root / "card0.png").read_bytes()
+        content = _ffmpeg([*args, "-t", str(seconds), *_ENCODE], root / "preview.mp4")
+        return "创作成片.mp4", "video", content

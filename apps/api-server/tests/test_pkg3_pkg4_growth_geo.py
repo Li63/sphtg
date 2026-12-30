@@ -1,5 +1,6 @@
 """Growth and GEO through the same HTTP middleware, fixtures and ledgers as the portal."""
 import asyncio
+import socket
 import time
 from decimal import Decimal
 
@@ -114,7 +115,8 @@ def test_marketing_exclusions_count_unique_phones(client, shop):
     audience = data(client.post(ADS + "/audiences", headers=shop, json={"name": "会员", "region": "深圳"}))
     assert audience["tencent_audience_id"].startswith("TX_AUD_")
     assert audience["excluded_opt_out_count"] == pack["excluded_opt_out_count"] == initial + 1
-    assert pack["count"] == 100 - initial - 1
+    assert pack["count"] == 100
+    assert data(client.get(MAP + "/phone-packs", headers=shop))[0] == pack
 
 
 def test_map_search_miniapp_and_packs(client, shop):
@@ -301,6 +303,9 @@ def test_bridge_roles_and_secret_updates(client, login, shop):
 
 
 def test_bridge_inheritance_and_cookie_select_oem(client, login, shop, monkeypatch):
+    monkeypatch.setenv("LAIKE_GEO_ALLOWED_HOSTS", "platform.example.org,oem.example.org")
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))])
     calls = []
 
     async def upstream(self, request, **kwargs):

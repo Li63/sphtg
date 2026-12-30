@@ -95,6 +95,13 @@
         <div class="form-grid">
           <div class="form-field"><label>形象名称</label><input v-model="avatarForm.name" class="input" placeholder="如：王总展厅正装形象" /></div>
           <div class="form-field"><label>肖像授权截止日</label><input v-model="avatarForm.auth_expires_at" type="date" class="input mono" /></div>
+          <div class="form-field full">
+            <label>绑定人物底片视频素材（可选，来自素材中心）</label>
+            <select v-model="avatarForm.video_asset_id" class="select">
+              <option :value="null">暂不绑定（仅演示模式）</option>
+              <option v-for="v in videoAssets" :key="v.id" :value="v.id">#{{ v.id }} {{ v.name }}</option>
+            </select>
+          </div>
           <div class="form-field full"><label>授权范围说明</label><input v-model="avatarForm.auth_scope" class="input" placeholder="限品牌官方抖音与视频号口播宣传" /></div>
         </div>
         <button class="btn btn-primary btn-sm" @click="createAvatar">保存人物形象</button>
@@ -149,13 +156,14 @@ const tab = ref<'create' | 'avatars' | 'projects'>('create')
 const avatars = ref<any[]>([])
 const projects = ref<any[]>([])
 const voices = ref<any[]>([])
+const videoAssets = ref<any[]>([])
 const busy = ref(false)
 const currentProjId = ref<number | null>(null)
 
 const activeAvatars = computed(() => avatars.value.filter((a) => a.status === 'active'))
 const currentProject = computed(() => projects.value.find((p) => p.id === currentProjId.value) || null)
 
-const avatarForm = reactive({ name: '', auth_expires_at: '2027-12-31', auth_scope: '门店新品口播与常见问题解答' })
+const avatarForm = reactive<any>({ name: '', video_asset_id: null, auth_expires_at: '2027-12-31', auth_scope: '门店新品口播与常见问题解答' })
 const projForm = reactive<any>({
   name: '门店新品口播演示',
   avatar_id: 0,
@@ -225,14 +233,17 @@ function loadProjectToForm(p: any) {
 
 async function loadAll() {
   try {
-    const [av, pr, vc] = await Promise.all([
+    const [av, pr, vc, asRes] = await Promise.all([
       api.get('/api/v1/merchant/digital-human/avatars'),
       api.get('/api/v1/merchant/digital-human/projects'),
       api.get('/api/v1/merchant/live/voices').catch(() => ({ items: [] })),
+      api.get('/api/v1/merchant/assets', { page_size: 100 }).catch(() => ({ items: [] })),
     ])
     avatars.value = Array.isArray(av) ? av : av?.items || []
     projects.value = Array.isArray(pr) ? pr : pr?.items || []
     voices.value = Array.isArray(vc) ? vc : vc?.items || []
+    const allAssets = Array.isArray(asRes) ? asRes : asRes?.items || []
+    videoAssets.value = allAssets.filter((a: any) => (a.asset_type || a.file_type) === 'video')
     if (!projForm.avatar_id && activeAvatars.value[0]) projForm.avatar_id = activeAvatars.value[0].id
   } catch (e: any) { pushToast(e.message || '加载数字人失败', 'error') }
 }
