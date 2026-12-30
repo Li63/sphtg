@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "LiveKit 抖音网页直播弹幕监听助手",
+  "version": "1.0.0",
+  "description": "监听抖音网页版直播间公屏评论与观众进场消息，安全转发至本机 LiveKit 播控工作台。",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8088/*",
+    "http://localhost:8088/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "LiveKit 弹幕监听助手"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://live.douyin.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

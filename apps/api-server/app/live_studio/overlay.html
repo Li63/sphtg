@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>直播实时字幕屏（OBS / 抖音直播伴侣捕获）</title>
+    <style>
+      @layer reset, base, layout, modes;
+
+      @layer reset {
+        html,
+        body,
+        div,
+        span,
+        button {
+          box-sizing: border-box;
+        }
+        body {
+          margin: 0;
+        }
+      }
+
+      @layer base {
+        :root {
+          --card-bg: rgba(14, 21, 35, 0.88);
+          --card-border: rgba(20, 184, 166, 0.55);
+          --card-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
+          --card-blur: blur(12px);
+          --product-bg: linear-gradient(135deg, #ea580c, #dc2626);
+          --product-shadow: 0 10px 26px rgba(220, 38, 38, 0.35);
+          --accent: #5eead4;
+          --question: #fde68a;
+          --text: #ffffff;
+        }
+
+        html,
+        body {
+          width: 100%;
+          min-height: 100dvh;
+          overflow: hidden;
+          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+          color: var(--text);
+          -webkit-font-smoothing: antialiased;
+        }
+      }
+
+      @layer layout {
+        .stage {
+          min-height: 100dvh;
+          width: 100%;
+          display: flex;
+          flex-direction: column;
+          justify-content: flex-end;
+          align-items: flex-start;
+          padding: 28px 32px;
+        }
+
+        .stage-inner {
+          width: 100%;
+          max-width: 860px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+
+        /* Product Floating Badge */
+        .product-badge {
+          align-self: flex-start;
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          padding: 9px 16px;
+          border-radius: 12px;
+          background: var(--product-bg);
+          color: #ffffff;
+          font-size: 16px;
+          font-weight: 700;
+          letter-spacing: 0.2px;
+          box-shadow: var(--product-shadow);
+          border: 1px solid rgba(255, 255, 255, 0.22);
+          opacity: 0;
+          transform: translateY(14px);
+          pointer-events: none;
+          max-height: 0;
+          padding-top: 0;
+          padding-bottom: 0;
+          margin: 0;
+          overflow: hidden;
+          transition: opacity 0.28s ease, transform 0.28s ease, max-height 0.28s ease, padding 0.28s ease;
+        }
+
+        .product-badge.visible {
+          opacity: 1;
+          transform: translateY(0);
+          max-height: 90px;
+          padding: 9px 16px;
+        }
+
+        .product-price {
+          padding: 2px 9px;
+          border-radius: 999px;
+          background: rgba(0, 0, 0, 0.28);
+          font-variant-numeric: tabular-nums;
+          font-size: 14px;
+        }
+
+        /* Main Subtitle Card */
+        .subtitle-card {
+          width: 100%;
+          background: var(--card-bg);
+          backdrop-filter: var(--card-blur);
+          -webkit-backdrop-filter: var(--card-blur);
+          border: 1.5px solid var(--card-border);
+          border-radius: 18px;
+          padding: 20px 26px;
+          box-shadow: var(--card-shadow);
+          transition: border-color 0.2s ease;
+        }
+
+        .subtitle-card.takeover {
+          border-color: #f97316;
+        }
+
+        .badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 14px;
+          font-weight: 700;
+          color: var(--accent);
+          margin-bottom: 10px;
+        }
+
+        .dot {
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+          background: #22c55e;
+          box-shadow: 0 0 10px #22c55e;
+          flex-shrink: 0;
+        }
+        .subtitle-card.takeover .dot {
+          background: #ef4444;
+          box-shadow: 0 0 10px #ef4444;
+        }
+
+        .question {
+          font-size: 16px;
+          font-weight: 600;
+          color: var(--question);
+          margin-bottom: 8px;
+          line-height: 1.4;
+          display: none;
+        }
+
+        .subtitle {
+          font-size: 26px;
+          font-weight: 700;
+          line-height: 1.45;
+          letter-spacing: 0.3px;
+          word-break: break-word;
+        }
+
+        /* Floating Controls Bar (hidden when controls=0) */
+        .toolbar {
+          position: fixed;
+          top: 12px;
+          right: 12px;
+          display: flex;
+          gap: 6px;
+          flex-wrap: wrap;
+          opacity: 0.25;
+          transition: opacity 0.2s ease;
+          z-index: 20;
+        }
+        .toolbar:hover,
+        .toolbar:focus-within {
+          opacity: 1;
+        }
+        .toolbar button {
+          background: #101622;
+          color: #e2e8f0;
+          border: 1px solid #334155;
+          border-radius: 8px;
+          padding: 6px 11px;
+          cursor: pointer;
+          font-size: 12px;
+          font-weight: 600;
+        }
+        .toolbar button:hover {
+          background: #1e293b;
+          color: #ffffff;
+        }
+      }
+
+      @layer modes {
+        /* Backgrounds: dark | green | transparent */
+        body[data-bg="dark"] {
+          background: #0a0f18;
+        }
+
+        body[data-bg="transparent"] {
+          background: transparent;
+        }
+
+        /* CRITICAL: Chroma-Key Green Screen Anti-Spill Mode
+           Solid opaque card fill (#101622), NO backdrop-filter, NO semi-transparent outer shadows! */
+        body[data-bg="green"] {
+          background: #00ff00;
+          --card-bg: #101622;
+          --card-border: #14b8a6;
+          --card-shadow: none;
+          --card-blur: none;
+          --product-bg: #dc2626;
+          --product-shadow: none;
+        }
+        body[data-bg="green"] .subtitle-card {
+          backdrop-filter: none;
+          -webkit-backdrop-filter: none;
+          box-shadow: none;
+        }
+        body[data-bg="green"] .dot {
+          box-shadow: none;
+        }
+        body[data-bg="green"] .product-badge {
+          box-shadow: none;
+          border-color: #fb923c;
+        }
+
+        /* Layout: vertical (Douyin 9:16 Safe Zone: top>=12%, bottom>=24%, right>=14%) */
+        body[data-layout="vertical"] .stage {
+          padding: 13vh 15vw 25vh 4vw;
+          align-items: stretch;
+        }
+        body[data-layout="vertical"] .stage-inner {
+          max-width: 100%;
+        }
+        body[data-layout="vertical"] .subtitle-card {
+          padding: 16px 18px;
+          border-radius: 16px;
+        }
+        body[data-layout="vertical"] .subtitle {
+          font-size: clamp(20px, 4.4vw, 28px);
+          line-height: 1.42;
+        }
+        body[data-layout="vertical"] .question {
+          font-size: clamp(14px, 3vw, 17px);
+        }
+        body[data-layout="vertical"] .product-badge {
+          font-size: clamp(14px, 3.2vw, 17px);
+        }
+
+        /* Position: bottom | center */
+        body[data-pos="center"] .stage {
+          justify-content: center;
+          align-items: center;
+        }
+        body[data-pos="center"] .stage-inner {
+          text-align: center;
+        }
+        body[data-pos="center"] .product-badge {
+          align-self: center;
+        }
+
+        /* Controls visibility */
+        body[data-controls="0"] .toolbar {
+          display: none;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .product-badge,
+          .subtitle-card,
+          .toolbar {
+            transition: none;
+          }
+        }
+      }
+    </style>
+  </head>
+  <body data-layout="horizontal" data-bg="dark" data-pos="bottom" data-controls="1">
+    <div class="toolbar" role="toolbar" aria-label="字幕屏样式切换">
+      <button type="button" id="btnToggleLayout">切换横屏/9:16竖屏</button>
+      <button type="button" id="btnToggleBg">背景：深色 / 绿幕 / 透明</button>
+      <button type="button" id="btnTogglePos">位置：底部 / 居中</button>
+    </div>
+
+    <main class="stage">
+      <div class="stage-inner">
+        <div id="productBadge" class="product-badge" aria-live="polite">
+          <span id="productBadgeText"></span>
+          <span id="productBadgePrice" class="product-price"></span>
+        </div>
+
+        <section id="subtitleCard" class="subtitle-card" aria-live="polite">
+          <div class="badge">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="badgeText">语音直播字幕已就绪</span>
+          </div>
+          <div id="questionBox" class="question"></div>
+          <div id="subtitleBox" class="subtitle">欢迎来到直播间，有什么想了解的直接打在公屏上哦！</div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+        const params = new URLSearchParams(location.search);
+        const body = document.body;
+
+        const validLayouts = ["horizontal", "vertical"];
+        const validBgs = ["dark", "green", "transparent"];
+        const validPos = ["bottom", "center"];
+
+        let layout = validLayouts.includes(params.get("layout")) ? params.get("layout") : "horizontal";
+        let bg = validBgs.includes(params.get("bg")) ? params.get("bg") : "dark";
+        let pos = validPos.includes(params.get("pos")) ? params.get("pos") : "bottom";
+        const controls = params.get("controls") === "0" ? "0" : "1";
+
+        function applyModes() {
+          body.dataset.layout = layout;
+          body.dataset.bg = bg;
+          body.dataset.pos = pos;
+          body.dataset.controls = controls;
+        }
+        applyModes();
+
+        document.getElementById("btnToggleLayout").addEventListener("click", () => {
+          layout = layout === "horizontal" ? "vertical" : "horizontal";
+          applyModes();
+        });
+
+        document.getElementById("btnToggleBg").addEventListener("click", () => {
+          bg = validBgs[(validBgs.indexOf(bg) + 1) % validBgs.length];
+          applyModes();
+        });
+
+        document.getElementById("btnTogglePos").addEventListener("click", () => {
+          pos = pos === "bottom" ? "center" : "bottom";
+          applyModes();
+        });
+
+        const badgeText = document.getElementById("badgeText");
+        const questionBox = document.getElementById("questionBox");
+        const subtitleBox = document.getElementById("subtitleBox");
+        const subtitleCard = document.getElementById("subtitleCard");
+        const productBadge = document.getElementById("productBadge");
+        const productBadgeText = document.getElementById("productBadgeText");
+        const productBadgePrice = document.getElementById("productBadgePrice");
+
+        function renderProduct(prod) {
+          if (prod && (prod.title || prod.position)) {
+            const posLabel = prod.position ? `${prod.position}号链接 · ` : "";
+            productBadgeText.textContent = `🔥 ${posLabel}${prod.title || ""}`;
+            if (prod.price_text) {
+              productBadgePrice.textContent = prod.price_text;
+              productBadgePrice.style.display = "inline-block";
+            } else {
+              productBadgePrice.style.display = "none";
+            }
+            productBadge.classList.add("visible");
+          } else {
+            productBadge.classList.remove("visible");
+          }
+        }
+
+        function renderTask(task) {
+          if (!task) return;
+          subtitleCard.classList.remove("takeover");
+          const kindMap = {
+            keyword_reply: "⚡ 智能语音互动",
+            ai_reply: "🧠 AI 实时问答",
+            welcome: "👋 欢迎新朋友",
+            product: "🔥 正在讲解商品",
+            script: "🎙 正在讲解",
+          };
+          badgeText.textContent = kindMap[task.kind] || task.title || "正在播报";
+
+          if (task.viewer_comment) {
+            questionBox.style.display = "block";
+            questionBox.textContent = `💬 ${task.viewer_name || "观众"}：${task.viewer_comment}`;
+          } else {
+            questionBox.style.display = "none";
+          }
+
+          subtitleBox.textContent = task.text || task.title || "";
+          renderProduct(task.product || null);
+        }
+
+        function connect() {
+          const proto = location.protocol === "https:" ? "wss:" : "ws:";
+          const ws = new WebSocket(`${proto}//${location.host}/ws`);
+          ws.onmessage = (ev) => {
+            try {
+              const msg = JSON.parse(ev.data);
+              if (msg.type === "state") {
+                const s = msg.data || {};
+                if (s.human_takeover) {
+                  subtitleCard.classList.add("takeover");
+                  badgeText.textContent = "🔴 真人主播正在实时讲解";
+                  questionBox.style.display = "none";
+                  subtitleBox.textContent = "主播实时互动中，欢迎公屏提问～";
+                  renderProduct(s.active_product || null);
+                } else if (s.current_task) {
+                  renderTask(s.current_task);
+                  if (!s.current_task.product && s.active_product) {
+                    renderProduct(s.active_product);
+                  }
+                } else {
+                  subtitleCard.classList.remove("takeover");
+                  renderProduct(s.active_product || null);
+                }
+              } else if (msg.type === "playback_start") {
+                renderTask(msg.data);
+              }
+            } catch (_) {}
+          };
+          ws.onclose = () => setTimeout(connect, 2000);
+        }
+
+        connect();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LiveKit 弹幕监听助手</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        width: 340px;
+        padding: 14px;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+        background: #0b101b;
+        color: #e6edf7;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #24314a;
+      }
+      .title {
+        font-size: 14px;
+        font-weight: 700;
+        color: #ffffff;
+      }
+      .status-badge {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #182235;
+        border: 1px solid #24314a;
+        color: #94a3b8;
+      }
+      .status-badge.on {
+        background: rgba(20, 184, 166, 0.16);
+        border-color: rgba(20, 184, 166, 0.5);
+        color: #5eead4;
+      }
+      .field {
+        margin-bottom: 10px;
+      }
+      label {
+        display: block;
+        font-size: 12px;
+        color: #94a3b8;
+        margin-bottom: 4px;
+      }
+      input[type="text"],
+      input[type="url"],
+      input[type="password"] {
+        width: 100%;
+        padding: 7px 9px;
+        border-radius: 7px;
+        border: 1px solid #253047;
+        background: #111827;
+        color: #e6edf7;
+        font-size: 12.5px;
+      }
+      input:focus {
+        outline: 2px solid #14b8a6;
+        outline-offset: 1px;
+      }
+      .switch-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 11px;
+        border-radius: 8px;
+        background: #111827;
+        border: 1px solid #24314a;
+        margin-bottom: 11px;
+        cursor: pointer;
+      }
+      .switch-row span {
+        font-weight: 600;
+        color: #ffffff;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      button {
+        flex: 1;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid #334155;
+        background: #182235;
+        color: #e6edf7;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.primary {
+        background: #14b8a6;
+        border-color: #14b8a6;
+        color: #032624;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .stats-box {
+        margin-top: 12px;
+        padding: 9px 10px;
+        border-radius: 8px;
+        background: #111827;
+        border: 1px solid #24314a;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+      .stats-row {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 4px;
+      }
+      .stats-row strong {
+        color: #ffffff;
+        font-variant-numeric: tabular-nums;
+      }
+      .msg {
+        margin-top: 8px;
+        padding: 7px 9px;
+        border-radius: 7px;
+        font-size: 12px;
+        background: #111827;
+        border: 1px solid #253047;
+        display: none;
+        word-break: break-word;
+      }
+      .msg.show {
+        display: block;
+      }
+      .msg.ok {
+        border-color: rgba(34, 197, 94, 0.5);
+        color: #86efac;
+      }
+      .msg.err {
+        border-color: rgba(239, 68, 68, 0.5);
+        color: #fca5a5;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <span class="title">🎙 LiveKit 弹幕监听助手</span>
+      <span id="statusBadge" class="status-badge">未开启</span>
+    </div>
+
+    <label class="switch-row" for="chkEnabled">
+      <span>启用抖音网页版公屏监听</span>
+      <input id="chkEnabled" type="checkbox" />
+    </label>
+
+    <div class="field">
+      <label for="txtWebhookUrl">本机播控台 Webhook 地址</label>
+      <input id="txtWebhookUrl" type="url" placeholder="http://127.0.0.1:8088/api/webhook/event" />
+    </div>
+
+    <div class="field">
+      <label for="txtWebhookToken">Webhook Token（如控制台开启鉴权则填写）</label>
+      <input id="txtWebhookToken" type="password" placeholder="未开启鉴权可留空" />
+    </div>
+
+    <div class="field">
+      <label for="txtSelector">自定义公屏容器 CSS 选择器（选填，留空用内置规则）</label>
+      <input id="txtSelector" type="text" placeholder="例如：.webcast-chatroom___items" />
+    </div>
+
+    <div class="actions">
+      <button type="button" id="btnSave" class="primary">保存配置</button>
+      <button type="button" id="btnTest">测试连通性</button>
+    </div>
+
+    <div id="msgBox" class="msg" role="status"></div>
+
+    <div class="stats-box">
+      <div class="stats-row">
+        <span>累计成功转发 / 失败</span>
+        <strong id="statCounts">0 / 0</strong>
+      </div>
+      <div id="statLastEvent">最近事件：暂无</div>
+      <div id="statLastError" style="color:#fca5a5;margin-top:3px;"></div>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
