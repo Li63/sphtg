@@ -521,7 +521,10 @@ def seed_catalog(db: Session):
         ))
     # Explicit operation keys distinguish the two detail products and independent
     # voice/video prices across apps. Upgrades never reset a price or an override.
-    creative_specs = [
+    local_specs = [
+        ("moments_ad", "preview_wechat", "preview_wechat", "朋友圈广告微信预览", "call", "1.00", 0),
+        ("geo", "article", "geo_article", "GEO 在线文章生成", "call", "2.00", 0),
+        ("geo_city", "publish", "city_publish", "城市分站在线铺稿", "item", "1.00", 0),
         ("digital_human", "tts", "voice", "数字人口播配音", "call", "3.00", 0),
         ("digital_human", "video", "render", "数字人视频合成", "second", "5.00", 0),
         ("viral_clone", "extract", "extract", "追爆文案提取", "call", "1.00", 0),
@@ -533,7 +536,7 @@ def seed_catalog(db: Session):
         ("ecom_detail", "image", "single_poster", "商品卖点海报", "image", "8.00", 12),
         ("ecom_detail", "image", "set_6_pages", "整套六屏商品详情图", "call", "36.00", 12),
     ]
-    for app, service, key, label, unit, price, refs in creative_specs:
+    for app, service, key, label, unit, price, refs in local_specs:
         model = f"local-{key}"
         if (app, service, model) not in existing:
             db.add(Spec(app_code=app, service_type=service, model_code=model, spec_key=key, spec_label=label,

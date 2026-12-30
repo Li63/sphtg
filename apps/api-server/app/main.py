@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from . import assets, billing, core, identity, live, matrix, organizations, overview
 from . import customer_public, group_buy, group_buy_content, group_buy_distribution, group_buy_members, nfc, offline, store_qr
 from . import creative, creative_catalog, digital_human, viral_clone
+from . import crm, geo, geo_bridge, geo_embed, map_leads, merchant_settings, moments_ad
 from .api_schema import install_schema
 from .privacy import install_filters
 from .media_access import authorize, signed_links
@@ -66,6 +67,8 @@ def initialize():
             group_buy_content.seed(db, merchant)
             store_qr.seed(db, merchant)
             nfc.seed(db, merchant)
+            for module in (crm, map_leads, merchant_settings, moments_ad, geo):
+                module.seed(db, merchant)
         matrix.recover_pending_tasks(db)
 
 
@@ -229,6 +232,7 @@ async def request_context(request: Request, call_next):
             finally:
                 await asyncio.to_thread(core.finalize, db, commit)
         customer_public.set_cookie(request, db, response)
+        geo_bridge.set_cookie(request, db, response)
         return response
     except BusinessError as exc:
         return respond(rid, exc.data, code=exc.code, message=exc.message, status=exc.status)
@@ -252,9 +256,12 @@ def create_app():
     def health():
         return {"status": "healthy", "time": core.stamp()}
 
-    for module in (identity, organizations, overview, billing, assets, matrix, live, group_buy, group_buy_members,
+    # FastAPI includes routers lazily. Resolve the short-deadline GEO probe before heavier workflows.
+    for module in (identity, geo_bridge, geo_embed, organizations, overview, billing, assets, matrix, live,
+                   group_buy, group_buy_members,
                    group_buy_distribution, group_buy_content, store_qr, nfc, customer_public,
-                   digital_human, viral_clone, creative_catalog, creative):
+                   digital_human, viral_clone, creative_catalog, creative,
+                   crm, map_leads, merchant_settings, moments_ad, geo):
         service.include_router(module.router)
     service.mount("/media", StaticFiles(directory=core.MEDIA), name="media")
     install_schema(service, PUBLIC, REQUIRED, customer_public.PREFIX)
