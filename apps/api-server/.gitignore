@@ -1,0 +1,9 @@
+.venv/
+.uv-cache/
+.wheels/
+__pycache__/
+.pytest_cache/
+*.pyc
+data/
+.env
+/uv.lock

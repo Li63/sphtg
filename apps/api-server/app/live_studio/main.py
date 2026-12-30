@@ -327,7 +327,7 @@ def create_app(db_path: Path | None = None, auto_start_livekit: bool | None = No
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        if state.auto_start_livekit:
+        if state.auto_start_livekit and state.livekit.sdk_available:
             await asyncio.to_thread(state.lk_manager.start)
         await state.livekit.connect()
         try:
@@ -444,7 +444,7 @@ def create_app(db_path: Path | None = None, auto_start_livekit: bool | None = No
                 **state.livekit.status(),
                 **lk_proc,
                 "mode": "webrtc" if state.livekit.connected else "web_audio_fallback",
-                "hint": (
+                "hint": state.livekit.sdk_hint if not state.livekit.sdk_available else (
                     "已连接本地 LiveKit Server，支持完整 WebRTC 与真人开麦接管"
                     if state.livekit.connected
                     else (
@@ -1158,6 +1158,8 @@ def create_app(db_path: Path | None = None, auto_start_livekit: bool | None = No
     # ---------- LiveKit Client Token ----------
     @app.post("/api/livekit/token")
     async def livekit_token(body: LiveKitTokenReq) -> dict[str, Any]:
+        if not state.livekit.sdk_available:
+            raise HTTPException(status_code=503, detail=state.livekit.sdk_hint)
         if not state.livekit.connected:
             await state.livekit.connect()
         if body.role == "overlay":
@@ -1204,11 +1206,15 @@ def create_app(db_path: Path | None = None, auto_start_livekit: bool | None = No
 
     @app.get("/")
     async def index_page() -> FileResponse:
-        return FileResponse(WEB_DIR / "index.html")
+        index = WEB_DIR / "index.html"
+        if not index.is_file():
+            raise HTTPException(status_code=404, detail="未安装旧版控制台页面，请使用 /overlay 字幕屏")
+        return FileResponse(index)
 
     @app.get("/overlay")
     async def overlay_page() -> FileResponse:
-        return FileResponse(WEB_DIR / "overlay.html")
+        overlay = WEB_DIR / "overlay.html"
+        return FileResponse(overlay if overlay.is_file() else Path(__file__).with_name("overlay.html"))
 
     return app
 

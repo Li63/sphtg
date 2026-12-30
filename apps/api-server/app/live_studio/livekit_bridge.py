@@ -9,8 +9,12 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from livekit import api as lk_api
-from livekit import rtc
+try:
+    from livekit import api as lk_api
+    from livekit import rtc
+except (ImportError, OSError):
+    # Web audio and local PCM timing do not require the optional WebRTC SDK.
+    lk_api = rtc = None
 
 from .audio_utils import iter_wav_pcm_frames
 from .config import (
@@ -31,6 +35,9 @@ logger = logging.getLogger("livekit_bridge")
 class LiveKitBridge:
     """Publishes AI broadcaster PCM audio track into a local/self-hosted LiveKit room."""
 
+    sdk_available = lk_api is not None and rtc is not None
+    sdk_hint = "未安装可用的 LiveKit SDK，已使用网页直出音频模式"
+
     def __init__(self) -> None:
         self.url = LIVEKIT_URL
         self.public_url = LIVEKIT_PUBLIC_URL
@@ -46,6 +53,8 @@ class LiveKitBridge:
         self._connect_lock = asyncio.Lock()
 
     def create_client_token(self, identity: str, name: str, can_publish: bool = True) -> dict[str, Any]:
+        if not self.sdk_available:
+            raise RuntimeError(self.sdk_hint)
         grants = lk_api.VideoGrants(
             room_join=True,
             room=self.room_name,
@@ -69,6 +78,9 @@ class LiveKitBridge:
         }
 
     async def connect(self) -> bool:
+        if not self.sdk_available:
+            self.last_error = self.sdk_hint
+            return False
         async with self._connect_lock:
             if self.connected and self.room is not None:
                 return True
@@ -319,6 +331,7 @@ class LiveKitBridge:
     def status(self) -> dict[str, Any]:
         return {
             "connected": self.connected,
+            "sdk_available": self.sdk_available,
             "url": self.public_url,
             "room": self.room_name,
             "last_error": self.last_error,

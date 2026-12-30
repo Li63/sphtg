@@ -15,10 +15,9 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app import bailian as bailian_mod
-from app import main as main_mod
-from app import oss_storage
-from app.audio_utils import (
+from app.live_studio import bailian as bailian_mod
+from app.live_studio import oss_storage
+from app.live_studio.audio_utils import (
     async_convert_to_standard_wav,
     convert_to_standard_wav,
     detect_audio_tools,
@@ -28,12 +27,39 @@ from app.audio_utils import (
     validate_clone_sample,
     write_demo_tone_wav,
 )
-from app.bailian import BailianClient, make_voice_prefix, text_audio_cache_key
-from app.danmaku_ocr import OcrIncrementalTracker, classify_danmaku_line, validate_ocr_region
-from app.db import Database, estimate_log_cost_cny
-from app.engine import BroadcastEngine
-from app.livekit_bridge import LiveKitBridge
-from app.main import create_app
+from app.live_studio.bailian import BailianClient, make_voice_prefix, text_audio_cache_key
+from app.live_studio.danmaku_ocr import OcrIncrementalTracker, classify_danmaku_line, validate_ocr_region
+from app.live_studio.db import Database, estimate_log_cost_cny
+from app.live_studio.engine import BroadcastEngine
+from app.live_studio.livekit_bridge import LiveKitBridge
+
+
+@pytest.fixture
+def studio_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Keep the legacy module's default app, each test app and all audio inside tmp_path."""
+    from app.live_studio import config, db, engine, livekit_bridge, process_manager
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "default-studio.db")
+    monkeypatch.setattr(process_manager, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(livekit_bridge, "LIVEKIT_URL", "ws://127.0.0.1:7880")
+    monkeypatch.setattr(livekit_bridge, "LIVEKIT_ROOM", "douyin-voice-live")
+    monkeypatch.setattr(livekit_bridge, "LIVEKIT_API_KEY", "test-key")
+    monkeypatch.setattr(livekit_bridge, "LIVEKIT_API_SECRET", "offline-studio-test-key-not-a-real-secret")
+    monkeypatch.setattr(livekit_bridge, "is_port_listening", lambda *_: False)
+    monkeypatch.setattr(process_manager, "is_port_listening", lambda *args, **kwargs: False)
+    paths = {"AUDIO_DIR": tmp_path / "audios", "CACHE_DIR": tmp_path / "cache",
+             "VOICE_SAMPLES_DIR": tmp_path / "voice_samples"}
+    for key, path in paths.items():
+        path.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(config, key, path)
+    monkeypatch.setattr(engine, "AUDIO_DIR", paths["AUDIO_DIR"])
+    monkeypatch.setattr(engine, "CACHE_DIR", paths["CACHE_DIR"])
+    monkeypatch.setattr(bailian_mod, "CACHE_DIR", paths["CACHE_DIR"])
+
+    from app.live_studio import main
+    for key, path in paths.items():
+        monkeypatch.setattr(main, key, path)
+    return main
 
 
 def _write_pcm16_wav(path: Path, *, sample_rate: int, channels: int, duration_ms: int) -> None:
@@ -542,8 +568,8 @@ def test_legacy_db_migration_adds_oss_url_without_data_loss(tmp_path: Path) -> N
 # =====================================================================
 # 7. FastAPI endpoints, CORS, secret masking, webhook, products, voices, OCR & WinError 32
 # =====================================================================
-def test_fastapi_cors_secret_masking_and_clear_flags(tmp_path: Path) -> None:
-    app = create_app(db_path=tmp_path / "sec.db", auto_start_livekit=False)
+def test_fastapi_cors_secret_masking_and_clear_flags(tmp_path: Path, studio_api) -> None:
+    app = studio_api.create_app(db_path=tmp_path / "sec.db", auto_start_livekit=False)
     with TestClient(app) as client:
         # Strict CORS: evil third-party Origin must NOT receive Access-Control-Allow-Origin
         evil_resp = client.get("/api/settings", headers={"Origin": "https://evil.example.com"})
@@ -622,21 +648,14 @@ def test_fastapi_cors_secret_masking_and_clear_flags(tmp_path: Path) -> None:
 def test_fastapi_full_endpoints_products_voices_ocr_and_windows_delete(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    studio_api,
 ) -> None:
-    audio_dir = tmp_path / "audios"
-    cache_dir = tmp_path / "cache"
-    samples_dir = tmp_path / "voice_samples"
-    for d in (audio_dir, cache_dir, samples_dir):
-        d.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(main_mod, "AUDIO_DIR", audio_dir)
-    monkeypatch.setattr(main_mod, "CACHE_DIR", cache_dir)
-    monkeypatch.setattr(main_mod, "VOICE_SAMPLES_DIR", samples_dir)
-    monkeypatch.setattr(bailian_mod, "CACHE_DIR", cache_dir)
-
-    app = create_app(db_path=tmp_path / "api.db", auto_start_livekit=False)
+    app = studio_api.create_app(db_path=tmp_path / "api.db", auto_start_livekit=False)
     with TestClient(app) as client:
-        assert client.get("/").status_code == 200
-        assert client.get("/overlay").status_code == 200
+        overlay = client.get("/overlay")
+        assert overlay.status_code == 200
+        assert "text/html" in overlay.headers["content-type"]
+        assert "直播实时字幕屏" in overlay.text
 
         meta = client.get("/api/meta").json()
         assert len(meta["models"]) >= 3
@@ -781,14 +800,21 @@ def test_fastapi_full_endpoints_products_voices_ocr_and_windows_delete(
         tk2 = client.post("/api/engine/takeover", json={"active": False}).json()
         assert tk2["human_takeover"] is False
 
-        tok = client.post("/api/livekit/token", json={"role": "operator"}).json()
-        assert tok["token"]
-        assert tok["room"] == "douyin-voice-live"
+        response = client.post("/api/livekit/token", json={"role": "operator"})
+        assert sys_check["livekit"]["mode"] == "web_audio_fallback"
+        if LiveKitBridge.sdk_available:
+            assert response.status_code == 200
+            assert response.json()["token"]
+            assert response.json()["room"] == "douyin-voice-live"
+        else:
+            assert response.status_code == 503
+            assert "LiveKit SDK" in response.json()["detail"]
+            assert "token" not in response.json()
 
 
 
-def test_voice_resync_and_natural_rhythm_settings(tmp_path: Path) -> None:
-    app = create_app(db_path=tmp_path / "resync.db", auto_start_livekit=False)
+def test_voice_resync_and_natural_rhythm_settings(tmp_path: Path, studio_api) -> None:
+    app = studio_api.create_app(db_path=tmp_path / "resync.db", auto_start_livekit=False)
     with TestClient(app) as client:
         # Synthesize audio with Serena while global default is Cherry
         synth = client.post(

@@ -8,12 +8,13 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, TYPE_CHECKING
 
 from .bailian import BailianClient
 from .config import AUDIO_DIR, CACHE_DIR
 from .db import Database, now_iso
-from .livekit_bridge import LiveKitBridge
+if TYPE_CHECKING:
+    from .livekit_bridge import LiveKitBridge
 
 logger = logging.getLogger("broadcast_engine")
 

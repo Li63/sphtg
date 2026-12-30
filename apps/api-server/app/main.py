@@ -1,0 +1,203 @@
+"""FastAPI P0 service. One unit of work owns validation, idempotency and accounting."""
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+from contextlib import asynccontextmanager, nullcontext, suppress
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from . import assets, billing, core, identity, live, matrix, organizations, overview
+from .api_schema import install_schema
+from .privacy import install_filters
+from .media_access import authorize, signed_links
+from .core import BusinessError, Receipt, check_app, fail
+
+install_filters()
+log = logging.getLogger("laike")
+REQUIRED = ("/credits/adjust", "/refund-simulate", "/matrix/generations", "/matrix/mashups",
+            "/publish/immediate", "/publish/plans", "/live/config/ai-polish", "/live/voices/clone")
+PUBLIC = {"/api/v1/health", "/api/v1/public/brand-config", "/api/v1/auth/login"}
+
+
+def initialize():
+    core.Base.metadata.create_all(core.engine)
+    with core.transaction() as db:
+        if db.scalar(select(core.User.id).limit(1)) is None:
+            db.info["seeding"] = True
+            coffee, window = identity.seed(db)
+            for module in (billing, matrix, live):
+                module.seed(db, coffee, window)
+
+
+def execute_plans():
+    with core.transaction() as db:
+        matrix.run_due_plans(db)
+
+
+async def scheduler():
+    while True:
+        try:
+            await asyncio.to_thread(execute_plans)
+        except Exception as exc:
+            log.error("排期扫描失败 (%s)", type(exc).__name__)
+        await asyncio.sleep(5)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.writer = asyncio.Lock()
+    await asyncio.to_thread(initialize)
+    worker = asyncio.create_task(scheduler()) if os.getenv("LAIKE_SCHEDULER", "1") == "1" else None
+    try:
+        yield
+    finally:
+        if worker:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
+        core.engine.dispose()
+
+
+def prepare(request, db, path, write):
+    core.begin(db, write=write)
+    user = None
+    hook = path.endswith("/webhook/event") and not request.headers.get("authorization")
+    if path.startswith("/media/"):
+        user = authorize(db, request, path)
+    elif path not in PUBLIC and not path.startswith("/api/v1/device/") and not hook:
+        user = identity.authenticate(db, request)
+        parts = path.strip("/").split("/")
+        role = parts[2] if len(parts) > 2 else ""
+        if role in {"admin", "agent", "merchant"} and role != user.role:
+            fail(10003)
+        if role == "merchant" and len(parts) > 3 and parts[3] in identity.CATALOG:
+            check_app(db, user.merchant, parts[3])
+        if path.startswith("/api/v1/agent/oem/") and user.agent.agent_type != "oem":
+            fail(10003)
+    request.state.actor = user
+    request.state.db = db
+    db.info["actor"] = user
+    key = request.headers.get("x-idempotency-key", "").strip() if write else ""
+    if (not key and request.method == "POST" and path.endswith(REQUIRED)) or len(key) > 200:
+        fail(40001, "请提供有效的 X-Idempotency-Key")
+    db.info["idempotency_key"] = key
+    if key and user and not path.startswith("/api/v1/auth/"):
+        return str(user.id), key
+
+
+async def fingerprint(request, path):
+    raw = await request.body()
+    content_type = request.headers.get("content-type", "")
+    if "application/json" in content_type:
+        try:
+            raw = json.dumps(json.loads(raw), sort_keys=True, separators=(",", ":")).encode()
+        except (ValueError, UnicodeError):
+            fail(40001, "请求 JSON 格式无效")
+    elif "multipart/form-data" in content_type:
+        boundary = re.search(r'boundary="?([^";]+)', content_type)
+        if boundary:
+            raw = raw.replace(b"--" + boundary[1].encode(), b"--boundary")
+    fields = [request.method.encode(), path.encode(), request.scope["query_string"], raw]
+    return hashlib.sha256(b"\0".join(fields)).hexdigest()
+
+
+def respond(request_id, data=None, *, code=0, message="ok", status=200):
+    return JSONResponse({"code": code, "message": message, "request_id": request_id, "data": data},
+                        status_code=status, headers={"X-Request-Id": request_id})
+
+
+def replay(db, rid, payload, status):
+    owner = db.info.get("actor")
+    mid, sid = db.info.get("media_scene", (owner.merchant_id if owner else None, 0))
+    data = signed_links(payload["data"], mid, sid)
+    return respond(rid, data, code=payload["code"], message=payload["message"], status=status)
+
+
+async def handle(request, call_next, db, path, rid):
+    write = request.method not in {"GET", "HEAD", "OPTIONS"}
+    slot = await asyncio.to_thread(prepare, request, db, path, write)
+    if slot:
+        digest = await fingerprint(request, path)
+        prior = db.get(Receipt, slot)
+        if prior:
+            if prior.fingerprint != digest:
+                data = prior.payload.get("data")
+                task_id = data.get("task_id") if isinstance(data, dict) else None
+                fail(40009, data={"task_id": task_id} if task_id else None)
+            return replay(db, rid, prior.payload, prior.status), False
+    commit = True
+    try:
+        result = await call_next(request)
+        if result.status_code >= 400:
+            status = result.status_code
+            code = 40004 if status == 404 else 40001
+            return respond(rid, code=code, status=status, message=core.ERRORS[code]), False
+        if not result.headers.get("content-type", "").startswith("application/json"):
+            result.headers["X-Content-Type-Options"] = "nosniff"
+            return result, True
+        data = json.loads(b"".join([chunk async for chunk in result.body_iterator]))
+        payload, status = {"data": data, "code": 0, "message": "ok"}, result.status_code
+    except BusinessError as exc:
+        commit = exc.persist
+        payload, status = {"data": exc.data, "code": exc.code, "message": exc.message}, exc.status
+    if slot and commit:
+        db.add(Receipt(owner=slot[0], key=slot[1], fingerprint=digest, payload=payload, status=status))
+    return replay(db, rid, payload, status), commit
+
+
+async def request_context(request: Request, call_next):
+    path = request.url.path.rstrip("/")
+    if not path.startswith(("/api/", "/media/")):
+        return await call_next(request)
+    rid = "req_" + uuid4().hex
+    db = Session(core.engine, expire_on_commit=False)
+    commit = False
+    try:
+        # Wait outside the executor, so a burst of writers cannot starve the committing worker.
+        gate = nullcontext() if request.method in {"GET", "HEAD", "OPTIONS"} else request.app.state.writer
+        async with gate:
+            try:
+                response, commit = await handle(request, call_next, db, path, rid)
+            finally:
+                await asyncio.to_thread(core.finalize, db, commit)
+        return response
+    except BusinessError as exc:
+        return respond(rid, exc.data, code=exc.code, message=exc.message, status=exc.status)
+    except IntegrityError:
+        return respond(rid, code=40009, message=core.ERRORS[40009], status=409)
+    except Exception as exc:
+        # Never echo vendor bodies, SQL parameters, secrets or validation inputs.
+        log.error("请求 %s 处理失败 (%s)", rid, type(exc).__name__)
+        return respond(rid, code=40001, message="服务器处理异常，请凭请求编号排查", status=500)
+
+
+def create_app():
+    service = FastAPI(title="来客营销伴侣", version="1.0", lifespan=lifespan)
+    service.middleware("http")(request_context)
+    service.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:8000"],
+        allow_credentials=True, allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Request-Id"])
+
+    @service.get("/api/v1/health")
+    def health():
+        return {"status": "healthy", "time": core.stamp()}
+
+    for module in (identity, organizations, overview, billing, assets, matrix, live):
+        service.include_router(module.router)
+    service.mount("/media", StaticFiles(directory=core.MEDIA), name="media")
+    install_schema(service, PUBLIC, REQUIRED)
+    return service
+
+
+app = create_app()

@@ -1,0 +1,191 @@
+"""Portal authentication, signed short-lived impersonations and development fixtures."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import secrets
+from datetime import timedelta
+from typing import Annotated, Literal
+
+import jwt
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .core import Actor, Agent, App, Audit, Merchant, User, actor, beijing, fail, now, parse_points, session
+
+router = APIRouter(prefix="/api/v1")
+DB = Annotated[Session, Depends(session)]
+Principal = Annotated[Actor, Depends(actor)]
+
+CATALOG = {
+    "matrix": "短视频矩阵", "live": "实景无人直播", "store_qr": "视频号爆店码",
+    "nfc": "NFC 碰一碰", "digital_human": "AI 数字人克隆", "crm": "CRM 系统",
+    "viral_clone": "一键追爆", "moments_ad": "朋友圈广告", "geo": "GEO 优化系统",
+    "geo_city": "GEO 城市分站", "group_buy": "视频号团购", "shop_review": "AI 探店视频",
+    "short_drama": "AI 短剧带货", "ecom_detail": "AI 电商详情页", "map_leads": "地图获客",
+}
+SECRET = os.getenv("LAIKE_JWT_SECRET") or secrets.token_hex(32)
+
+
+def password_hash(password, salt=None):
+    if not password or not password.strip():
+        fail(40001, "密码不能为空")
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 310000)
+    return salt + "$" + digest.hex()
+
+
+def principal(db, user, operator=None):
+    who = Actor(user, impersonated_by=operator)
+    if user.role == "merchant":
+        who.merchant = db.scalar(select(Merchant).filter_by(user_id=user.id))
+        if not who.merchant or who.merchant.status != "active":
+            fail(10002)
+        if who.merchant.agent_id and db.get(Agent, who.merchant.agent_id).status != "active":
+            fail(10002)
+    elif user.role == "agent":
+        who.agent = db.scalar(select(Agent).filter_by(user_id=user.id))
+        if not who.agent or who.agent.status != "active":
+            fail(10002)
+    return who
+
+
+def authenticate(db, request: Request):
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer":
+        fail(10001)
+    try:
+        payload = jwt.decode(token, SECRET, algorithms=["HS256"], issuer="laike",
+                             options={"require": ["exp", "sub", "ver", "iss"]})
+        uid = int(payload["sub"])
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        fail(10001)
+    user = db.get(User, uid)
+    if not user:
+        fail(10001)
+    who = principal(db, user, payload.get("operator"))
+    if user.version != payload["ver"]:
+        fail(10001)
+    if who.impersonated_by:
+        original = db.get(User, who.impersonated_by)
+        if not original or original.version != payload.get("operator_ver"):
+            fail(10001)
+        source = principal(db, original)
+        if source.role != "admin" and (source.role != "agent" or not who.merchant or
+                                       who.merchant.agent_id != source.agent_id):
+            fail(10003)
+        if request.method not in ("GET", "HEAD"):
+            fail(10003, "代查身份只允许查看数据")
+    tenant = request.headers.get("x-tenant-id")
+    if tenant and tenant != str(who.merchant_id):
+        fail(10003)
+    return who
+
+
+def profile(who):
+    target = who.merchant or who.agent
+    data = {"id": who.id, "username": who.account.username, "role": who.role,
+            "display_name": target.name if target else "平台超级管理员",
+            "read_only": bool(who.impersonated_by), "impersonated_by": who.impersonated_by,
+            "warning": "正在以只读模式代查" if who.impersonated_by else ""}
+    if who.agent:
+        data.update(agent_type=who.agent.agent_type, agent_id=who.agent_id,
+                    permissions=who.agent.allowed_app_codes)
+    elif who.merchant:
+        data.update(merchant_id=who.merchant_id, agent_id=who.agent_id,
+                    permissions=who.merchant.authorized_app_codes)
+    else:
+        data["permissions"] = ["*"]
+    return data
+
+
+def issue(who, operator=None):
+    expiry = now() + (timedelta(minutes=15) if operator else timedelta(hours=12))
+    claims = {"sub": str(who.id), "ver": who.account.version, "iss": "laike",
+              "jti": secrets.token_hex(16), "exp": expiry}
+    if operator:
+        claims.update(operator=operator.id, operator_ver=operator.account.version)
+    else:
+        who.account.login_until = expiry.isoformat()
+    return {"access_token": jwt.encode(claims, SECRET, algorithm="HS256"),
+            "token_type": "bearer", "user": profile(who)}
+
+
+class Login(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=512)
+    portal: Literal["admin", "agent", "merchant"] | None = None
+
+
+@router.post("/auth/login")
+def login(body: Login, db: DB):
+    account = db.scalar(select(User).filter_by(username=body.username.strip()))
+    if not account or not body.password.strip() or not hmac.compare_digest(
+            account.password_hash, password_hash(body.password, account.password_hash.split("$")[0])):
+        fail(10001, "账号或密码不正确")
+    if body.portal and body.portal != account.role:
+        fail(10003, "登录端与账号不匹配")
+    who = principal(db, account)
+    if who.merchant and not who.merchant.allow_multi_login and account.login_until and beijing(account.login_until) > now():
+        fail(10002, "当前账号已有有效会话")
+    return issue(who)
+
+
+@router.get("/auth/me")
+def me(user: Principal):
+    return profile(user)
+
+
+class Impersonate(BaseModel):
+    target_type: Literal["agent", "merchant"]
+    target_id: int = Field(gt=0)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/auth/impersonate")
+def impersonate(body: Impersonate, db: DB, user: Principal):
+    if user.role == "merchant" or (user.role == "agent" and body.target_type != "merchant"):
+        fail(10003)
+    if not body.reason.strip():
+        fail(40001, "请填写代查原因")
+    target = db.get(Agent if body.target_type == "agent" else Merchant, body.target_id)
+    if not target:
+        fail(40004)
+    if user.agent and target.agent_id != user.agent_id:
+        fail(10003)
+    db.add(Audit(operator_id=user.id, **body.model_dump()))
+    return issue(principal(db, target.user, user.id), user)
+
+
+def seed(db):
+    for index, (code, label) in enumerate(CATALOG.items(), 1):
+        db.add(App(app_code=code, display_name=label, description=label, position=index,
+                   billable=code not in {"store_qr", "crm"}))
+    db.add(User(username="admin", role="admin", password_hash=password_hash("Admin@123456")))
+    for kind, label in (("normal", "渠道服务商"), ("oem", "品牌贴牌商")):
+        u = User(username=f"agent_{kind}", role="agent", password_hash=password_hash("Agent@123456"))
+        agent = Agent(user=u, name=label, agent_type=kind, max_merchants=50, total_storage_mb=51200,
+                      max_single_merchant_storage_mb=10240, allowed_app_codes=list(CATALOG),
+                      credit_balance=parse_points("50000.00"))
+        if kind == "oem":
+            agent.brand_domain = "brand.demo.local"
+            agent.brand = {"brand_name": "星火增长云", "login_title": "星火增长云"}
+        db.add(agent)
+        db.flush()
+    shops = []
+    for name, title, balance, codes in (
+        ("coffee_direct", "拾光咖啡（直属演示店）", "10000", ["matrix", "live", "geo", "crm"]),
+        ("window_oem", "静界门窗展厅（贴牌代理店）", "8000", ["matrix", "live", "store_qr"]),
+    ):
+        u = User(username=name, role="merchant", password_hash=password_hash("Merchant@123456"))
+        shop = Merchant(user=u, name=title, storage_limit_mb=5120, credit_balance=parse_points(balance),
+                        owner_type="direct" if not shops else "oem_agent", agent_id=agent.id if shops else None,
+                        expires_at=(now() + timedelta(days=365)).isoformat(timespec="seconds"))
+        shop.grant(codes)
+        db.add(shop)
+        db.flush()
+        shops.append(shop)
+    return shops

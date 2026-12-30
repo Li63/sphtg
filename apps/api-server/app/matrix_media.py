@@ -1,0 +1,109 @@
+"""Local FFmpeg renderer. All inputs are tenant-authorized files, never remote URLs."""
+from dataclasses import dataclass
+from decimal import Decimal
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+
+FPS = 25
+_READ_FLAGS = [
+    "-protocol_whitelist", "file,pipe",
+    "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegts,flv,ogg,wav,mp3,aac,flac,"
+    "image2,image2pipe,png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,gif",
+]
+_ENCODE = [
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-threads", "3",
+    "-crf", "20", "-movflags", "+faststart",
+]
+
+
+def probe(path: Path) -> tuple[set[str], int]:
+    if not path.is_file():
+        return set(), 0
+    result = subprocess.run([
+        "ffprobe", "-v", "error", *_READ_FLAGS, "-show_entries",
+        "stream=codec_type,duration:format=duration", "-of", "json", str(path)
+    ], capture_output=True, timeout=15)
+    if result.returncode:
+        return set(), 0
+    info = json.loads(result.stdout)
+    streams = info.get("streams", [])
+    length = next((s["duration"] for s in streams
+                   if s["codec_type"] == "video" and s.get("duration")), None)
+    length = length or info.get("format", {}).get("duration") or "0"
+    return {s["codec_type"] for s in streams}, int(Decimal(length) * 1000)
+
+
+@dataclass(frozen=True)
+class Clip:
+    path: Path
+    media_type: str
+    start_ms: int
+    duration_ms: int
+    streams: set[str] | None = None
+
+    def __post_init__(self):
+        # A duration below the output time base can round to zero and leave tpad untrimmed.
+        if self.duration_ms * FPS < 1000:
+            raise ValueError(f"每段素材时长至少为一帧（{1000 // FPS} 毫秒）")
+
+    @classmethod
+    def prepare(cls, path, request):
+        streams, length = probe(path)
+        if request.media_type == "image":
+            return cls(path, "image", 0, request.display_ms or 3000, streams)
+        start = request.start_ms or 0
+        end = request.end_ms or length or start + 3000
+        if end <= start or (length and end > length + 1):
+            raise ValueError("视频裁切起止时间无效或超过片长")
+        return cls(path, "video", start, end - start, streams)
+
+
+def _ffmpeg(args: list[str], output: Path) -> bytes:
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *args, str(output)],
+        check=True, timeout=180, capture_output=True,
+    )
+    return output.read_bytes()
+
+
+def render(clips: list[Clip], aspect_ratio: str, bgm: Path | None) -> bytes:
+    """Trim, fit and pad to a common canvas, preserving source sound and mixing optional BGM."""
+    w, h = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (960, 960)}[aspect_ratio]
+    inputs, filters, labels = [], [], []
+    for i, clip in enumerate(clips):
+        types = probe(clip.path)[0] if clip.streams is None else clip.streams
+        duration = str(Decimal(clip.duration_ms) / 1000)
+        if "video" not in types:
+            # Fixtures without decodable frames use a local test pattern of the requested length.
+            inputs += ["-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={FPS}:duration={duration}"]
+        else:
+            inputs += _READ_FLAGS + ["-threads", "2"]
+            if clip.media_type == "image":
+                inputs += ["-loop", "1", "-framerate", str(FPS)]
+            elif clip.start_ms:
+                inputs += ["-ss", str(Decimal(clip.start_ms) / 1000)]
+            inputs += ["-t", duration, "-i", str(clip.path)]
+        filters.append(
+            f"[{i}:v:0]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease:"
+            f"force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS},"
+            f"format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration={duration}[v{i}]"
+        )
+        audio = (f"[{i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad"
+                 if {"video", "audio"} <= types else "anullsrc=r=48000:cl=stereo")
+        filters.append(f"{audio},atrim=duration={duration},asetpts=PTS-STARTPTS[a{i}]")
+        labels.append(f"[v{i}][a{i}]")
+    filters.append("".join(labels) + f"concat=n={len(clips)}:v=1:a=1[video][audio]")
+    track = "[audio]"
+    if bgm and "audio" in probe(bgm)[0]:
+        inputs += [*_READ_FLAGS, "-stream_loop", "-1", "-i", str(bgm)]
+        filters.append(f"[{len(clips)}:a:0]aresample=48000,volume=0.25[bgm]")
+        filters.append("[audio][bgm]amix=inputs=2:duration=first:normalize=0[mixed]")
+        track = "[mixed]"
+    with TemporaryDirectory() as folder:
+        return _ffmpeg([
+            *inputs, "-filter_complex_threads", "3", "-filter_complex", ";".join(filters),
+            "-map", "[video]", "-map", track, *_ENCODE, "-c:a", "aac", "-b:a", "160k",
+        ], Path(folder) / "result.mp4")

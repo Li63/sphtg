@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_desc">用于实景直播期间监听抖音、快手、视频号直播间公屏提问，仅将观众提问发送至已配对的商家直播引擎以播报实时语音答复。</string>
+</resources>

@@ -56,7 +56,10 @@ def _run_ffmpeg(ffmpeg_exe: str, src_path: Path, tmp_dst: Path) -> bool:
     proc = subprocess.run(
         [
             ffmpeg_exe,
+            "-nostdin",
             "-y",
+            "-protocol_whitelist", "file,pipe",
+            "-format_whitelist", "mov,matroska,webm,ogg,wav,mp3,aac,flac,avi,mpeg,mpegts,flv,amr,aiff",
             "-i",
             str(src_path),
             "-ar",
