@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+*.local
+
+# Android / Gradle
+apps/android-live-helper/.gradle/
+apps/android-live-helper/build/
+apps/android-live-helper/app/build/
+apps/android-live-helper/local.properties
+*.iml
+.idea/
+
+# Runtime & Media Artifacts
+data/
+storage/
+uploads/
+tmp/
+*.log
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+Thumbs.db
