@@ -184,7 +184,7 @@ def test_commission_snapshot_partial_refund_replay_and_failure(client, login, id
     assert len(items(client.get(AGENT + "/ledgers/merchants?task_id=" + task_id, headers=agent))) == 4
 
 
-def test_oem_own_full_return_and_platform_editing(client, login, idem):
+def test_oem_own_full_return_and_platform_editing(client, login, idem, monkeypatch):
     agent, shop = map(login, ("agent_oem", "window_oem"))
     rows = specs(client, agent)
     video, mashup = pick(rows, "video"), pick(rows, "mashup")
@@ -194,7 +194,10 @@ def test_oem_own_full_return_and_platform_editing(client, login, idem):
     ok(client.put(AGENT + "/oem/project-configs/matrix", headers=agent, json=config))
     log = items(client.get(AGENT + "/pricing/logs", headers=agent))[0]
     assert log["new_value"] == "oem_own" and config["bailian_api_key"] not in str(log)
-    own = charge(video["id"], 5)
+    # 直接调用账务服务验证自有渠道结算，不会创建或调用外部供应商客户端。
+    with monkeypatch.context() as environment:
+        environment.setenv("LAIKE_OFFLINE", "0")
+        own = charge(video["id"], 5)
     public = charge(mashup["id"], 5, key="editing")
     details = items(client.get(AGENT + "/settlement/details", headers=agent))
     detail = {row["task_id"]: row for row in details}

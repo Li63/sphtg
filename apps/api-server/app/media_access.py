@@ -7,7 +7,7 @@ import time
 from sqlalchemy import select
 
 from . import identity
-from .assets import Asset
+from .assets import Asset, check_product_access
 from .core import Agent, Merchant, beijing, check_app, fail, now
 from .live_models import Scene
 
@@ -44,7 +44,8 @@ def authorize(db, request, path):
     if not parsed or len(parsed[1]) > 18:
         fail(40004)
     mid = int(parsed[1])
-    if not db.scalar(select(Asset.id).filter_by(url=path, merchant_id=mid)):
+    asset_id = db.scalar(select(Asset.id).filter_by(url=path, merchant_id=mid))
+    if not asset_id:
         fail(40004)
     params = request.query_params
     auth = request.headers.get("authorization", "")
@@ -58,6 +59,7 @@ def authorize(db, request, path):
                 fail(10003)
             if beijing(who.merchant.expires_at) <= now():
                 fail(20002)
+            check_product_access(db, who, asset_id)
             return who
 
     deadline = params.get("expires", "")

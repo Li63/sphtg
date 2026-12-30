@@ -189,13 +189,13 @@ const navGroups = computed(() => {
     return groups
   }
 
-  // Merchant portal: filter authorized apps
+  // Merchant portal: strictly honor authorized_app_codes (empty means zero authorized apps)
   const apps: any[] = []
   const codes = authorizedCodes.value
-  if (!codes.length || codes.includes('matrix')) {
+  if (codes.includes('matrix')) {
     apps.push({ path: '/merchant/matrix', title: '短视频矩阵', icon: Film, tag: 'P0' })
   }
-  if (!codes.length || codes.includes('live')) {
+  if (codes.includes('live')) {
     apps.push({ path: '/merchant/live', title: '实景无人直播', icon: Radio, tag: 'P0' })
   }
   if (codes.includes('geo')) {

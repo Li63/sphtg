@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import mimetypes
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +17,9 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from . import core
 from .core import Actor, App, Base, MB, Merchant, actor, beijing, fail, now, page as paginate, session, stamp
 from .live_studio import oss_storage
+
+
+log = logging.getLogger("laike")
 
 
 class Asset(Base):
@@ -110,40 +114,69 @@ def oss_call(operation):
         fail(40001, "OSS 操作失败，请核实存储配置")
 
 
-def save_asset(db, merchant: Merchant, name: str, media_type: str, content: bytes, *, reserved=False):
-    size = len(content)
-    if not reserved:
-        reserve(db, merchant, size)
+def stage_asset(mid: int, name: str, media_type: str, content: bytes, config: dict | None):
+    """Write bytes without a database transaction. The unregistered URL is not yet readable."""
+    if not content:
+        fail(40001, "素材内容不能为空")
     suffix = Path(name).suffix.lower()
     # Do not serve active HTML, scripts or SVG from the application's origin.
     if suffix not in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".webm", ".mkv",
                       ".mp3", ".aac", ".m4a", ".ogg", ".wav", ".flac", ".pdf", ".txt", ".docx"}:
         suffix = ".bin"
-    row = Asset(merchant_id=merchant.id, name=Path(name).name, media_type=media_type,
-                url=f"/media/{merchant.id}/{uuid4().hex}{suffix}", size_bytes=size)
+    row = Asset(merchant_id=mid, name=Path(name).name, media_type=media_type,
+                url=f"/media/{mid}/{uuid4().hex}{suffix}", size_bytes=len(content))
     path = asset_path(row)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        db.info.setdefault("delete_on_rollback", []).append(path)
         path.write_bytes(content)
-        config = oss_config(db)
-        if not db.info.get("seeding") and oss_storage.is_configured(config):
+        if config and oss_storage.is_configured(config):
             key = row.url.lstrip("/")
             oss_call(oss_storage.upload_bytes(key, content, mimetypes.guess_type(path)[0] or
                                               "application/octet-stream", config))
             row.storage, row.object_key = "oss", key
             row.bucket, row.region = config["oss_bucket"], config["oss_region"] or config["oss_endpoint"]
     except BaseException:
-        merchant.reserved_bytes -= size
-        storage_event(db, merchant, "release", -size)
         path.unlink(missing_ok=True)
         raise
-    db.add(row)
-    merchant.reserved_bytes -= size
-    merchant.used_bytes += size
-    db.flush()
-    storage_event(db, merchant, "upload", size, row.id)
     return row
+
+
+def register_asset(db, merchant, row, *, reserved=False):
+    if row.merchant_id != merchant.id:
+        fail(10003)
+    if not reserved:
+        reserve(db, merchant, row.size_bytes)
+    db.info.setdefault("delete_on_rollback", []).append(asset_path(row))
+    db.add(row)
+    merchant.reserved_bytes -= row.size_bytes
+    merchant.used_bytes += row.size_bytes
+    db.flush()
+    storage_event(db, merchant, "upload", row.size_bytes, row.id)
+    return row
+
+
+def save_asset(db, merchant: Merchant, name: str, media_type: str, content: bytes, *, reserved=False):
+    size = len(content)
+    if not reserved:
+        reserve(db, merchant, size)
+    try:
+        config = None if db.info.get("seeding") else oss_config(db)
+        row = stage_asset(merchant.id, name, media_type, content, config)
+    except BaseException:
+        merchant.reserved_bytes -= size
+        storage_event(db, merchant, "release", -size)
+        raise
+    return register_asset(db, merchant, row, reserved=True)
+
+
+def discard_staged(row, config):
+    """Best effort after an unsuccessful registration. No financial locks are held."""
+    try:
+        asset_path(row).unlink(missing_ok=True)
+        if row.storage == "oss" and not oss_call(oss_storage.delete_object(row.object_key, config)):
+            log.warning("未能清理未登记的 OSS 产物")
+    except (OSError, core.BusinessError):
+        log.warning("未能清理未登记的媒体产物")
 
 
 def details(row):
@@ -165,10 +198,48 @@ DB = Annotated[Session, Depends(session)]
 User = Annotated[Actor, Depends(actor)]
 
 
+def previous_output_ids(dialect, mid, agent_id):
+    """Select this merchant's historical task products, including all outputs of a task."""
+    from sqlalchemy import JSON, or_, true, type_coerce
+    from sqlalchemy.orm import aliased
+    from .billing_models import Task
+
+    expand = func.json_array_elements if dialect == "postgresql" else func.json_each
+    elements = expand(Task.outputs).table_valued("value")
+    output = type_coerce(elements.c.value, JSON)
+    key = output["asset_id"].as_integer()
+    url = func.coalesce(output["url"].as_string(), output["audio_url"].as_string())
+    current = aliased(Asset)
+    # SQLite may reuse the ID of a deleted product for a subsequent upload.
+    return (select(key).select_from(Task).join(elements, true())
+            .outerjoin(current, (current.id == key) & (current.merchant_id == mid))
+            .where(Task.merchant_id == mid, Task.agent_id.is_distinct_from(agent_id),
+                   key.is_not(None), or_(url.is_(None), current.id.is_(None), url == current.url)))
+
+
+def history_products(db, user):
+    from .billing_queries import history_agent_id
+
+    agent_id = history_agent_id(db, user)
+    if agent_id is not None:
+        return previous_output_ids(db.get_bind().dialect.name, user.merchant_id, agent_id)
+
+
+def check_product_access(db, user, key):
+    from sqlalchemy import literal
+
+    hidden = history_products(db, user)
+    if hidden is not None and db.scalar(select(literal(key).in_(hidden))):
+        fail(40004)
+
+
 @router.get("")
 def assets(db: DB, user: User, keyword: str = "", media_type: str = "", type: str = "", file_type: str = "",
            page: int = 1, page_size: int = 20):
     q = select(Asset).filter_by(merchant_id=user.merchant_id)
+    hidden = history_products(db, user)
+    if hidden is not None:
+        q = q.where(Asset.id.not_in(hidden))
     if media_type or type or file_type:
         q = q.filter_by(media_type=media_type or type or file_type)
     if keyword:
@@ -196,6 +267,9 @@ def upload(db: DB, user: User, file: UploadFile, media_type: str = Form(""), typ
 @router.get("/storage-logs")
 def logs(db: DB, user: User, page: int = 1, page_size: int = 20):
     query = select(StorageLog).filter_by(merchant_id=user.merchant_id).order_by(StorageLog.id.desc())
+    hidden = history_products(db, user)
+    if hidden is not None:
+        query = query.where(StorageLog.asset_id.is_(None) | StorageLog.asset_id.not_in(hidden))
     return paginate([{c.name: getattr(row, c.name) for c in StorageLog.__table__.columns}
                      for row in db.scalars(query)], page, page_size)
 
@@ -203,7 +277,23 @@ def logs(db: DB, user: User, page: int = 1, page_size: int = 20):
 @router.get("/{id}/references")
 def references(id: int, db: DB, user: User):
     get_asset(db, user.merchant_id, id)
-    refs = db.scalars(select(Reference).filter_by(merchant_id=user.merchant_id, asset_id=id))
+    from sqlalchemy import String, cast
+    from .billing_models import Task
+    from .billing_queries import history_agent_id
+    from .matrix_models import Generation, Mashup
+
+    check_product_access(db, user, id)
+    query = select(Reference).filter_by(merchant_id=user.merchant_id, asset_id=id)
+    agent_id = history_agent_id(db, user)
+    if agent_id is not None:
+        # Ordinary uploads stay visible. Only hide links to work performed under a different owner.
+        for kind, model in (("generation", Generation), ("mashup", Mashup)):
+            prior = select(cast(model.id, String)).join(Task).where(
+                model.merchant_id == user.merchant_id, Task.merchant_id == user.merchant_id,
+                Task.agent_id.is_distinct_from(agent_id),
+            )
+            query = query.where((Reference.kind != kind) | Reference.ref_id.not_in(prior))
+    refs = db.scalars(query)
     items = [{"kind": r.kind, "ref_id": r.ref_id} for r in refs]
     return {**paginate(items), "can_delete": not items, "references": items, "total_references": len(items)}
 

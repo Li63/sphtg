@@ -24,6 +24,7 @@ export interface BrandConfig {
   login_bg_url: string
   bg_opacity: number
   portal_hint?: string
+  demo_mode?: boolean
 }
 
 export interface OpenTab {
@@ -52,6 +53,7 @@ export const session = reactive({
     login_banner_url: '',
     login_bg_url: '',
     bg_opacity: 0.15,
+    demo_mode: false,
   } as BrandConfig,
   merchantSummary: null as any,
   tabs: [] as OpenTab[],
@@ -88,6 +90,15 @@ export async function loadBrandConfig(host?: string) {
     if (data) {
       Object.assign(session.brand, data)
       document.title = `${data.brand_name || '来客营销伴侣'} · 工作台`
+      if (data.favicon_url) {
+        let link = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null
+        if (!link) {
+          link = document.createElement('link')
+          link.rel = 'icon'
+          document.head.appendChild(link)
+        }
+        link.href = data.favicon_url
+      }
     }
   } catch {
     // keep default brand if API unreachable

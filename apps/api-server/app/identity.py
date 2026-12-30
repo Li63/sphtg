@@ -160,13 +160,50 @@ def impersonate(body: Impersonate, db: DB, user: Principal):
     return issue(principal(db, target.user, user.id), user)
 
 
-def seed(db):
+DEMO_PASSWORDS = {
+    "admin": "Admin@123456", "agent_normal": "Agent@123456", "agent_oem": "Agent@123456",
+    "coffee_direct": "Merchant@123456", "window_oem": "Merchant@123456",
+}
+
+
+def demo_mode():
+    environment = os.getenv("LAIKE_ENV", "dev").strip().lower()
+    return environment in {"dev", "development", "test", "local"} and os.getenv(
+        "LAIKE_SEED_DEMO", "1").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def bootstrap(db):
+    """Only an empty development database can receive public demonstration identities."""
+    demo = demo_mode()
+    existing = db.scalar(select(User.id).limit(1)) is not None
+    if not demo:
+        # Refuse to expose known passwords if a development database is reused in production.
+        for user in db.scalars(select(User).where(User.username.in_(DEMO_PASSWORDS))):
+            known = password_hash(DEMO_PASSWORDS[user.username], user.password_hash.split("$")[0])
+            if hmac.compare_digest(user.password_hash, known):
+                raise RuntimeError("检测到公开演示凭据，请更换演示密码或使用独立生产数据库")
+        if not db.scalar(select(User.id).filter_by(role="admin").limit(1)):
+            secret = os.getenv("LAIKE_BOOTSTRAP_ADMIN_PASSWORD", "")
+            if not secret.strip() or secret.strip() in DEMO_PASSWORDS.values() or len(secret) > 512:
+                raise RuntimeError("请设置独立的 LAIKE_BOOTSTRAP_ADMIN_PASSWORD 后初始化管理员")
+            db.add(User(username="admin", role="admin", password_hash=password_hash(secret)))
+
+    installed = set(db.scalars(select(App.app_code)))
     for index, (code, label) in enumerate(CATALOG.items(), 1):
-        db.add(App(app_code=code, display_name=label, description=label, position=index,
-                   billable=code not in {"store_qr", "crm"}))
-    db.add(User(username="admin", role="admin", password_hash=password_hash("Admin@123456")))
+        if code not in installed:
+            db.add(App(app_code=code, display_name=label, description=label, position=index,
+                       billable=code not in {"store_qr", "crm"}))
+    if demo and not existing:
+        db.info["seeding"] = True
+        return seed(db)
+
+
+def seed(db):
+    if not demo_mode():
+        raise RuntimeError("当前环境禁止初始化演示账号")
+    db.add(User(username="admin", role="admin", password_hash=password_hash(DEMO_PASSWORDS["admin"])))
     for kind, label in (("normal", "渠道服务商"), ("oem", "品牌贴牌商")):
-        u = User(username=f"agent_{kind}", role="agent", password_hash=password_hash("Agent@123456"))
+        u = User(username=f"agent_{kind}", role="agent", password_hash=password_hash(DEMO_PASSWORDS[f"agent_{kind}"]))
         agent = Agent(user=u, name=label, agent_type=kind, max_merchants=50, total_storage_mb=51200,
                       max_single_merchant_storage_mb=10240, allowed_app_codes=list(CATALOG),
                       credit_balance=parse_points("50000.00"))
@@ -180,7 +217,7 @@ def seed(db):
         ("coffee_direct", "拾光咖啡（直属演示店）", "10000", ["matrix", "live", "geo", "crm"]),
         ("window_oem", "静界门窗展厅（贴牌代理店）", "8000", ["matrix", "live", "store_qr"]),
     ):
-        u = User(username=name, role="merchant", password_hash=password_hash("Merchant@123456"))
+        u = User(username=name, role="merchant", password_hash=password_hash(DEMO_PASSWORDS[name]))
         shop = Merchant(user=u, name=title, storage_limit_mb=5120, credit_balance=parse_points(balance),
                         owner_type="direct" if not shops else "oem_agent", agent_id=agent.id if shops else None,
                         expires_at=(now() + timedelta(days=365)).isoformat(timespec="seconds"))

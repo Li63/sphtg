@@ -41,23 +41,21 @@
           <div class="form-field">
             <label>画幅比例</label>
             <select v-model="genForm.aspect_ratio" class="select">
-              <option value="9:16">9:16 竖屏</option>
-              <option value="1:1">1:1 方形</option>
-              <option value="16:9">16:9 横屏</option>
+              <option v-for="r in availableRatios" :key="r" :value="r">{{ r }}</option>
             </select>
           </div>
           <div class="form-field">
             <label>清晰度</label>
             <select v-model="genForm.resolution" class="select">
-              <option v-if="genForm.mode === 'video'" value="480P">480P</option>
-              <option v-if="genForm.mode === 'video'" value="720P">720P</option>
-              <option v-if="genForm.mode === 'image'" value="1K">1K</option>
-              <option v-if="genForm.mode === 'image'" value="2K">2K</option>
+              <option v-for="res in availableResolutions" :key="res" :value="res">{{ res }}</option>
             </select>
           </div>
           <div class="form-field" v-if="genForm.mode === 'video'">
             <label>片长（秒）</label>
-            <input v-model.number="genForm.duration_sec" type="number" min="3" max="30" class="input mono" />
+            <select v-if="availableDurations.length" v-model.number="genForm.duration_sec" class="select mono">
+              <option v-for="d in availableDurations" :key="d" :value="d">{{ d }} 秒</option>
+            </select>
+            <input v-else v-model.number="genForm.duration_sec" type="number" min="3" max="30" class="input mono" />
           </div>
           <div class="form-field full">
             <label>
@@ -455,9 +453,14 @@
         </div>
 
         <div class="row">
-          <button class="btn" @click="previewPlan">预览安排</button>
-          <button class="btn btn-soft" @click="submitImmediate">按当前匹配立即发布</button>
-          <button class="btn btn-primary" @click="savePlan">保存定时计划（冻结快照）</button>
+          <button class="btn" :disabled="previewLoading" @click="previewPlan('plan')">预览定时排期</button>
+          <button class="btn" :disabled="previewLoading" @click="previewPlan('immediate')">预览立即发布</button>
+          <button class="btn btn-soft" :disabled="publishSubmitting" @click="submitImmediate">
+            {{ publishSubmitting ? '发布中...' : '按当前匹配立即发布' }}
+          </button>
+          <button class="btn btn-primary" :disabled="planSubmitting" @click="savePlan">
+            {{ planSubmitting ? '保存中...' : '保存定时计划（冻结快照）' }}
+          </button>
         </div>
 
         <div v-if="previewResult" class="card" style="background: var(--bg-subtle)">
@@ -562,7 +565,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { api } from '@/api/client'
+import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, refreshMerchantSummary } from '@/store/session'
 
 const tab = ref<'create' | 'mashup' | 'items' | 'accounts' | 'publish' | 'records'>('create')
@@ -602,8 +605,29 @@ const currentModels = computed(() =>
   models.value.filter((m) => (genForm.mode === 'video' ? m.service_type === 'video_gen' : m.service_type === 'image_gen')),
 )
 const selectedModel = computed(() => currentModels.value.find((m) => m.model_code === genForm.model_code) || currentModels.value[0])
+const availableRatios = computed<string[]>(() => selectedModel.value?.aspect_ratios?.length ? selectedModel.value.aspect_ratios : ['9:16', '1:1', '16:9'])
+const availableResolutions = computed<string[]>(() =>
+  selectedModel.value?.resolutions?.length ? selectedModel.value.resolutions : (genForm.mode === 'video' ? ['480P', '720P'] : ['1K', '2K']),
+)
+const availableDurations = computed<number[]>(() => selectedModel.value?.durations?.length ? selectedModel.value.durations : [])
 const imageAssets = computed(() => assets.value.filter((a) => (a.asset_type || a.file_type) === 'image'))
 const mediaAssets = computed(() => assets.value.filter((a) => ['video', 'image'].includes(a.asset_type || a.file_type)))
+
+function syncSpecDefaults(m?: any) {
+  const target = m || selectedModel.value
+  if (!target) return
+  if (target.aspect_ratios?.length && !target.aspect_ratios.includes(genForm.aspect_ratio)) {
+    genForm.aspect_ratio = target.aspect_ratios[0]
+  }
+  if (target.resolutions?.length && !target.resolutions.includes(genForm.resolution)) {
+    genForm.resolution = target.resolutions[0]
+  }
+  if (genForm.mode === 'video' && target.durations?.length && !target.durations.includes(genForm.duration_sec)) {
+    genForm.duration_sec = target.durations[0]
+  }
+}
+
+watch(() => genForm.model_code, () => syncSpecDefaults())
 const estimatedGenCost = computed(() => {
   const m = selectedModel.value
   if (!m) return '请选择模型'
@@ -634,25 +658,52 @@ function selectConversation(c: any) {
   genForm.prompt = latest?.prompt || c.last_prompt || ''
 
   const modeModels = models.value.filter((m) => (targetMode === 'video' ? m.service_type === 'video_gen' : m.service_type === 'image_gen'))
-  const matchedModel = modeModels.find((m) => m.model_code === latest?.model_code)
+  const matchedModel = modeModels.find((m) => m.model_code === latest?.model_code) || modeModels[0]
+  const fallbacks: string[] = []
   if (matchedModel) {
+    if (latest?.model_code && matchedModel.model_code !== latest.model_code) {
+      fallbacks.push(`模型 ${latest.model_code} 不可用，已切换为 ${matchedModel.spec_label}`)
+    }
     genForm.model_code = matchedModel.model_code
-    genForm.aspect_ratio = latest?.aspect_ratio || matchedModel.aspect_ratios?.[0] || '9:16'
-    genForm.resolution = latest?.resolution || matchedModel.resolutions?.[0] || (targetMode === 'video' ? '480P' : '1K')
-    genForm.duration_sec = targetMode === 'video' ? (latest?.duration_sec || matchedModel.durations?.[0] || 5) : 5
-  } else if (modeModels[0]) {
-    genForm.model_code = modeModels[0].model_code
-    genForm.aspect_ratio = modeModels[0].aspect_ratios?.[0] || '9:16'
-    genForm.resolution = modeModels[0].resolutions?.[0] || (targetMode === 'video' ? '480P' : '1K')
-    genForm.duration_sec = targetMode === 'video' ? (modeModels[0].durations?.[0] || 5) : 5
-    if (latest?.model_code) {
-      pushToast(`历史模型 ${latest.model_code} 当前不可用，已自动切换至 ${modeModels[0].spec_label}`, 'warn')
+
+    const ratios: string[] = matchedModel.aspect_ratios || []
+    if (latest?.aspect_ratio && (!ratios.length || ratios.includes(latest.aspect_ratio))) {
+      genForm.aspect_ratio = latest.aspect_ratio
+    } else if (ratios.length) {
+      if (latest?.aspect_ratio) fallbacks.push(`画幅 ${latest.aspect_ratio} 不可用，已重置为 ${ratios[0]}`)
+      genForm.aspect_ratio = ratios[0]
+    }
+
+    const resList: string[] = matchedModel.resolutions || []
+    if (latest?.resolution && (!resList.length || resList.map((x) => x.toUpperCase()).includes(String(latest.resolution).toUpperCase()))) {
+      genForm.resolution = latest.resolution
+    } else if (resList.length) {
+      if (latest?.resolution) fallbacks.push(`清晰度 ${latest.resolution} 在当前通道不可用，已重置为 ${resList[0]}`)
+      genForm.resolution = resList[0]
+    }
+
+    if (targetMode === 'video') {
+      const durs: number[] = matchedModel.durations || []
+      if (latest?.duration_sec && (!durs.length || durs.includes(latest.duration_sec))) {
+        genForm.duration_sec = latest.duration_sec
+      } else if (durs.length) {
+        if (latest?.duration_sec) fallbacks.push(`时长 ${latest.duration_sec}s 不可用，已重置为 ${durs[0]}s`)
+        genForm.duration_sec = durs[0]
+      }
     }
   }
 
   const validImgIds = new Set(imageAssets.value.map((a) => a.id))
-  const restoredRefs = (latest?.ref_asset_ids || []).filter((id: number) => validImgIds.has(id))
-  genForm.ref_asset_ids = restoredRefs
+  const origRefs: number[] = latest?.ref_asset_ids || []
+  const restoredRefs = origRefs.filter((id: number) => validImgIds.has(id))
+  if (origRefs.length > restoredRefs.length) {
+    fallbacks.push(`历史参考图中有 ${origRefs.length - restoredRefs.length} 张已删除或超出可见列表`)
+  }
+  const maxRef = matchedModel?.max_ref_images ?? 0
+  genForm.ref_asset_ids = restoredRefs.slice(0, maxRef)
+  if (fallbacks.length) {
+    pushToast(`已恢复历史对话（规格调整：${fallbacks.join('；')}）`, 'warn')
+  }
 }
 
 async function submitGeneration() {
@@ -858,8 +909,18 @@ const planForm = reactive<any>({
   allow_reuse: true,
 })
 
+const previewLoading = ref(false)
+const publishSubmitting = ref(false)
+const planSubmitting = ref(false)
+let previewSeq = 0
+let immediateIdemKey = makeIdempotencyKey('matrix_imm')
+let planIdemKey = makeIdempotencyKey('matrix_plan')
+
 watch([() => ({ ...planForm }), onceRunAtLocal], () => {
+  previewSeq++
   previewResult.value = null
+  immediateIdemKey = makeIdempotencyKey('matrix_imm')
+  planIdemKey = makeIdempotencyKey('matrix_plan')
 }, { deep: true })
 
 function buildPublishPayload() {
@@ -895,36 +956,54 @@ function buildPublishPayload() {
   return payload
 }
 
-async function previewPlan() {
+async function previewPlan(publishMode: 'plan' | 'immediate' = 'plan') {
+  const seq = ++previewSeq
+  previewLoading.value = true
   try {
-    const payload = buildPublishPayload()
-    previewResult.value = await api.post('/api/v1/merchant/matrix/publish/preview', payload)
-    pushToast('已生成发布安排预览，请核对全部账号与内容匹配', 'info')
+    const payload = { ...buildPublishPayload(), publish_mode: publishMode }
+    const res = await api.post('/api/v1/merchant/matrix/publish/preview', payload)
+    // 丢弃并发乱序迟到的旧表单预览响应
+    if (seq !== previewSeq) return
+    previewResult.value = res
+    pushToast(`已生成${publishMode === 'immediate' ? '立即发布' : '定时排期'}安排预览，请核对全部账号与内容匹配`, 'info')
   } catch (e: any) {
+    if (seq !== previewSeq) return
     pushToast(e.message || '预览失败', 'error')
+  } finally {
+    if (seq === previewSeq) previewLoading.value = false
   }
 }
 
 async function submitImmediate() {
+  if (publishSubmitting.value) return
+  publishSubmitting.value = true
   try {
     const payload = buildPublishPayload()
-    const res = await api.post('/api/v1/merchant/matrix/publish/immediate', payload, { idempotent: true })
+    const res = await api.post('/api/v1/merchant/matrix/publish/immediate', payload, { idempotencyKey: immediateIdemKey })
+    immediateIdemKey = makeIdempotencyKey('matrix_imm')
     pushToast(`已提交立即发布批次 ${res.batch_id}，共 ${(res.records || []).length} 条`, 'success')
     await loadRecords()
     tab.value = 'records'
   } catch (e: any) {
     pushToast(e.message || '立即发布失败', 'error')
+  } finally {
+    publishSubmitting.value = false
   }
 }
 
 async function savePlan() {
+  if (planSubmitting.value) return
+  planSubmitting.value = true
   try {
     const payload = buildPublishPayload()
-    await api.post('/api/v1/merchant/matrix/publish/plans', payload, { idempotent: true })
+    await api.post('/api/v1/merchant/matrix/publish/plans', payload, { idempotencyKey: planIdemKey })
+    planIdemKey = makeIdempotencyKey('matrix_plan')
     pushToast('定时发布计划已保存，账号成员与素材快照已冻结', 'success')
     await loadPlans()
   } catch (e: any) {
     pushToast(e.message || '保存计划失败', 'error')
+  } finally {
+    planSubmitting.value = false
   }
 }
 
@@ -946,7 +1025,7 @@ function recordStatusLabel(s: string) {
 }
 
 async function loadAssets() {
-  const res = await api.get('/api/v1/merchant/assets')
+  const res = await api.get('/api/v1/merchant/assets', { page_size: 200 })
   assets.value = Array.isArray(res) ? res : res?.items || []
 }
 async function loadConversations() {

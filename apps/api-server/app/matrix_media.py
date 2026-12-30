@@ -24,12 +24,15 @@ def probe(path: Path) -> tuple[set[str], int]:
         return set(), 0
     result = subprocess.run([
         "ffprobe", "-v", "error", *_READ_FLAGS, "-show_entries",
-        "stream=codec_type,duration:format=duration", "-of", "json", str(path)
+        "stream=codec_type,duration,width,height:format=duration", "-of", "json", str(path)
     ], capture_output=True, timeout=15)
     if result.returncode:
         return set(), 0
     info = json.loads(result.stdout)
-    streams = info.get("streams", [])
+    # FFprobe may infer a video stream from a suffix alone. Looping a zero-size still
+    # produces no frames, so use the same bounded placeholder path as for empty inputs.
+    streams = [s for s in info.get("streams", []) if s.get("codec_type") != "video"
+               or (s.get("width", 0) > 0 and s.get("height", 0) > 0)]
     length = next((s["duration"] for s in streams
                    if s["codec_type"] == "video" and s.get("duration")), None)
     length = length or info.get("format", {}).get("duration") or "0"

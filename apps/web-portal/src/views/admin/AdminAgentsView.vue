@@ -160,7 +160,9 @@
         </div>
         <div class="modal-footer">
           <button class="btn" @click="adjustTarget = null">取消</button>
-          <button class="btn btn-primary" @click="submitAdjust">确认入账</button>
+          <button class="btn btn-primary" :disabled="adjustSubmitting" @click="submitAdjust">
+            {{ adjustSubmitting ? '提交中...' : '确认入账' }}
+          </button>
         </div>
       </div>
     </div>
@@ -170,7 +172,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '@/api/client'
+import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, startImpersonate } from '@/store/session'
 
 const router = useRouter()
@@ -196,6 +198,8 @@ const form = reactive<any>({
 const adjustTarget = ref<any>(null)
 const adjustDelta = ref('1000.00')
 const adjustReason = ref('代理采购算力入账')
+const adjustSubmitting = ref(false)
+const adjustIdemKey = ref('')
 
 async function loadData() {
   const [aRes, appRes] = await Promise.all([api.get('/api/v1/admin/agents'), api.get('/api/v1/admin/apps')])
@@ -227,6 +231,8 @@ function openEdit(a: any) {
   Object.assign(form, {
     agent_type: a.agent_type,
     name: a.name,
+    username: '',
+    password: '',
     phone: a.phone || '',
     status: a.status,
     max_merchants: a.max_merchants,
@@ -242,7 +248,20 @@ function openEdit(a: any) {
 async function saveAgent() {
   try {
     if (editingId.value) {
-      await api.patch(`/api/v1/admin/agents/${editingId.value}`, form)
+      const patchPayload: any = {
+        name: form.name,
+        phone: form.phone,
+        status: form.status,
+        max_merchants: form.max_merchants,
+        total_storage_mb: form.total_storage_mb,
+        max_single_merchant_storage_mb: form.max_single_merchant_storage_mb,
+        allowed_app_codes: form.allowed_app_codes,
+      }
+      if (form.agent_type === 'oem') {
+        patchPayload.brand_domain = form.brand_domain
+        patchPayload.brand_name = form.brand_name
+      }
+      await api.patch(`/api/v1/admin/agents/${editingId.value}`, patchPayload)
       pushToast('代理配置已更新', 'success')
     } else {
       await api.post('/api/v1/admin/agents', form)
@@ -259,21 +278,25 @@ function openAdjust(a: any) {
   adjustTarget.value = a
   adjustDelta.value = '1000.00'
   adjustReason.value = '代理采购算力入账'
+  adjustIdemKey.value = makeIdempotencyKey('admin_agent_adj')
 }
 
 async function submitAdjust() {
-  if (!adjustTarget.value) return
+  if (!adjustTarget.value || adjustSubmitting.value) return
+  adjustSubmitting.value = true
   try {
     await api.post(
       `/api/v1/admin/agents/${adjustTarget.value.id}/credits/adjust`,
       { delta_points: adjustDelta.value, reason: adjustReason.value },
-      { idempotent: true },
+      { idempotencyKey: adjustIdemKey.value },
     )
     pushToast('代理余额已调整', 'success')
     adjustTarget.value = null
     await loadData()
   } catch (e: any) {
     pushToast(e.message || '调整余额失败', 'error')
+  } finally {
+    adjustSubmitting.value = false
   }
 }
 

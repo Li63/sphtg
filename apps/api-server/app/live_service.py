@@ -18,8 +18,8 @@ from .live_models import (Clip, Config, KeywordGroup, Reply, ReplyAudio, Reuse, 
                           add, owned, public)
 from .live_studio.audio_utils import convert_to_standard_wav, validate_clone_sample
 from .live_studio.bailian import normalize_question_key, text_audio_cache_key
-from .live_studio.config import BAILIAN_VOICES
-from .live_studio.db import DEFAULT_STYLE_PROMPT
+from .live_studio.config import BAILIAN_VOICES, DEFAULT_VC_MODEL
+from .live_studio.db import DEFAULT_SETTINGS, DEFAULT_STYLE_PROMPT
 from .live_studio.engine import BroadcastEngine
 from .providers import MockLive, provider
 
@@ -106,9 +106,16 @@ def store_clip(db, merchant, name, clip_type, audio, text="", voice_spec="", ass
     return public(clip)
 
 
-def metered(db, merchant, usage_type, source, operation, scene_id=None):
+def tts_model(voice_spec):
+    return DEFAULT_VC_MODEL if voice_spec.startswith("cloned:") else DEFAULT_SETTINGS["tts_model"]
+
+
+def metered(db, merchant, usage_type, source, operation, scene_id=None, *, voice_spec=""):
     """Each provider call has an independent task, ledger, usage record and failure refund."""
-    spec = db.scalar(select(Spec).filter_by(app_code="live", service_type=usage_type).order_by(Spec.id))
+    specs = select(Spec).filter_by(app_code="live", service_type=usage_type)
+    if usage_type == "tts":
+        specs = specs.filter_by(model_code=tts_model(voice_spec))
+    spec = db.scalar(specs.order_by(Spec.id))
     if not spec:
         fail(20005, "直播服务尚未定价")
     key = db.info.get("idempotency_key", "")
@@ -126,14 +133,16 @@ def metered(db, merchant, usage_type, source, operation, scene_id=None):
                 billing_unit=spec.billing_unit, billed_points=task.charged_points,
                 task_id=task.task_id, status="success")
     try:
-        output = operation(provider(db, merchant))
+        api = provider(db, merchant)
+        output = operation(api)
     except Exception as exc:
         # Never propagate a vendor exception (may contain keys, headers and URLs).
         usage.status, usage.billed_points = "failed", Decimal("0")
         reason = exc.message if isinstance(exc, BusinessError) else "直播服务调用失败，已全额退回算力"
         fail_task(db, task, reason)
         fail(exc.code if isinstance(exc, BusinessError) else 40001, reason, {"task_id": task.task_id}, persist=True)
-    finish_task(db, task, [output])
+    finish_task(db, task, [output], provider="mock" if isinstance(api, MockLive) else "bailian")
+    usage.service_source = task.service_source
     return {**output, "task_id": task.task_id, "billed_points": money(task.charged_points)}
 
 
@@ -146,6 +155,10 @@ _BOOK = re.compile(r"档期|上门|预约|量[窗尺]|安装时间|什么时候|
 _COMMITMENT = re.compile(r"(?:保证|一定|马上|准时|肯定|已经安排|已预约|已为您预约|随时可以|包安装|当天送达)")
 
 
+def normalize_weekdays(text):
+    return _WEEKDAY.sub(lambda m: "周" + m[1].replace("天", "日"), text)
+
+
 def unsupported(question, knowledge):
     if not knowledge.strip():
         return True
@@ -155,9 +168,8 @@ def unsupported(question, knowledge):
         if re.search(r"总价|我家|装完|一共|合计|全包", question) and not re.search(r"总价|合计|全包价", knowledge):
             return True
     if _WEEKDAY.search(question) or _TIME.search(question) or _BOOK.search(question):
-        normalize = lambda s: _WEEKDAY.sub(lambda m: "周" + m[1].replace("天", "日"), s)
-        knowledge = normalize(knowledge)
-        query = normalize(question)
+        knowledge = normalize_weekdays(knowledge)
+        query = normalize_weekdays(question)
         if any(match[0] not in knowledge for match in _WEEKDAY.finditer(query)):
             return True
         if any(fragment not in knowledge for fragment in _TIME.findall(query)):
@@ -171,7 +183,9 @@ def unsupported(question, knowledge):
 
 def ungrounded_answer(answer, knowledge):
     # Even a seemingly harmless question can elicit a fabricated quote or firm booking.
+    answer, knowledge = normalize_weekdays(answer), normalize_weekdays(knowledge)
     terms = _AMOUNT.findall(answer) + _TIME.findall(answer) + _COMMITMENT.findall(answer)
+    terms.extend(match[0] for match in _WEEKDAY.finditer(answer))
     return any(term not in knowledge for term in terms)
 
 
@@ -222,6 +236,11 @@ class SceneEngine(BroadcastEngine):
         key = normalize_question_key(question, basis)
         db, mid = self.session, self.merchant.id
         record = db.scalar(select(Reply).filter_by(merchant_id=mid, scene_id=self.scene.id, cache_key=key))
+        if record and source == "ai" and ungrounded_answer(record.answer, self.cfg["store_knowledge"]):
+            # Discard replies cached before the weekday guard was introduced.
+            db.delete(record)
+            db.flush()
+            record = None
         if record:
             record.call_count += 1
             if source == "ai":
@@ -271,7 +290,8 @@ class SceneEngine(BroadcastEngine):
 
     def speech(self, text):
         db, merchant = self.session, self.merchant
-        target = voice_target(db, merchant, self.cfg["voice_spec"])
+        voice_spec = self.cfg["voice_spec"]
+        target = voice_target(db, merchant, voice_spec)
         key = text_audio_cache_key(target, f"{self.channel_id}:{self.scene.id}", text)
         cached = db.scalar(select(ReplyAudio).filter_by(merchant_id=merchant.id, cache_key=key))
         if cached:
@@ -286,7 +306,7 @@ class SceneEngine(BroadcastEngine):
             reference(db, merchant.id, asset.id, "live_reply_audio", cache.id)
             return {"asset_id": asset.id, "audio_url": asset.url, "duration_ms": ms, "audio_cache_hit": False}
 
-        return metered(db, merchant, "tts", self.source, generate, self.scene.id)
+        return metered(db, merchant, "tts", self.source, generate, self.scene.id, voice_spec=voice_spec)
 
     async def reply(self, comment, nickname):
         result = await self.handle_comment(nickname=nickname, comment=comment, enqueue=False, source=self.source)

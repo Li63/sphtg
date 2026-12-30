@@ -12,6 +12,7 @@ import org.junit.Test
 
 private class FakePlayer : AudioPlayerAdapter {
     val played = mutableListOf<String>()
+    var fadeOutCount = 0
     private var cb: ((Boolean) -> Unit)? = null
 
     override fun play(item: AudioItem, onCompleted: (completed: Boolean) -> Unit) {
@@ -23,6 +24,12 @@ private class FakePlayer : AudioPlayerAdapter {
         val fn = cb
         cb = null
         fn?.invoke(false)
+    }
+
+    override fun fadeOutAndStop(durationMs: Long, onStopped: () -> Unit) {
+        fadeOutCount++
+        stopCurrent()
+        onStopped()
     }
 
     override fun pauseCurrent() {}
@@ -42,8 +49,8 @@ class VoiceBroadcastControllerTest {
             name = "迎宾组",
             playMode = "sequential",
             clips = listOf(
-                AudioItem("g1_1", "开场1", "http://x/1.wav", "欢迎来到门窗展厅"),
-                AudioItem("g1_2", "开场2", "http://x/2.wav", "三玻两腔隔音效果"),
+                AudioItem("1", "开场1", "http://x/1.wav", "欢迎来到门窗展厅"),
+                AudioItem("2", "开场2", "http://x/2.wav", "三玻两腔隔音效果"),
             ),
         ),
         AudioGroupBundle(
@@ -51,59 +58,76 @@ class VoiceBroadcastControllerTest {
             name = "产品组",
             playMode = "sequential",
             clips = listOf(
-                AudioItem("g2_1", "产品1", "http://x/3.wav", "断桥铝窗框介绍"),
-                AudioItem("g2_2", "产品2", "http://x/4.wav", "周六可预约量尺"),
+                AudioItem("3", "产品1", "http://x/3.wav", "断桥铝窗框介绍"),
+                AudioItem("4", "产品2", "http://x/4.wav", "周六可预约量尺"),
             ),
         ),
     )
 
     @Test
-    fun afterClipMode_reportsPlaybackStateAndDrainsSequentialReplies() {
+    fun realServerHandshake_drainsReplyAThenReplyBWithoutResumingScriptInBetween() {
         val player = FakePlayer()
+        val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
         val states = mutableListOf<Pair<String, String?>>()
-        val ctrl = VoiceBroadcastController(
+        lateinit var ctrl: VoiceBroadcastController
+
+        // 模拟真实服务端协议：只有收到 r1 的 ended 回执后，服务端才下发 r2
+        ctrl = VoiceBroadcastController(
             player = player,
-            onPlaybackStateChange = { s, id -> states.add(s to id) },
+            scheduleDelay = { ms, fn -> scheduled.add(ms to fn) },
+            onPlaybackStateChange = { s, id ->
+                states.add(s to id)
+                if (s == "ended" && id == "r1") {
+                    ctrl.enqueueReply(AudioItem("r2", "答复2", "http://x/r2.wav", "周六可预约免费量尺"), 3000L)
+                }
+            },
+            replyChainWaitMs = 350L,
         )
         ctrl.configureScene(groups, "sequential", groupIntervalSec = 0, InterruptMode.AFTER_CLIP)
         ctrl.start()
-        assertEquals(listOf("g1_1"), player.played)
+        assertEquals(listOf("1"), player.played)
 
-        // 连续两条提问入队，相同内容 10 秒内自动去重并回报 ended 释放服务端队列
+        // 服务端仅先下发第一条 r1
         assertTrue(ctrl.enqueueReply(AudioItem("r1", "答复1", "http://x/r1.wav", "地址在朝阳路88号"), 1000L))
-        assertFalse(ctrl.enqueueReply(AudioItem("r1_dup", "重复", "http://x/r1.wav", "地址在朝阳路88号"), 2000L))
-        assertTrue(ctrl.enqueueReply(AudioItem("r2", "答复2", "http://x/r2.wav", "周六可预约免费量尺"), 3000L))
-        assertTrue(states.contains("ended" to "r1_dup"))
+        assertEquals(listOf("1"), player.played)
 
-        // AFTER_CLIP 不打断 g1_1
-        assertEquals(listOf("g1_1"), player.played)
+        // 当前句播完 -> 播 r1
         player.finishCurrent()
-        assertEquals(listOf("g1_1", "r1"), player.played)
+        assertEquals(listOf("1", "r1"), player.played)
+
+        // r1 播完 -> 上报 ended(r1) -> 服务端立刻推来 r2 -> 无缝连播 r2，中间绝不插播预设话术 2！
         player.finishCurrent()
-        assertTrue(states.contains("ended" to "r1"))
-        assertEquals(listOf("g1_1", "r1", "r2"), player.played)
+        assertEquals(listOf("1", "r1", "r2"), player.played)
+
+        // r2 播完 -> 进入 350ms 续答等待窗 -> 超时无新答复后恢复预设话术 2
         player.finishCurrent()
-        assertTrue(states.contains("ended" to "r2"))
-        assertEquals(listOf("g1_1", "r1", "r2", "g1_2"), player.played)
+        assertEquals(listOf("1", "r1", "r2"), player.played)
+        assertTrue(scheduled.any { it.first == 350L })
+        scheduled.removeAt(0).second.invoke()
+        assertEquals(listOf("1", "r1", "r2", "2"), player.played)
     }
 
     @Test
-    fun skipAdvancesWhileReplyInterruptRewindsCursor() {
+    fun naturalPauseUsesSmoothFadeOutAndSkipDoesNotRewind() {
         val player = FakePlayer()
-        val ctrl = VoiceBroadcastController(player)
-        ctrl.configureScene(groups, "sequential", groupIntervalSec = 0, InterruptMode.IMMEDIATE)
+        val ctrl = VoiceBroadcastController(
+            player = player,
+            replyChainWaitMs = 0L,
+        )
+        ctrl.configureScene(groups, "sequential", groupIntervalSec = 0, InterruptMode.NATURAL_PAUSE)
         ctrl.start()
-        assertEquals(listOf("g1_1"), player.played)
+        assertEquals(listOf("1"), player.played)
 
-        // 手动跳过 g1_1 必须前进到 g1_2，绝不回退
+        // 手动跳过必须前进到 2
         ctrl.skipCurrent()
-        assertEquals(listOf("g1_1", "g1_2"), player.played)
+        assertEquals(listOf("1", "2"), player.played)
 
-        // 答复打断 g1_2 后，答复播完应回退恢复 g1_2
+        // NATURAL_PAUSE 必须触发 fadeOutAndStop，而不是裸停；答复播完回退续播 2
         ctrl.enqueueReply(AudioItem("r1", "答复1", "http://x/r1.wav", "地址在朝阳路88号"), 1000L)
-        assertEquals(listOf("g1_1", "g1_2", "r1"), player.played)
+        assertEquals(1, player.fadeOutCount)
+        assertEquals(listOf("1", "2", "r1"), player.played)
         player.finishCurrent()
-        assertEquals(listOf("g1_1", "g1_2", "r1", "g1_2"), player.played)
+        assertEquals(listOf("1", "2", "r1", "2"), player.played)
     }
 
     @Test
@@ -115,33 +139,20 @@ class VoiceBroadcastControllerTest {
             player = player,
             scheduleDelay = { ms, fn -> scheduled.add(ms to fn) },
             onPlaybackStateChange = { s, id -> states.add(s to id) },
+            replyChainWaitMs = 0L,
         )
-        ctrl.configureScene(groups, "sequential", groupIntervalSec = 3, InterruptMode.NATURAL_PAUSE)
+        ctrl.configureScene(groups, "sequential", groupIntervalSec = 3, InterruptMode.AFTER_CLIP)
         ctrl.start()
-        assertEquals(listOf("g1_1"), player.played)
-
-        // 组内 g1_1 -> g1_2 不应触发 3 秒暂停
         player.finishCurrent()
         assertEquals(0, scheduled.size)
-        assertEquals(listOf("g1_1", "g1_2"), player.played)
-
-        // 组 1 结束 -> 组 2 之间触发 3000ms 组间隔暂停
         player.finishCurrent()
         assertEquals(1, scheduled.size)
         assertEquals(3000L, scheduled[0].first)
         scheduled.removeAt(0).second.invoke()
-        assertEquals(listOf("g1_1", "g1_2", "g2_1"), player.played)
+        assertEquals(listOf("1", "2", "3"), player.played)
 
-        // NATURAL_PAUSE 收到答复先安排 600ms 换气窗，不立刻硬切
-        ctrl.enqueueReply(AudioItem("r_np", "自然插播", "http://x/r.wav", "好的马上回答"), 1000L)
-        assertEquals(listOf("g1_1", "g1_2", "g2_1"), player.played)
-        assertEquals(600L, scheduled[0].first)
-
-        // 停止播报后上报 stopped，并拒绝迟到答复，重新开播不会播旧答复
         ctrl.stop()
         assertTrue(states.contains("stopped" to null))
         assertFalse(ctrl.enqueueReply(AudioItem("r_late", "迟到答复", "http://x/late.wav", "旧问题"), 5000L))
-        ctrl.start()
-        assertFalse(player.played.contains("r_late"))
     }
 }

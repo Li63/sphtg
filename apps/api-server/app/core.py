@@ -202,6 +202,15 @@ class Receipt(Base):
     created_at: Mapped[str] = mapped_column(default=stamp)
 
 
+def prior_receipt(db, slot, fingerprint):
+    prior = db.get(Receipt, slot)
+    if prior and prior.fingerprint != fingerprint:
+        data = prior.payload.get("data")
+        task_id = data.get("task_id") if isinstance(data, dict) else None
+        fail(40009, data={"task_id": task_id} if task_id else None)
+    return prior
+
+
 @dataclass
 class Actor:
     account: User
@@ -252,7 +261,12 @@ def project_config(db, merchant, app_code):
     if merchant.owner_type == "oem_agent":
         record = db.get(Project, (merchant.agent_id, app_code))
         if record and record.config.get("service_source") == "oem_own":
-            return {"api_key": "", "workspace_id": "", "region": "cn-beijing", **record.config}
+            cfg = {"workspace_id": "", "region": "cn-beijing", **record.config}
+            key = (cfg.get("api_key") or "").strip()
+            if not key or "*" in key or os.getenv("LAIKE_OFFLINE") == "1":
+                # Legacy incomplete projects stay offline: never fall through to a paid platform key.
+                return {**cfg, "service_source": "platform", "api_key": ""}
+            return {**cfg, "api_key": key}
     settings = db.get(App, app_code).service_config
     return {"service_source": "platform",
             "api_key": settings.get("api_key") or os.getenv("BAILIAN_API_KEY") or os.getenv("DASHSCOPE_API_KEY", ""),

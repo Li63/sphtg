@@ -449,7 +449,7 @@ def test_qa_success_survives_tts_preflight_failure(client, shop, monkeypatch, fa
     route = f"{D}/scenes/{scene['id']}/comment"
     payload = {"content": Q, "ts": 901}
     with transaction() as db:
-        spec = db.scalar(select(Spec).filter_by(app_code="live", service_type="tts"))
+        spec = db.scalar(select(Spec).filter_by(app_code="live", service_type="tts", model_code="qwen3-tts-flash"))
         if failure == "unpriced":
             spec.status = "unpriced"
         else:
@@ -460,7 +460,7 @@ def test_qa_success_survives_tts_preflight_failure(client, shop, monkeypatch, fa
     assert len(logs) == 1 and logs[0]["usage_type"] == "comment_qa" and logs[0]["status"] == "success"
     assert result["data"]["qa_task_id"] == logs[0]["task_id"]
     with transaction() as db:
-        spec = db.scalar(select(Spec).filter_by(app_code="live", service_type="tts"))
+        spec = db.scalar(select(Spec).filter_by(app_code="live", service_type="tts", model_code="qwen3-tts-flash"))
         spec.status = "active"
         spec.base_price_points = Decimal("2.00")
         assert db.get(Merchant, mid).credit_balance == Decimal("8000.00") - Decimal(logs[0]["billed_points"])

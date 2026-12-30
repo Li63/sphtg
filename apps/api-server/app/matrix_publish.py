@@ -75,6 +75,7 @@ class Selection(Form):
 
 
 class Preview(Selection):
+    publish_mode: Literal["plan", "immediate"] = "plan"
     name: Name | None = None
     schedule_type: Literal["daily", "weekdays", "once"] | None = None
     weekdays: list[Annotated[int, Field(strict=True, ge=1, le=7)]] | None = None
@@ -86,11 +87,13 @@ class Preview(Selection):
 
 
 class Immediate(Preview):
+    publish_mode: Literal["immediate"] = "immediate"
     simulate_pending_account_id: Id | None = None
     simulate_pending_verify: StrictBool = False
 
 
 class PlanIn(Preview):
+    publish_mode: Literal["plan"] = "plan"
     name: Name
     schedule_type: Literal["daily", "weekdays", "once"]
     daily_target: Id
@@ -355,7 +358,7 @@ def prepare(db, mid, body, *, reserve=False):
         stmt = stmt.where(PublishItem.used_count == 0, PublishItem.reserved_count == 0)
     inventory = list(db.scalars(stmt.order_by(PublishItem.id)))
     times = [None] * len(members)
-    if isinstance(body, Preview) and not isinstance(body, Immediate) and (
+    if body.publish_mode == "plan" and (
         body.schedule_type or body.daily_target or body.total_target
     ):
         total = body.total_target or body.daily_target or len(members)

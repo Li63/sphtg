@@ -6,7 +6,7 @@
         <div class="page-subtitle">复用成熟四级播控与百炼/声音克隆引擎，支持多门店场景隔离、3 种插播策略、回复演练台与 4 项分项算力明细</div>
       </div>
       <div class="row">
-        <a class="btn btn-sm" href="/overlay?layout=vertical&bg=green&pos=bottom&controls=1" target="_blank">打开 9:16 绿幕字幕屏</a>
+        <button class="btn btn-sm" @click="openOverlay('vertical', 'green', 'bottom', 1)">打开 9:16 绿幕字幕屏</button>
         <button class="btn btn-sm" @click="loadAll">刷新直播数据</button>
       </div>
     </div>
@@ -72,9 +72,9 @@
             电脑开播可搭配项目内 `apps/pc-live-extension/` Chrome 弹幕扩展或 `/overlay` 独立字幕屏，支持 9:16 竖屏透明与无绿边绿幕抠像。
           </div>
           <div class="row">
-            <a class="btn btn-sm" href="/overlay?layout=vertical&bg=transparent&pos=bottom&controls=0" target="_blank">9:16 透明字幕屏</a>
-            <a class="btn btn-sm" href="/overlay?layout=vertical&bg=green&pos=bottom&controls=0" target="_blank">9:16 绿幕抠像屏</a>
-            <a class="btn btn-sm" href="/overlay?layout=horizontal&bg=dark&pos=bottom&controls=1" target="_blank">横屏深色调试屏</a>
+            <button class="btn btn-sm" @click="openOverlay('vertical', 'transparent', 'bottom', 0)">9:16 透明字幕屏</button>
+            <button class="btn btn-sm" @click="openOverlay('vertical', 'green', 'bottom', 0)">9:16 绿幕抠像屏</button>
+            <button class="btn btn-sm" @click="openOverlay('horizontal', 'dark', 'bottom', 1)">横屏深色调试屏</button>
           </div>
         </div>
       </div>
@@ -264,11 +264,24 @@
     <div v-if="tab === 'audio'" class="grid-2">
       <div class="card stack">
         <div class="card-title">
-          <span>15 秒声音克隆（复用百炼复刻通道）</span>
+          <span>15 秒声音克隆（正式百炼需上传 3~60s 干净人声 WAV/MP3，离线演示模式可免传）</span>
+        </div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label>专属音色名称</label>
+            <input v-model="cloneName" class="input" placeholder="如：张店长原声" />
+          </div>
+          <div class="form-field">
+            <label>上传授权样音（推荐 12~20s 干净人声）</label>
+            <input type="file" accept="audio/*" class="input" @change="onCloneFileChange" />
+          </div>
         </div>
         <div class="row">
-          <input v-model="cloneName" class="input" style="flex: 1" placeholder="专属音色名称（如：张店长原声）" />
-          <button class="btn btn-primary btn-sm" @click="submitCloneVoice">创建克隆音色（按声音克隆计费）</button>
+          <span class="field-hint">{{ cloneFile ? `已选样音：${cloneFile.name}` : '未选样音文件（正式百炼模式需上传，Mock 模式可直接演示）' }}</span>
+          <div class="spacer"></div>
+          <button class="btn btn-primary btn-sm" :disabled="cloneSubmitting" @click="submitCloneVoice">
+            {{ cloneSubmitting ? '克隆中...' : '创建克隆音色（按声音克隆计费）' }}
+          </button>
         </div>
         <div class="card-title" style="margin-top: 8px">合成讲解语音（按配音计费）</div>
         <div class="form-grid">
@@ -522,7 +535,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { api } from '@/api/client'
+import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, refreshMerchantSummary } from '@/store/session'
 
 const tab = ref<'overview' | 'scenes' | 'config' | 'audio' | 'rules' | 'test' | 'usage'>('overview')
@@ -577,6 +590,9 @@ const avoidInput = ref('')
 
 // Audio / Clone
 const cloneName = ref('展厅店长原声')
+const cloneFile = ref<File | null>(null)
+const cloneSubmitting = ref(false)
+const polishSubmitting = ref(false)
 const clipForm = reactive({ name: '', clip_type: 'loop', text: '欢迎来到静界门窗展厅，现场实景展示三玻两腔隔音窗，周六可预约免费上门量尺哦！' })
 const groupForm = reactive({ name: '', clip_type: 'loop', play_mode: 'sequential', clip_ids: [] as number[] })
 
@@ -621,10 +637,30 @@ async function pairDevice() {
   if (!pairSceneId.value) return pushToast('请先选择直播场景', 'warn')
   try {
     pairInfo.value = await api.post('/api/v1/device/live/pair', { scene_id: pairSceneId.value, device_name: '展厅安卓播音机' })
-    pushToast('安卓助手配对令牌已生成', 'success')
+    pushToast('安卓助手与字幕屏配对令牌已生成', 'success')
   } catch (e: any) {
     pushToast(e.message || '配对失败', 'error')
   }
+}
+
+async function openOverlay(layout: string, bg: string, pos: string, controls: number) {
+  if (!pairSceneId.value && scenes.value[0]) pairSceneId.value = scenes.value[0].id
+  if (!pairSceneId.value) return pushToast('请先创建至少一个直播场景', 'warn')
+  try {
+    if (!pairInfo.value || pairInfo.value.scene_id !== pairSceneId.value) {
+      pairInfo.value = await api.post('/api/v1/device/live/pair', { scene_id: pairSceneId.value })
+    }
+    const token = encodeURIComponent(pairInfo.value.device_token)
+    const url = `/overlay?scene_id=${pairInfo.value.scene_id}&token=${token}&layout=${layout}&bg=${bg}&pos=${pos}&controls=${controls}`
+    window.open(url, '_blank')
+  } catch (e: any) {
+    pushToast(e.message || '打开字幕屏失败', 'error')
+  }
+}
+
+function onCloneFileChange(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  cloneFile.value = input.files?.[0] || null
 }
 
 function openCreateScene() {
@@ -699,23 +735,44 @@ async function saveLiveConfig() {
 }
 
 async function aiPolishKnowledge() {
+  if (polishSubmitting.value) return
+  polishSubmitting.value = true
   try {
-    const res = await api.post('/api/v1/merchant/live/config/ai-polish', { raw_text: liveConfig.store_knowledge }, { idempotent: true })
+    const res = await api.post(
+      '/api/v1/merchant/live/config/ai-polish',
+      { raw_text: liveConfig.store_knowledge },
+      { idempotencyKey: makeIdempotencyKey('live_polish') },
+    )
     liveConfig.store_knowledge = res.polished_text || liveConfig.store_knowledge
     pushToast(`AI 资料整理完成（扣 ${res.charged_points} 点）`, 'success')
     await Promise.all([loadUsage(), refreshMerchantSummary()])
   } catch (e: any) {
     pushToast(e.message || 'AI 整理失败', 'error')
+  } finally {
+    polishSubmitting.value = false
   }
 }
 
 async function submitCloneVoice() {
+  if (cloneSubmitting.value) return
+  cloneSubmitting.value = true
   try {
-    await api.post('/api/v1/merchant/live/voices/clone', { name: cloneName.value.trim() || '定制音色' }, { idempotent: true })
+    const key = makeIdempotencyKey('live_clone')
+    if (cloneFile.value) {
+      const fd = new FormData()
+      fd.append('name', cloneName.value.trim() || '定制音色')
+      fd.append('file', cloneFile.value)
+      await api.post('/api/v1/merchant/live/voices/clone', fd, { isFormData: true, idempotencyKey: key })
+    } else {
+      await api.post('/api/v1/merchant/live/voices/clone', { name: cloneName.value.trim() || '定制音色' }, { idempotencyKey: key })
+    }
     pushToast('专属声音克隆完成', 'success')
+    cloneFile.value = null
     await Promise.all([loadAll(), refreshMerchantSummary()])
   } catch (e: any) {
     pushToast(e.message || '克隆失败', 'error')
+  } finally {
+    cloneSubmitting.value = false
   }
 }
 

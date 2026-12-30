@@ -98,7 +98,9 @@ def pair(body: Pair, request: Request, db: DB):
                  expires_at=(now() + timedelta(days=30)).isoformat(timespec="seconds"))
     return {"device_token": token, "scene_id": scene.id, "expires_at": device.expires_at,
             "bundle_url": f"{ROOT}/scenes/{scene.id}/bundle",
-            "ws_url": f"/ws/device/live/{scene.id}?token={token}"}
+            "ws_url": f"/ws/device/live/{scene.id}?token={token}",
+            "overlay_url": (f"/overlay?scene_id={scene.id}&token={token}"
+                            "&layout=vertical&bg=green&pos=bottom&controls=1")}
 
 
 def audio_group(db, mid, gid):
@@ -171,12 +173,17 @@ class Player:
                 self.advance()
             elif body.current_clip_id == self.resume:
                 self.resume = None
-        elif body.state == "playing" and not self.active:
-            self.resume = body.current_clip_id
+        elif body.state == "playing":
+            self.paused = False
+            if not self.active:
+                self.resume = body.current_clip_id
+            if self.pending:
+                self.advance()
         elif body.state == "stopped":
             self.clear()
 
     def clear(self):
+        self.paused = False
         self.pending.clear()
         self.active = self.resume = None
         if self.delay:
@@ -198,11 +205,14 @@ class Player:
             return
         self.emit(kind, data)
         if kind == "REMOTE_CONTROL":
-            self.paused = data["action"] in ("stop", "pause")
             if data["action"] == "stop":
                 self.clear()
-            elif data["action"] == "resume" and self.pending:
-                self.advance()
+            elif data["action"] == "pause":
+                self.paused = True
+            elif data["action"] == "resume":
+                self.paused = False
+                if self.pending:
+                    self.advance()
 
 
 # This registry only carries live sockets. Authentication, settings, clips, usage and retries are durable.
@@ -300,19 +310,23 @@ async def webhook(scene_id: int, body: dict, request: Request, db: DB):
 
 def ws_event(scene_id, token, event):
     """Per-event unit of work: never hold the HTTP transaction open for a long-lived socket."""
-    with transaction() as db:
+    kind, data = event.get("type"), event.get("data", event)
+    # Heartbeats and playback only read scene data. Never queue them behind a writer.
+    with (transaction() if kind == "COMMENT_IN" else Session(core.engine)) as db:
         merchant, scene = authenticate(db, scene_id, token)
-        kind, data = event.get("type"), event.get("data", event)
         if kind == "COMMENT_IN":
             return asyncio.run(comment(db, merchant, scene, Comment.model_validate(data), "device"))
         if kind == "PLAYBACK_STATE":
             state = Playback.model_validate(data)
-            if state.state == "playing" and isinstance(state.current_clip_id, int):
+            clip_id = state.current_clip_id
+            if isinstance(clip_id, str) and len(clip_id) <= 19 and clip_id.isdecimal():
+                clip_id = int(clip_id)
+            if state.state == "playing" and isinstance(clip_id, int):
                 group_ids = scene.script_group_ids + [
                     owned(db, Product, merchant.id, pid).audio_group_id for pid in scene.product_ids
                 ]
-                if any(state.current_clip_id in owned(db, AudioGroup, merchant.id, gid).clip_ids for gid in group_ids):
-                    clip = owned(db, Clip, merchant.id, state.current_clip_id)
+                if any(clip_id in owned(db, AudioGroup, merchant.id, gid).clip_ids for gid in group_ids):
+                    clip = owned(db, Clip, merchant.id, clip_id)
                     broadcast((merchant.id, scene_id), "playback_start",
                               {"kind": "product" if clip.clip_type == "product" else "script",
                                "title": clip.name, "text": clip.text})
@@ -340,6 +354,9 @@ async def send_loop(socket, player, key, token):
         if await run_in_threadpool(connected_merchant, scene_id, token) != mid:
             fail(10003)
         if msg:
+            # A stop may have cleared the queue while authorization was being checked.
+            if msg["type"] == "REPLY_READY" and msg["data"]["task_id"] != player.active:
+                continue
             await socket.send_json(signed_links(msg, mid, scene_id))
 
 

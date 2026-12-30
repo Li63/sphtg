@@ -201,14 +201,31 @@ const filteredSpecs = computed(() => {
   return specs.value.filter((s) => `${s.app_code} ${s.service_type} ${s.model_code} ${s.spec_label}`.toLowerCase().includes(q))
 })
 
+function parseDecimalScaled(raw: string | number, scale: number): bigint | null {
+  const s = String(raw ?? '').trim()
+  if (!/^-?\d+(?:\.\d+)?$/.test(s)) return null
+  const neg = s.startsWith('-')
+  const body = neg ? s.slice(1) : s
+  const [intPart, fracRaw = ''] = body.split('.')
+  const fracPadded = (fracRaw + '0'.repeat(scale)).slice(0, scale)
+  const val = BigInt(intPart + fracPadded)
+  return neg ? -val : val
+}
+
 function calcSalePrice(s: any) {
   if (!s.base_price_points) return '未定价'
-  const base = Number(s.base_price_points)
-  if (s.pricing_mode === 'markup_pct') {
-    const pct = Number(s.markup_pct || 0)
-    return (base * (1 + pct / 100)).toFixed(2)
+  // 与后端 Decimal ROUND_HALF_UP 完全一致的纯整数定点计算（避免浮点 10.00 * 1.2005 = 12.00 误差）
+  const baseCents = parseDecimalScaled(s.base_price_points, 2)
+  if (baseCents === null) return '未定价'
+  if (s.pricing_mode !== 'markup_pct') {
+    return `${baseCents / 100n}.${String(baseCents % 100n).padStart(2, '0')}`
   }
-  return base.toFixed(2)
+  const pctScaled = parseDecimalScaled(s.markup_pct || '0', 4) ?? 0n // 1% = 10000
+  const factor = 1_000_000n + pctScaled // 100% = 1_000_000
+  const raw = baseCents * factor
+  const divisor = 1_000_000n
+  const roundedCents = (raw + divisor / 2n) / divisor
+  return `${roundedCents / 100n}.${String(roundedCents % 100n).padStart(2, '0')}`
 }
 
 function applyBatchMarkup() {

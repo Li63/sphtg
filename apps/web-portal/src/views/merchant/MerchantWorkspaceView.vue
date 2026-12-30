@@ -28,10 +28,10 @@
           <div style="font-weight: 700; margin: 4px 0; color: var(--brand-red)">准备素材 →</div>
           <div class="field-hint">上传门店实拍视频、包装图或音频</div>
         </div>
-        <div class="stat-card" style="cursor: pointer" @click="router.push('/merchant/matrix')">
+        <div class="stat-card" style="cursor: pointer" @click="enterFirstAuthorizedApp">
           <div class="stat-label">第 3 步</div>
-          <div style="font-weight: 700; margin: 4px 0; color: var(--brand-red)">选择应用 →</div>
-          <div class="field-hint">进入短视频矩阵或实景无人直播</div>
+          <div style="font-weight: 700; margin: 4px 0; color: var(--brand-red)">选择已授权应用 →</div>
+          <div class="field-hint">进入合同已开通的业务工作台</div>
         </div>
         <div class="stat-card" style="cursor: pointer" @click="router.push('/merchant/tasks')">
           <div class="stat-label">第 4 步</div>
@@ -176,6 +176,15 @@ function enterApp(code: string) {
   else if (code === 'live') router.push('/merchant/live')
   else if (code === 'geo') router.push('/merchant/geo')
   else pushToast(`应用「${code}」已列入二/三期排期，当前已预留授权位`, 'info')
+}
+
+function enterFirstAuthorizedApp() {
+  const first = (ws.value?.authorized_apps || [])[0]
+  if (!first) {
+    pushToast('当前账号暂未开通任何应用，请联系服务商核对授权', 'warn')
+    return
+  }
+  enterApp(first.app_code)
 }
 
 async function loadWorkspace() {

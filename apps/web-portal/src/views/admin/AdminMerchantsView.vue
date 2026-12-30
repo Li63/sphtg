@@ -155,7 +155,9 @@
         </div>
         <div class="modal-footer">
           <button class="btn" @click="adjustTarget = null">取消</button>
-          <button class="btn btn-primary" @click="submitAdjust">确认调整</button>
+          <button class="btn btn-primary" :disabled="adjustSubmitting" @click="submitAdjust">
+            {{ adjustSubmitting ? '提交中...' : '确认调整' }}
+          </button>
         </div>
       </div>
     </div>
@@ -165,7 +167,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '@/api/client'
+import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, startImpersonate } from '@/store/session'
 
 const router = useRouter()
@@ -191,6 +193,8 @@ const form = reactive<any>({
 const adjustTarget = ref<any>(null)
 const adjustDelta = ref('500.00')
 const adjustReason = ref('直属客户补购算力')
+const adjustSubmitting = ref(false)
+const adjustIdemKey = ref('')
 
 const filteredAgents = computed(() =>
   agents.value.filter((a) => (form.owner_type === 'oem_agent' ? a.agent_type === 'oem' : a.agent_type === 'normal')),
@@ -235,6 +239,8 @@ function openEdit(m: any) {
   editingId.value = m.id
   Object.assign(form, {
     name: m.name,
+    username: '',
+    password: '',
     phone: m.phone || '',
     owner_type: m.owner_type,
     agent_id: m.agent_id,
@@ -249,12 +255,22 @@ function openEdit(m: any) {
 
 async function saveMerchant() {
   try {
-    const payload = { ...form, expires_at: form.expires_at ? `${form.expires_at}T23:59:59+08:00` : null }
+    const expires = form.expires_at ? `${form.expires_at}T23:59:59+08:00` : null
     if (editingId.value) {
-      await api.patch(`/api/v1/admin/merchants/${editingId.value}`, payload)
+      await api.patch(`/api/v1/admin/merchants/${editingId.value}`, {
+        name: form.name,
+        phone: form.phone,
+        owner_type: form.owner_type,
+        agent_id: form.owner_type === 'direct' ? null : form.agent_id,
+        status: form.status,
+        allow_multi_login: form.allow_multi_login,
+        storage_limit_mb: form.storage_limit_mb,
+        expires_at: expires,
+        authorized_app_codes: form.authorized_app_codes,
+      })
       pushToast('客户信息与授权已保存', 'success')
     } else {
-      await api.post('/api/v1/admin/merchants', payload)
+      await api.post('/api/v1/admin/merchants', { ...form, expires_at: expires })
       pushToast('客户账号创建成功', 'success')
     }
     showForm.value = false
@@ -268,21 +284,25 @@ function openAdjust(m: any) {
   adjustTarget.value = m
   adjustDelta.value = '500.00'
   adjustReason.value = '直属客户购买算力'
+  adjustIdemKey.value = makeIdempotencyKey('admin_m_adj')
 }
 
 async function submitAdjust() {
-  if (!adjustTarget.value) return
+  if (!adjustTarget.value || adjustSubmitting.value) return
+  adjustSubmitting.value = true
   try {
     await api.post(
       `/api/v1/admin/merchants/${adjustTarget.value.id}/credits/adjust`,
       { delta_points: adjustDelta.value, reason: adjustReason.value },
-      { idempotent: true },
+      { idempotencyKey: adjustIdemKey.value },
     )
     pushToast('客户算力已调整', 'success')
     adjustTarget.value = null
     await loadData()
   } catch (e: any) {
     pushToast(e.message || '调整失败', 'error')
+  } finally {
+    adjustSubmitting.value = false
   }
 }
 

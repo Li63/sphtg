@@ -21,11 +21,14 @@ Period = Literal["today", "7d", "30d", "custom"]
 def _dates(stmt, column, start_date=None, end_date=None, period=None):
     if period == "custom" and (not start_date or not end_date):
         fail(40001, "自定义时间范围需同时提供开始日期和结束日期")
-    if period and period != "custom":
-        end_date = now().date()
-        start_date = end_date - timedelta(days={"today": 0, "7d": 6, "30d": 29}[period])
     if start_date and end_date and start_date > end_date:
         fail(40001, "开始日期不能晚于结束日期")
+    if period and period != "custom":
+        # 固定周期与额外的起止日期同时传入时取交集，不能悄悄覆盖任一筛选条件。
+        today = now().date()
+        first = today - timedelta(days={"today": 0, "7d": 6, "30d": 29}[period])
+        start_date = max(first, start_date) if start_date else first
+        end_date = min(today, end_date) if end_date else today
     if start_date:
         stmt = stmt.where(column >= start_date.isoformat())
     if end_date and end_date != Date.max:
@@ -134,6 +137,18 @@ class LedgerFilter:
 Filter = Annotated[LedgerFilter, Depends()]
 
 
+def _filter_ledger(stmt, query, model):
+    for key in ("merchant_id", "agent_id", "scene", "app_code", "task_id", "business_id"):
+        value = getattr(query, key)
+        if key == "app_code" and value == "adjust":
+            stmt = stmt.where(model.scene.in_(("adjust", "transfer", "reclaim")))
+        elif value is not None:
+            stmt = stmt.where(getattr(model, key) == value)
+    if query.keyword:
+        stmt = stmt.where(model.reason.contains(query.keyword, autoescape=True))
+    return _dates(stmt, model.created_at, query.start_date, query.end_date, query.period)
+
+
 def _ledger_rows(db, user, query, model):
     stmt = (select(model, Task, Merchant.name, Agent.name, Merchant.agent_id)
             .outerjoin(Task, model.task_id == Task.task_id)
@@ -144,16 +159,7 @@ def _ledger_rows(db, user, query, model):
     agent_id = history_agent_id(db, user)
     if agent_id is not None:
         stmt = stmt.where(model.agent_id == agent_id)
-    for key in ("merchant_id", "agent_id", "scene", "app_code", "task_id", "business_id"):
-        value = getattr(query, key)
-        if key == "app_code" and value == "adjust":
-            stmt = stmt.where(model.scene.in_(("adjust", "transfer", "reclaim")))
-        elif value is not None:
-            stmt = stmt.where(getattr(model, key) == value)
-    if query.keyword:
-        stmt = stmt.where(model.reason.contains(query.keyword, autoescape=True))
-    stmt = _dates(stmt, model.created_at, query.start_date, query.end_date, query.period)
-    stmt = stmt.order_by(model.created_at.desc(), model.id.desc())
+    stmt = _filter_ledger(stmt, query, model).order_by(model.created_at.desc(), model.id.desc())
     result = []
     for row, task, merchant_name, agent_name, current_agent_id in db.execute(stmt):
         entry = _entry(row, task)
@@ -199,13 +205,15 @@ def export_csv(db: DB, user: User, query: Filter):
     columns = (
         "id", "created_at", "business_id", "scene", "app_code", "task_id", "service_type", "service_source",
         "balance_before", "delta_points", "balance_after", "charged_points", "refunded_points", "net_points",
-        "reason",
+        "task_charged_points", "task_refunded_points", "task_net_points", "reason",
     )
     writer = csv.DictWriter(stream, fieldnames=columns, extrasaction="ignore")
     writer.writeheader()
     for row in _ledger_rows(db, user, query, MerchantLedger):
         if row["reason"].lstrip().startswith(("=", "+", "-", "@")):
             row["reason"] = "'" + row["reason"]
+        for field in ("charged_points", "refunded_points", "net_points"):
+            row["task_" + field] = row.get(field)
         writer.writerow(row)
     return Response(stream.getvalue().encode("utf-8-sig"), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="merchant-ledgers.csv"'})
@@ -250,11 +258,15 @@ def trends(db: Session, merchant_ids: list[int] | None, days: int, *, agent_id: 
 
 
 @router.get("/api/v1/merchant/finance/overview")
-def finance(
-    db: DB, user: User, range: Period = "7d", start_date: Date | None = None, end_date: Date | None = None,
-):
-    stmt = _dates(_expenses([user.merchant_id], history_agent_id(db, user)),
-                  MerchantLedger.created_at, start_date, end_date, range)
+def finance(db: DB, user: User, query: Filter):
+    scoped = _expenses([user.merchant_id], history_agent_id(db, user))
+    if not (query.period or query.start_date or query.end_date or query.task_id):
+        query.period = "7d"
+    stmt = _filter_ledger(scoped, query, MerchantLedger)
+    if query.task_id:
+        # 日期、应用等条件先定位本租户的任务。单任务表头始终显示完整扣退，避免跨日只算退回。
+        matches = stmt.with_only_columns(MerchantLedger.task_id)
+        stmt = scoped.where(MerchantLedger.task_id.in_(matches))
     totals = Totals()
     by_app = {}
     for row in db.scalars(stmt):

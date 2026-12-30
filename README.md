@@ -4,7 +4,7 @@
 
 ## 项目结构
 
-- `apps/api-server/`：Python 3.12 + FastAPI 一期后端服务（兼容 SQLite 本地零配置运行与 PostgreSQL 生产部署，内置 94 项 pytest 回归测试）
+- `apps/api-server/`：Python 3.12 + FastAPI 一期后端服务（兼容 SQLite 本地零配置运行与 PostgreSQL 生产部署，内置 142 项 pytest 回归测试）
 - `apps/web-portal/`：Vue 3 + TypeScript + Vite 四端一体化工作台（总后台 4 页、代理端 5 页、商家端 8 页、贴牌动态域名登录页）
 - `apps/android-live-helper/`：Kotlin 原生轻量安卓实景直播助手（无障碍弹幕捕获、三模式播控状态机、WebSocket 实时答复与 `PLAYBACK_STATE` 回执）
 - `apps/pc-live-extension/`：复用自既有无人直播仓库的 Chrome MV3 抖音网页弹幕扩展
@@ -37,10 +37,10 @@ npm.cmd run dev
 | 直属商家 | `coffee_direct` | `Merchant@123456` | 「拾光咖啡」，含扣 `1440.00` 退 `960.00` 净耗 `480.00` 历史对账任务 |
 | 代理商家 | `window_oem` | `Merchant@123456` | 「静界门窗展厅」，预置实景直播场景、语音组、商品讲解与关键词 |
 
-## 自动化验证命令
+## 自动化验证与生产部署说明
 
 ```powershell
-# 后端全量测试（94 项）
+# 后端全量测试（142 项）
 cd apps/api-server
 uv run pytest -q --basetemp=.pytest_tmp
 
@@ -48,3 +48,5 @@ uv run pytest -q --basetemp=.pytest_tmp
 cd apps/web-portal
 npm.cmd run build
 ```
+
+> **生产部署安全要求**：生产环境首次启动必须配置 `LAIKE_ENV=prod` 与强口令 `LAIKE_BOOTSTRAP_ADMIN_PASSWORD`（系统会自动禁用公开演示账号并隐藏登录页一键填入入口）。

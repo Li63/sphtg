@@ -1,8 +1,17 @@
 <template>
-  <div class="login-page">
+  <div class="login-page" :style="pageBgStyle">
+    <div class="login-bg-overlay" :style="{ opacity: bgOpacity }"></div>
     <div class="login-card">
-      <div class="login-left">
-        <div class="brand-badge">{{ session.brand.brand_name }}</div>
+      <div class="login-left" :style="leftBannerStyle">
+        <div class="row" style="gap: 10px">
+          <img
+            v-if="session.brand.login_logo_url || session.brand.brand_logo_url"
+            :src="session.brand.login_logo_url || session.brand.brand_logo_url"
+            alt="品牌 Logo"
+            class="brand-logo-img"
+          />
+          <div class="brand-badge">{{ session.brand.brand_name }}</div>
+        </div>
         <h1>{{ session.brand.login_title || '企业营销增长伴侣' }}</h1>
         <p class="lead">
           四端协同增长平台（总后台 / 贴牌代理 / 普通代理 / 商家端），一期覆盖短视频矩阵混剪轮排与实景无人直播实时语音互动。
@@ -48,8 +57,8 @@
           </button>
         </form>
 
-        <div class="demo-box">
-          <div class="demo-title">一键填入一期种子演示账号</div>
+        <div v-if="session.brand.demo_mode" class="demo-box">
+          <div class="demo-title">开发环境 · 一键填入演示账号（生产环境自动隐藏）</div>
           <div class="demo-grid">
             <button type="button" class="demo-btn" @click="fill('admin', 'Admin@123456')">
               <strong>总后台</strong><span>admin</span>
@@ -74,17 +83,40 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getBrandHost } from '@/api/client'
 import { loadBrandConfig, login, pushToast, session } from '@/store/session'
 
 const router = useRouter()
-const username = ref('coffee_direct')
-const password = ref('Merchant@123456')
+const username = ref('')
+const password = ref('')
 const submitting = ref(false)
 const errorMsg = ref('')
 const activeHost = ref(getBrandHost())
+
+const bgOpacity = computed(() => {
+  const n = Number(session.brand.bg_opacity)
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.15
+})
+
+const pageBgStyle = computed(() => {
+  if (!session.brand.login_bg_url) return {}
+  return {
+    backgroundImage: `url(${session.brand.login_bg_url})`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+  }
+})
+
+const leftBannerStyle = computed(() => {
+  if (!session.brand.login_banner_url) return {}
+  return {
+    backgroundImage: `linear-gradient(155deg, rgba(24,24,27,0.78), rgba(127,29,29,0.72)), url(${session.brand.login_banner_url})`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+  }
+})
 
 onMounted(() => {
   loadBrandConfig(activeHost.value)
@@ -103,6 +135,7 @@ function fill(u: string, p: string) {
 }
 
 async function onSubmit() {
+  if (submitting.value) return
   submitting.value = true
   errorMsg.value = ''
   try {
@@ -121,6 +154,7 @@ async function onSubmit() {
 
 <style scoped>
 .login-page {
+  position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -128,7 +162,15 @@ async function onSubmit() {
   padding: 24px;
   background: radial-gradient(circle at 20% 20%, rgba(220, 38, 38, 0.08), transparent 45%), var(--bg-page);
 }
+.login-bg-overlay {
+  position: absolute;
+  inset: 0;
+  background: #0f172a;
+  pointer-events: none;
+}
 .login-card {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 960px;
   display: grid;
@@ -150,6 +192,14 @@ async function onSubmit() {
   flex-direction: column;
   justify-content: space-between;
   gap: 20px;
+}
+.brand-logo-img {
+  height: 32px;
+  max-width: 120px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 2px 6px;
 }
 .brand-badge {
   display: inline-block;

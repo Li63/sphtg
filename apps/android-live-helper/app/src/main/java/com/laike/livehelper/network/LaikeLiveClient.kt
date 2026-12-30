@@ -10,6 +10,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 data class SceneBundle(
@@ -30,13 +31,14 @@ data class SceneBundle(
 
 /**
  * 与「来客营销伴侣」一期后端对接的设备通信客户端：
- * - GET /api/v1/device/live/scenes/{sceneId}/bundle
- * - WS  /ws/device/live/{sceneId}?token={deviceToken}
+ * - GET /api/v1/device/live/scenes/{sceneId}/bundle（支持将音频下载缓存到本地目录，彻底免疫长直播签名过期）
+ * - WS  /ws/device/live/{sceneId}?token={deviceToken}（支持 REPLY_READY、CONFIG_UPDATED、REMOTE_CONTROL 与整型/字符串 PLAYBACK_STATE 回执）
  */
 class LaikeLiveClient(
     private val baseUrl: String,
     private val sceneId: Int,
     private val deviceToken: String,
+    private val cacheDir: File? = null,
 ) {
     private val http = OkHttpClient.Builder()
         .readTimeout(20, TimeUnit.SECONDS)
@@ -55,7 +57,7 @@ class LaikeLiveClient(
 
         http.newCall(req).execute().use { resp ->
             val raw = resp.body?.string() ?: throw IllegalStateException("空响应")
-            if (!resp.isSuccessful) throw IllegalStateException("拉取场景包失败 HTTP ${resp.code}: $raw")
+            if (!resp.isSuccessful) throw IllegalStateException("拉取场景包失败 HTTP ${resp.code}")
             val env = JSONObject(raw)
             val data = env.optJSONObject("data") ?: env
 
@@ -82,6 +84,28 @@ class LaikeLiveClient(
                 scriptGroups = scriptGroups,
                 productGroups = productGroups,
             )
+        }
+    }
+
+    private fun downloadToCache(remoteUrl: String, clipKey: String): String {
+        val dir = cacheDir ?: return remoteUrl
+        return try {
+            dir.mkdirs()
+            val safeKey = clipKey.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val target = File(dir, "scene_${sceneId}_$safeKey.wav")
+            val req = Request.Builder().url(remoteUrl).get().build()
+            http.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val bytes = resp.body?.bytes()
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        target.writeBytes(bytes)
+                        return target.absolutePath
+                    }
+                }
+            }
+            remoteUrl
+        } catch (_: Exception) {
+            remoteUrl
         }
     }
 
@@ -112,11 +136,13 @@ class LaikeLiveClient(
                 val audioUrl = c.optString("audio_url", "")
                 if (audioUrl.isBlank()) continue
                 val fullUrl = if (audioUrl.startsWith("http")) audioUrl else "$cleanBase$audioUrl"
+                val clipId = c.optString("id", "${prefix}_clip_$i")
+                val localOrRemote = downloadToCache(fullUrl, clipId)
                 clips.add(
                     AudioItem(
-                        id = c.optString("id", "${prefix}_clip_$i"),
+                        id = clipId,
                         title = c.optString("name", "$gname #${i + 1}"),
-                        audioUrl = fullUrl,
+                        audioUrl = localOrRemote,
                         text = c.optString("text", ""),
                         durationMs = c.optLong("duration_ms", 0L),
                     ),
@@ -128,9 +154,11 @@ class LaikeLiveClient(
 
     fun connectWebSocket(
         onReplyReady: (AudioItem) -> Unit,
+        onConfigUpdated: () -> Unit,
         onControl: (String) -> Unit,
         onStatus: (String) -> Unit,
     ) {
+        disconnect()
         val cleanBase = baseUrl.trimEnd('/')
         val wsBase = cleanBase.replaceFirst("^https://".toRegex(), "wss://")
             .replaceFirst("^http://".toRegex(), "ws://")
@@ -154,6 +182,7 @@ class LaikeLiveClient(
                             "REPLY_READY" -> {
                                 val audioUrl = data.optString("audio_url", "")
                                 val fullUrl = if (audioUrl.startsWith("http")) audioUrl else "$cleanBase$audioUrl"
+                                val modeStr = data.optString("interrupt_mode", "")
                                 onReplyReady(
                                     AudioItem(
                                         id = data.optString("task_id", System.currentTimeMillis().toString()),
@@ -162,9 +191,11 @@ class LaikeLiveClient(
                                         text = data.optString("text", ""),
                                         durationMs = data.optLong("duration_ms", 0L),
                                         isReply = true,
+                                        interruptModeOverride = if (modeStr.isNotBlank()) InterruptMode.fromWire(modeStr) else null,
                                     ),
                                 )
                             }
+                            "CONFIG_UPDATED" -> onConfigUpdated()
                             "REMOTE_CONTROL" -> onControl(data.optString("action", ""))
                         }
                     } catch (e: Exception) {
@@ -197,7 +228,9 @@ class LaikeLiveClient(
             put("data", JSONObject().apply {
                 put("state", state)
                 if (currentClipId != null) {
-                    put("current_clip_id", currentClipId)
+                    val asInt = currentClipId.toIntOrNull()
+                    if (asInt != null) put("current_clip_id", asInt)
+                    else put("current_clip_id", currentClipId)
                 }
             })
         }

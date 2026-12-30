@@ -3,12 +3,15 @@ from datetime import timedelta
 from subprocess import TimeoutExpired
 from typing import Annotated, Literal
 
-from fastapi import APIRouter
+from anyio import to_thread
+from fastapi import APIRouter, Request
 from pydantic import Field
 from sqlalchemy import func, select
 
-from .assets import asset_path, reference, save_asset
+from . import core
+from .assets import asset_path, discard_staged, oss_config, reference, register_asset, stage_asset
 from .billing import Spec, Task, fail_task, finish_task, quote, start_task
+from .billing_queries import history_agent_id
 from .core import BusinessError, fail, money, now, page as paginate, project_config
 from .matrix_media import Clip, render
 from .matrix_models import (
@@ -24,7 +27,7 @@ router = APIRouter(prefix="/api/v1/merchant/matrix", tags=["短视频矩阵"])
 router.include_router(publish_router)
 
 
-def seed(db, coffee, window):
+def seed(db):
     db.add(MatrixPolicy(id=1, max_accounts=20, max_total=200,
                         hashtag_limits={"douyin": 5, "kuaishou": 4, "channels": 5}))
 
@@ -115,17 +118,23 @@ def creation_data(row, task):
 
 @router.get("/conversations")
 def conversations(db: DB, user: User, page: int = 1, page_size: int = 20):
-    rows = db.scalars(select(Conversation).where(
-        Conversation.merchant_id == user.merchant_id
-    ).order_by(Conversation.id.desc()))
+    agent_id = history_agent_id(db, user)
+    query = select(Conversation).where(Conversation.merchant_id == user.merchant_id)
+    history = select(Generation, Task).join(Task).where(
+        Generation.merchant_id == user.merchant_id, Task.merchant_id == user.merchant_id,
+    )
+    if agent_id is not None:
+        history = history.where(Task.agent_id == agent_id)
+        query = query.where(Conversation.id.in_(history.with_only_columns(Generation.conversation_id)))
+    rows = db.scalars(query.order_by(Conversation.id.desc()))
     result = paginate([conversation_data(row) for row in rows], page, page_size)
     selected = {item["id"]: item for item in result["items"]}
-    history = db.execute(select(Generation, Task).join(Task).where(
-        Generation.merchant_id == user.merchant_id, Task.merchant_id == user.merchant_id,
-        Generation.conversation_id.in_(selected),
-    ).order_by(Generation.id))
-    for generation, task in history:
+    history = history.where(Generation.conversation_id.in_(selected)).order_by(Generation.id)
+    for generation, task in db.execute(history):
         item = selected[generation.conversation_id]
+        if agent_id is not None and "generations" not in item:
+            # A conversation may span multiple agents. Its original title contains the first prompt.
+            item.update(title=generation.request_json["prompt"][:40], created_at=generation.created_at)
         item.setdefault("generations", []).append(creation_data(generation, task))
         item.update(mode=generation.request_json["mode"], last_prompt=generation.request_json["prompt"])
     return result
@@ -134,11 +143,20 @@ def conversations(db: DB, user: User, page: int = 1, page_size: int = 20):
 @router.get("/conversations/{id}")
 def conversation(id: int, db: DB, user: User):
     row = owned(db, Conversation, user.merchant_id, id)
-    history = db.execute(select(Generation, Task).join(Task).where(
+    agent_id = history_agent_id(db, user)
+    history = select(Generation, Task).join(Task).where(
         Generation.merchant_id == user.merchant_id, Generation.conversation_id == id,
         Task.merchant_id == user.merchant_id,
-    ).order_by(Generation.id))
-    return {**conversation_data(row), "generations": [creation_data(g, t) for g, t in history]}
+    )
+    if agent_id is not None:
+        history = history.where(Task.agent_id == agent_id)
+    turns = [creation_data(g, t) for g, t in db.execute(history.order_by(Generation.id))]
+    result = conversation_data(row)
+    if agent_id is not None:
+        if not turns:
+            fail(40004)
+        result.update(title=turns[0]["prompt"][:40], created_at=turns[0]["created_at"])
+    return {**result, "generations": turns}
 
 
 def require_space(merchant):
@@ -146,20 +164,63 @@ def require_space(merchant):
         fail(20004)
 
 
+def begin_submission(db):
+    """Recheck the receipt inside the writer transaction, after any unlocked media probing."""
+    db.rollback()
+    core.begin(db)
+    slot, digest = db.info["submission"]
+    previous = core.prior_receipt(db, slot, digest)
+    if previous:
+        payload = previous.payload
+        if payload["code"]:
+            fail(payload["code"], payload["message"], payload["data"])
+        return payload["data"]
+
+
 def produce(db, merchant, task, row, media_type, name, producer):
-    """Keep a failed task and its full refund, but never commit a partial output."""
+    """Commit the reservation, render without a DB connection, then settle exactly once."""
+    slot, digest = db.info["submission"]
+    mid, task_id = merchant.id, task.task_id
+    config = oss_config(db)
+    actor = db.info["actor"]
+    pending = {"code": 0, "message": "ok", "data": creation_data(row, task)}
+    db.add(core.Receipt(owner=slot[0], key=slot[1], fingerprint=digest, status=200, payload=pending))
+    db.commit()
+    db.expunge_all()
+
+    # The immutable input file references were committed above. All costly operations,
+    # including writing large files and uploading to OSS, happen outside both write scopes.
+    staged = None
     try:
-        with db.begin_nested():
-            content = producer()
-            asset = save_asset(db, merchant, name, media_type, content)
+        staged = stage_asset(mid, name, media_type, producer(), config)
+        with core.transaction() as final:
+            final.info["actor"] = actor
+            current = final.get(Task, task_id)
+            if current.status != "pending":
+                fail(40009, "任务已结束")
+            owner = final.get(core.Merchant, mid)
+            asset = register_asset(final, owner, staged)
+            outputs = [{"asset_id": asset.id, "url": asset.url, "media_type": media_type,
+                        "name": asset.name, "size_bytes": asset.size_bytes}]
+            finish_task(final, current, outputs, provider=row.provider)
+            result = creation_data(row, current)
+            final.get(core.Receipt, slot).payload = {"code": 0, "message": "ok", "data": result}
+        return result
     except Exception as exc:
         reason = exc.message if isinstance(exc, BusinessError) else "媒体处理失败，已全额退回算力"
-        fail_task(db, task, reason)
-        fail(exc.code if isinstance(exc, BusinessError) else 40001, reason,
-             {"task_id": task.task_id}, persist=True)
-    finish_task(db, task, [{"asset_id": asset.id, "url": asset.url, "media_type": media_type,
-                            "name": asset.name, "size_bytes": asset.size_bytes}])
-    return creation_data(row, task)
+        error = BusinessError(exc.code if isinstance(exc, BusinessError) else 40001, reason, {"task_id": task_id})
+        # A failed settlement has rolled back. Refund the committed precharge in a clean session.
+        with core.transaction() as final:
+            final.info["actor"] = actor
+            current = final.get(Task, task_id)
+            if current.status == "pending":
+                fail_task(final, current, reason)
+            receipt = final.get(core.Receipt, slot)
+            receipt.payload = {"code": error.code, "message": reason, "data": error.data}
+            receipt.status = error.status
+        if staged is not None:
+            discard_staged(staged, config)
+        raise error from None
 
 
 def generation_spec(db, body, provider):
@@ -187,7 +248,13 @@ def generation_spec(db, body, provider):
 
 
 @router.post("/generations")
-def generate(body: GenerateIn, db: DB, user: User):
+async def generate(body: GenerateIn, db: DB, user: User, request: Request):
+    return await to_thread.run_sync(_generate, body, db, user, limiter=request.app.state.media_workers)
+
+
+def _generate(body, db, user):
+    if previous := begin_submission(db):
+        return previous
     mid = user.merchant_id
     config = project_config(db, user.merchant, "matrix")
     spec = generation_spec(db, body, provider_name(config))
@@ -209,32 +276,46 @@ def generate(body: GenerateIn, db: DB, user: User):
 
 @router.get("/mashups")
 def mashups(db: DB, user: User, page: int = 1, page_size: int = 20):
-    history = db.execute(select(Mashup, Task).join(Task).where(
+    history = select(Mashup, Task).join(Task).where(
         Mashup.merchant_id == user.merchant_id, Task.merchant_id == user.merchant_id,
-    ).order_by(Mashup.id.desc()))
-    return paginate([creation_data(row, task) for row, task in history], page, page_size)
+    ).order_by(Mashup.id.desc())
+    agent_id = history_agent_id(db, user)
+    if agent_id is not None:
+        history = history.where(Task.agent_id == agent_id)
+    return paginate([creation_data(row, task) for row, task in db.execute(history)], page, page_size)
 
 
 @router.post("/mashups")
-def mashup(body: MashupIn, db: DB, user: User):
+async def mashup(body: MashupIn, db: DB, user: User, request: Request):
+    return await to_thread.run_sync(_mashup, body, db, user, limiter=request.app.state.media_workers)
+
+
+def _mashup(body, db, user):
     mid = user.merchant_id
+    if len({c.order for c in body.clips}) != len(body.clips):
+        fail(40001, "片段顺序不能重复")
+    body.clips.sort(key=lambda c: c.order)
+    # ffprobe may be slow. Probe before acquiring the writer, then revalidate the exact paths.
+    paths = [asset_path(ensure_media(db, mid, c.asset_id, c.media_type)) for c in body.clips]
+    db.rollback()
+    try:
+        clips = [Clip.prepare(path, c) for path, c in zip(paths, body.clips)]
+    except ValueError as exc:
+        fail(40001, str(exc))
+    except (OSError, TimeoutExpired):
+        fail(40001, "无法读取媒体，请检查 FFmpeg 和 FFprobe 安装")
+    if previous := begin_submission(db):
+        return previous
     spec = db.scalar(select(Spec).where(
         Spec.app_code == "matrix", Spec.service_type == "mashup", Spec.model_code == "ffmpeg"
     ))
     if not spec:
         fail(20005)
     require_space(user.merchant)
-    if len({c.order for c in body.clips}) != len(body.clips):
-        fail(40001, "片段顺序不能重复")
-    body.clips.sort(key=lambda c: c.order)
+    for path, clip in zip(paths, body.clips):
+        if asset_path(ensure_media(db, mid, clip.asset_id, clip.media_type)) != path:
+            fail(40009, "素材已变更，请重新提交")
     bgm = asset_path(ensure_media(db, mid, body.bgm_asset_id, "audio")) if body.bgm_asset_id else None
-    try:
-        clips = [Clip.prepare(asset_path(ensure_media(db, mid, c.asset_id, c.media_type)), c)
-                 for c in body.clips]
-    except ValueError as exc:
-        fail(40001, str(exc))
-    except (OSError, TimeoutExpired):
-        fail(40001, "无法读取媒体，请检查 FFmpeg 和 FFprobe 安装")
     # Bill the combined duration once, rounded up to a whole second.
     seconds = (sum(c.duration_ms for c in clips) + 999) // 1000
     task = start_task(db, user.merchant, spec, seconds if spec.billing_unit == "second" else 1)

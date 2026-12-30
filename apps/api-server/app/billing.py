@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .live_studio.config import DEFAULT_VC_MODEL
 from .billing_models import AgentLedger, MerchantLedger, PriceChange, PriceOverride, Settlement, Spec, Task
 from .billing_queries import router as reports, task_data, task_for_merchant, trends
 from .core import (
@@ -136,7 +137,10 @@ def start_task(db: Session, merchant: Merchant, spec: Spec, quantity: int = 1, s
     if merchant.owner_type == "oem_agent" and spec.service_type in {
         "image", "video", "script_gen", "comment_qa", "tts", "voice_clone",
     }:
-        if project_config(db, merchant, spec.app_code)["service_source"] == "oem_own":
+        config = project_config(db, merchant, spec.app_code)
+        key_value = (config.get("api_key") or "").strip()
+        if (config.get("service_source") == "oem_own" and key_value and "*" not in key_value
+                and os.getenv("LAIKE_OFFLINE") != "1"):
             source = "oem_own"
     task = Task(
         task_id="task_" + uuid4().hex, merchant_id=merchant.id, agent_id=merchant.agent_id, spec_id=spec.id,
@@ -159,15 +163,20 @@ def _lock_task(db, task):
     db.refresh(task, with_for_update=True)
 
 
-def finish_task(db: Session, task: Task, outputs: list[dict]):
+def finish_task(db: Session, task: Task, outputs: list[dict], *, provider: str | None = None):
     _lock_task(db, task)
     if task.status != "pending":
         return task
     task.status = "completed"
     task.progress = 100
     task.outputs = outputs
+    # 实际使用的适配器优先于提交时的配置。离线、公共剪辑或降级路径只能赚取差价。
+    if task.service_source == "oem_own" and (provider not in (None, "bailian") or os.getenv("LAIKE_OFFLINE") == "1"):
+        task.service_source = "platform"
     settlement = db.get(Settlement, task.task_id)
     if settlement:
+        if task.service_source == "platform":
+            settlement.commission_points = task.charged_points - task.base_total
         agent = db.get(Agent, settlement.agent_id)
         _lock_balance(db, agent)
         settlement.status = "settled"
@@ -474,8 +483,8 @@ def simulate_refund(task_id: str, body: Refund, db: DB, user: User):
 
 
 
-def seed(db: Session, coffee: Merchant, window: Merchant):
-    """仅初始化演示库。规格、渠道规则和价格在正常业务中从数据库读取。"""
+def seed_catalog(db: Session):
+    """新库与升级时只补缺失规格。既有单价、未定价状态及平台配置均保留。"""
     ratios = ["9:16", "16:9", "1:1"]
     image_options = {"aspect_ratios": ratios, "resolutions": ["1K", "2K", "1080P"], "durations": []}
     video_options = {"aspect_ratios": ratios, "resolutions": ["720P", "1080P"], "durations": [5, 10, 15],
@@ -489,13 +498,26 @@ def seed(db: Session, coffee: Merchant, window: Merchant):
         ("live", "comment_qa", "qwen-flash", "直播评论问答", "call", "1.00", 0, {}),
         ("live", "tts", "qwen3-tts-flash", "直播配音合成", "call", "3.00", 0, {}),
         ("live", "voice_clone", "qwen-voice-enrollment", "直播声音克隆", "call", "50.00", 0, {}),
+        ("live", "tts", DEFAULT_VC_MODEL, "直播克隆音色配音", "call", "5.00", 0, {}),
     ]
+    existing = set(db.execute(select(Spec.app_code, Spec.service_type, Spec.model_code)).tuples())
     for app, service, model, label, unit, price, refs, options in specs:
+        if (app, service, model) in existing:
+            continue
+        spec_key = "tts_cloned_call" if model == DEFAULT_VC_MODEL else f"{service}_{unit}"
         db.add(Spec(
-            app_code=app, service_type=service, model_code=model, spec_key=f"{service}_{unit}",
+            app_code=app, service_type=service, model_code=model, spec_key=spec_key,
             spec_label=label, billing_unit=unit, base_price_points=Decimal(price) if price else None,
             status="active" if price else "unpriced", max_ref_images=refs, options=options,
         ))
+    db.flush()
+
+
+def seed(db: Session, coffee: Merchant, window: Merchant):
+    """仅演示库写入历史对账样例。保留已存在的任务、退款和余额。"""
+    seed_catalog(db)
+    if db.scalar(select(Task.task_id).where(Task.merchant_id == coffee.id).limit(1)):
+        return
     # 历史单起始余额包含已净耗的 480 点，走正常扣退流程后保留契约约定的开户余额。
     coffee.credit_balance += Decimal("480.00")
     db.flush()

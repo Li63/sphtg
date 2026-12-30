@@ -104,7 +104,9 @@
           <div class="row">
             <input v-model="simRefundPoints" class="input mono" style="width: 140px" placeholder="退回点数" />
             <input v-model="simRefundReason" class="input" style="flex: 1" placeholder="退回原因" />
-            <button class="btn btn-sm btn-primary" @click="simulateRefund">触发退回入账</button>
+            <button class="btn btn-sm btn-primary" :disabled="refundSubmitting" @click="simulateRefund">
+              {{ refundSubmitting ? '退回入账中...' : '触发退回入账' }}
+            </button>
           </div>
         </div>
 
@@ -130,8 +132,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { api } from '@/api/client'
+import { onMounted, ref, watch } from 'vue'
+import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, refreshMerchantSummary } from '@/store/session'
 
 const tasks = ref<any[]>([])
@@ -141,6 +143,12 @@ const taskIdQuery = ref('')
 const detail = ref<any>(null)
 const simRefundPoints = ref('10.00')
 const simRefundReason = ref('验收测试部分退回')
+const refundSubmitting = ref(false)
+const refundIdemKey = ref('')
+
+watch([simRefundPoints, simRefundReason], () => {
+  refundIdemKey.value = makeIdempotencyKey('sim_refund')
+})
 
 async function loadTasks() {
   try {
@@ -158,25 +166,30 @@ async function loadTasks() {
 async function openDetail(tid: string) {
   try {
     detail.value = await api.get(`/api/v1/merchant/tasks/${tid}`)
+    refundIdemKey.value = makeIdempotencyKey('sim_refund')
   } catch (e: any) {
     pushToast(e.message || '加载任务详情失败', 'error')
   }
 }
 
 async function simulateRefund() {
-  if (!detail.value) return
+  if (!detail.value || refundSubmitting.value) return
+  refundSubmitting.value = true
   try {
     await api.post(
       `/api/v1/merchant/tasks/${detail.value.task_id}/refund-simulate`,
       { refund_points: simRefundPoints.value, reason: simRefundReason.value },
-      { idempotent: true },
+      { idempotencyKey: refundIdemKey.value || makeIdempotencyKey('sim_refund') },
     )
     pushToast('任务退回已入账，余额与代理差价冲回已联动更新', 'success')
+    refundIdemKey.value = makeIdempotencyKey('sim_refund')
     await openDetail(detail.value.task_id)
     await loadTasks()
     await refreshMerchantSummary()
   } catch (e: any) {
     pushToast(e.message || '模拟退回失败', 'error')
+  } finally {
+    refundSubmitting.value = false
   }
 }
 

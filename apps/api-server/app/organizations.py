@@ -14,7 +14,7 @@ from . import billing
 from .assets import oss_config
 from .core import (MB, Actor, Agent, App, Merchant, Project, User, actor, beijing, fail, money,
                    now, page as paginate, parse_points, session)
-from .identity import CATALOG, password_hash
+from .identity import CATALOG, demo_mode, password_hash
 from .live_studio.oss_storage import is_configured
 
 router = APIRouter(prefix="/api/v1")
@@ -281,7 +281,8 @@ def brand_data(agent):
 def brand(db: DB, host: str = "", x_brand_host: str = Header("localhost")):
     host = (host or x_brand_host).split(":")[0].strip().lower().rstrip(".")
     row = db.scalar(select(Agent).filter_by(agent_type="oem", brand_domain=host, status="active"))
-    return brand_data(row) if row else Brand().model_dump()
+    config = brand_data(row) if row else Brand().model_dump()
+    return {**config, "demo_mode": demo_mode()}
 
 
 @router.get("/agent/oem/brand")
@@ -408,7 +409,11 @@ def save_project(app_code: str, form: Settings, user: Who, db: DB):
         row = Project(agent_id=user.agent_id, app_code=app_code, config={})
         db.add(row)
     old = row.config
-    row.config = form.merge(old, oem=True)
+    merged = form.merge(old, oem=True)
+    key = (merged.get("api_key") or "").strip()
+    if merged.get("service_source") == "oem_own" and (not key or "*" in key):
+        fail(40001, "切换自有百炼接口前请先配置有效的百炼 API Key")
+    row.config = merged
     billing.log_change(db, user.agent_id, app_code, {
         "type": "service_source", "old_value": old.get("service_source", "platform"),
         "new_value": row.config.get("service_source", "platform"),

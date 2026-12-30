@@ -1,4 +1,4 @@
-"""FastAPI P0 service. One unit of work owns validation, idempotency and accounting."""
+"""FastAPI P0 service. Long matrix jobs commit precharges before starting media work."""
 import asyncio
 import hashlib
 import json
@@ -8,11 +8,11 @@ import re
 from contextlib import asynccontextmanager, nullcontext, suppress
 from uuid import uuid4
 
+from anyio import CapacityLimiter
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,17 +26,21 @@ install_filters()
 log = logging.getLogger("laike")
 REQUIRED = ("/credits/adjust", "/refund-simulate", "/matrix/generations", "/matrix/mashups",
             "/publish/immediate", "/publish/plans", "/live/config/ai-polish", "/live/voices/clone")
+MATRIX_JOBS = {"/api/v1/merchant/matrix/generations", "/api/v1/merchant/matrix/mashups"}
 PUBLIC = {"/api/v1/health", "/api/v1/public/brand-config", "/api/v1/auth/login"}
 
 
 def initialize():
     core.Base.metadata.create_all(core.engine)
     with core.transaction() as db:
-        if db.scalar(select(core.User.id).limit(1)) is None:
-            db.info["seeding"] = True
-            coffee, window = identity.seed(db)
-            for module in (billing, matrix, live):
-                module.seed(db, coffee, window)
+        demo_shops = identity.bootstrap(db)
+        if db.get(matrix.MatrixPolicy, 1) is None:
+            matrix.seed(db)
+        if demo_shops:
+            billing.seed(db, *demo_shops)
+            live.seed(db, *demo_shops)
+        else:
+            billing.seed_catalog(db)
 
 
 def execute_plans():
@@ -56,6 +60,7 @@ async def scheduler():
 @asynccontextmanager
 async def lifespan(app):
     app.state.writer = asyncio.Lock()
+    app.state.media_workers = CapacityLimiter(4)
     await asyncio.to_thread(initialize)
     worker = asyncio.create_task(scheduler()) if os.getenv("LAIKE_SCHEDULER", "1") == "1" else None
     try:
@@ -69,7 +74,7 @@ async def lifespan(app):
 
 
 def prepare(request, db, path, write):
-    core.begin(db, write=write)
+    core.begin(db, write=write and path not in MATRIX_JOBS)
     user = None
     hook = path.endswith("/webhook/event") and not request.headers.get("authorization")
     if path.startswith("/media/"):
@@ -128,13 +133,14 @@ async def handle(request, call_next, db, path, rid):
     slot = await asyncio.to_thread(prepare, request, db, path, write)
     if slot:
         digest = await fingerprint(request, path)
-        prior = db.get(Receipt, slot)
+        prior = core.prior_receipt(db, slot, digest)
         if prior:
-            if prior.fingerprint != digest:
-                data = prior.payload.get("data")
-                task_id = data.get("task_id") if isinstance(data, dict) else None
-                fail(40009, data={"task_id": task_id} if task_id else None)
             return replay(db, rid, prior.payload, prior.status), False
+        if path in MATRIX_JOBS:
+            # The route claims the key under the precharge lock and completes it with the asset.
+            db.info["submission"] = (slot, digest)
+            db.rollback()
+            slot = None
     commit = True
     try:
         result = await call_next(request)
@@ -164,7 +170,8 @@ async def request_context(request: Request, call_next):
     commit = False
     try:
         # Wait outside the executor, so a burst of writers cannot starve the committing worker.
-        gate = nullcontext() if request.method in {"GET", "HEAD", "OPTIONS"} else request.app.state.writer
+        short_write = request.method not in {"GET", "HEAD", "OPTIONS"} and path not in MATRIX_JOBS
+        gate = request.app.state.writer if short_write else nullcontext()
         async with gate:
             try:
                 response, commit = await handle(request, call_next, db, path, rid)

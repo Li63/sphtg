@@ -6,6 +6,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+os.environ["LAIKE_ENV"] = "dev"
+os.environ["LAIKE_SEED_DEMO"] = "1"
 os.environ["LAIKE_OFFLINE"] = "1"
 os.environ["LAIKE_SCHEDULER"] = "0"
 os.environ["DATABASE_URL"] = "sqlite://"

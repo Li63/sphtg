@@ -12,6 +12,8 @@ from starlette.datastructures import UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from .assets import asset_path, get_asset, unreference
+from .billing_models import Task
+from .billing_queries import history_agent_id
 from .core import Actor, Merchant, actor, fail, money, now, page as paginate, project_config, session
 from .live_device import configuration_changed, router as device_router
 from .live_models import (AudioGroup, Clip, Config, Device, KeywordGroup, Product, Reply, Reuse, Scene,
@@ -358,7 +360,8 @@ async def create_clip(request: Request, db: DB, user: User):
         return store_clip(db, user.merchant, value.name, value.clip_type,
                           api.tts(value.text, target), value.text, voice)
 
-    return await run_in_threadpool(metered, db, user.merchant, "tts", "audio-clips", synthesize)
+    return await run_in_threadpool(metered, db, user.merchant, "tts", "audio-clips", synthesize,
+                                   voice_spec=voice)
 
 
 @router.post(ROOT + "/test-reply")
@@ -377,13 +380,22 @@ def reply_library(db: DB, user: User, scene_id: int | None = None, page: int = 1
     return paginate(rows, page, page_size)
 
 
+def usage_history(db, user):
+    stmt = select(Usage).where(Usage.merchant_id == user.merchant_id)
+    agent_id = history_agent_id(db, user)
+    if agent_id is not None:
+        stmt = stmt.join(Task, Task.task_id == Usage.task_id).where(
+            Task.merchant_id == user.merchant_id, Task.agent_id == agent_id)
+    return db.scalars(stmt.order_by(Usage.id.desc()))
+
+
 @router.get(ROOT + "/ai-usage")
 def usage(db: DB, user: User, scene_id: int | None = None, usage_type: str | None = None,
           page: int = 1, page_size: int = 20, start_date: str = "", end_date: str = ""):
     if scene_id is not None:
         owned(db, Scene, user.merchant_id, scene_id)
     rows = []
-    for row in records(db, Usage, user.merchant_id):
+    for row in usage_history(db, user):
         if scene_id is not None and row.scene_id != scene_id or usage_type and row.usage_type != usage_type:
             continue
         if row.created_at[:10] < start_date or (end_date and row.created_at[:10] > end_date):
@@ -399,7 +411,7 @@ def overview(db: DB, user: User, range: Literal["7d", "30d"] = "7d"):
     day = now().date() - timedelta(days=days - 1)
     counts = Counter()
     success = Counter()
-    for row in records(db, Usage, mid):
+    for row in usage_history(db, user):
         date = row.created_at[:10]
         if date >= day.isoformat():
             counts[date] += 1
