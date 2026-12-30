@@ -1,0 +1,96 @@
+{{- /* blocks/timeline.html — 时间线。
+       items [{year, title, desc, image}]
+       Variant:
+         vertical    纵向(默认),节点中线 + 左右交替
+         horizontal  横向,适合 3-5 个里程碑 */ -}}
+{{- $title := prop .Props "title" "我们的历程" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "vertical" .Variant -}}
+<section class="g-tl g-tl--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-tl__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <ol class="g-tl__list">
+      {{- range $i, $it := propList .Props "items" }}
+      {{- if $it }}
+      <li class="g-tl__item{{ if and (eq $variant "vertical") (eq (mod $i 2) 1) }} g-tl__item--right{{ end }}">
+        <div class="g-tl__dot" aria-hidden="true"></div>
+        <div class="g-tl__card">
+          <div class="g-tl__year">{{ index $it "year" }}</div>
+          <h3 class="g-tl__title">{{ index $it "title" }}</h3>
+          {{- with index $it "desc" }}<p class="g-tl__desc">{{ . }}</p>{{ end }}
+          {{- with index $it "image" }}<img class="g-tl__img" src="{{ . }}" alt="{{ index $it "title" }}" loading="lazy" decoding="async">{{ end }}
+        </div>
+      </li>
+      {{- end }}
+      {{- end }}
+    </ol>
+  </div>
+</section>
+<style>
+.g-tl { padding: 80px 0; background: var(--g-site-bg-subtle); }
+.g-tl__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-tl__head h2 { margin: 0 0 12px 0; }
+.g-tl__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-tl__list { list-style: none; padding: 0; margin: 0; position: relative; }
+
+/* vertical:中线 + 左右交替卡片 */
+.g-tl--vertical .g-tl__list::before {
+  content: ''; position: absolute; left: 50%; transform: translateX(-50%);
+  top: 0; bottom: 0; width: 2px;
+  background: var(--g-site-border);
+}
+.g-tl--vertical .g-tl__item {
+  position: relative; padding-bottom: 32px;
+  display: grid; grid-template-columns: 1fr 32px 1fr;
+}
+.g-tl--vertical .g-tl__item:last-child { padding-bottom: 0; }
+.g-tl--vertical .g-tl__dot {
+  grid-column: 2; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--g-site-primary); border: 3px solid var(--g-site-bg);
+  margin: 8px auto 0;
+  box-shadow: 0 0 0 2px var(--g-site-primary);
+}
+.g-tl--vertical .g-tl__card {
+  grid-column: 1; padding: 20px 24px;
+  background: var(--g-site-bg); border-radius: var(--g-site-radius-lg);
+  border: 1px solid var(--g-site-border);
+  text-align: right;
+}
+.g-tl--vertical .g-tl__item--right .g-tl__card { grid-column: 3; text-align: left; }
+
+/* horizontal:水平时间线 */
+.g-tl--horizontal .g-tl__list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 24px;
+}
+.g-tl--horizontal .g-tl__list::before {
+  content: ''; position: absolute; left: 5%; right: 5%; top: 24px;
+  height: 2px; background: var(--g-site-border);
+}
+.g-tl--horizontal .g-tl__item { text-align: center; padding-top: 0; }
+.g-tl--horizontal .g-tl__dot {
+  width: 14px; height: 14px; margin: 17px auto 12px;
+  background: var(--g-site-primary); border-radius: 50%;
+  border: 3px solid var(--g-site-bg-subtle);
+  box-shadow: 0 0 0 2px var(--g-site-primary);
+  position: relative; z-index: 1;
+}
+.g-tl--horizontal .g-tl__card { padding: 16px; }
+
+.g-tl__year { font-size: 13px; color: var(--g-site-primary); font-weight: 700; letter-spacing: 0.04em; margin-bottom: 6px; }
+.g-tl__title { font-size: 17px; margin: 0 0 8px 0; }
+.g-tl__desc { color: var(--g-site-text-muted); font-size: 14px; line-height: 1.65; margin: 0 0 12px 0; }
+.g-tl__img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: var(--g-site-radius); display: block; margin-top: 8px; }
+
+@media (max-width: 768px) {
+  .g-tl { padding: 56px 0; }
+  .g-tl--vertical .g-tl__list::before { left: 16px; transform: none; }
+  .g-tl--vertical .g-tl__item { grid-template-columns: 32px 1fr; }
+  .g-tl--vertical .g-tl__dot { grid-column: 1; margin: 8px 0 0 8px; }
+  .g-tl--vertical .g-tl__card { grid-column: 2; text-align: left !important; }
+  .g-tl--vertical .g-tl__item--right .g-tl__card { grid-column: 2; }
+}
+</style>

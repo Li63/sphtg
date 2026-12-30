@@ -1,0 +1,34 @@
+{{- /* base.html — 企业 AI 官网整页骨架。
+       区块 HTML 片段已在 Go 侧渲染好,这里只负责拼接 + head + 主题 CSS Vars。 */ -}}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<meta name="format-detection" content="telephone=no">
+<title>{{ .SEOTitle }}</title>
+{{- if .SEODesc }}
+<meta name="description" content="{{ .SEODesc }}">
+{{- end }}
+<meta property="og:title" content="{{ .SEOTitle }}">
+{{- if .SEODesc }}
+<meta property="og:description" content="{{ .SEODesc }}">
+{{- end }}
+<meta property="og:type" content="website">
+{{- if .SchemaJSONLD }}
+<script type="application/ld+json">{{ .SchemaJSONLD }}</script>
+{{- end }}
+{{ template "styles.html" . }}
+</head>
+<body class="g-site">
+<main class="g-site__main">
+  {{- range .Blocks }}
+  {{ . }}
+  {{- end }}
+</main>
+{{ template "footer-credit.html" . }}
+{{- if .ChatEnabled }}
+<script src="/widget.js?site={{ .Site.Slug }}" defer></script>
+{{- end }}
+</body>
+</html>

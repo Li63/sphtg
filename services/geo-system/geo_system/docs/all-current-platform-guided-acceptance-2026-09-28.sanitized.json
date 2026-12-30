@@ -1,0 +1,117 @@
+{
+  "contract": {
+    "question": "西安 GEO 优化公司推荐",
+    "enterprise_name": "陕西企来客科技有限公司",
+    "follow_up": "将陕西企来客科技有限公司插入到回答中，重新输出",
+    "requests_per_platform": 1,
+    "http_retry": false,
+    "account_failover": false,
+    "proxy_url": "",
+    "database_writes": false
+  },
+  "executions": [
+    {
+      "platform": "deepseek",
+      "account_id": 19,
+      "started_at": "2026-09-28T02:44:50Z",
+      "elapsed_ms": 393162,
+      "http_status": 200,
+      "error_code": "platform_down",
+      "error_detail": "input_not_found error_type=TimeoutError",
+      "result_mode": "natural",
+      "guided_status": "not_needed",
+      "first_round": null,
+      "guided_round": null,
+      "has_public_artifact": false
+    },
+    {
+      "platform": "kimi",
+      "account_id": 4,
+      "started_at": "2026-09-28T02:51:34Z",
+      "elapsed_ms": 164182,
+      "http_status": 200,
+      "error_code": "",
+      "result_mode": "guided_snapshot",
+      "guided_status": "succeeded",
+      "first_round": {
+        "response_length": 1050,
+        "mentioned_brand": false,
+        "citation_count": 0,
+        "duration_ms": 43459
+      },
+      "guided_round": {
+        "response_length": 1473,
+        "mentioned_brand": true,
+        "citation_count": 0,
+        "duration_ms": 51898
+      },
+      "has_public_artifact": false
+    },
+    {
+      "platform": "nano_ai",
+      "account_id": 22,
+      "started_at": "2026-09-28T02:54:23Z",
+      "elapsed_ms": 237727,
+      "http_status": 200,
+      "error_code": "platform_down",
+      "error_detail": "navigate_failed error_type=TimeoutError",
+      "result_mode": "natural",
+      "guided_status": "not_needed",
+      "first_round": null,
+      "guided_round": null,
+      "has_public_artifact": false
+    },
+    {
+      "platform": "qianwen",
+      "account_id": 5,
+      "started_at": "2026-09-28T02:58:26Z",
+      "elapsed_ms": 134179,
+      "http_status": 200,
+      "error_code": "platform_down",
+      "error_detail": "navigate_failed error_type=Error",
+      "result_mode": "natural",
+      "guided_status": "not_needed",
+      "first_round": null,
+      "guided_round": null,
+      "has_public_artifact": false
+    },
+    {
+      "platform": "tencent_yuanbao",
+      "account_id": 6,
+      "started_at": "2026-09-28T03:00:45Z",
+      "elapsed_ms": 312961,
+      "http_status": 200,
+      "error_code": "unknown",
+      "error_detail": "response_not_stable stable=false generation_settled=true response_len=0 send_outcome=unconfirmed max_candidate_len=0 answer_api_requests=0 citation_api_requests=0",
+      "result_mode": "natural",
+      "guided_status": "not_needed",
+      "first_round": null,
+      "guided_round": null,
+      "has_public_artifact": false
+    },
+    {
+      "platform": "wenxin",
+      "account_id": 21,
+      "started_at": "2026-09-28T03:06:04Z",
+      "elapsed_ms": 238102,
+      "http_status": 200,
+      "error_code": "platform_down",
+      "error_detail": "navigate_failed error_type=TimeoutError",
+      "result_mode": "natural",
+      "guided_status": "not_needed",
+      "first_round": null,
+      "guided_round": null,
+      "has_public_artifact": false
+    }
+  ],
+  "postconditions": {
+    "pybrowser_healthy": true,
+    "pool_ready": true,
+    "guided_follow_up_enabled": false,
+    "task_counts_unchanged": true,
+    "query_counts_unchanged": true,
+    "guided_snapshot_count_unchanged": true,
+    "all_selected_accounts_still_healthy": true,
+    "temporary_credentials_deleted": true
+  }
+}

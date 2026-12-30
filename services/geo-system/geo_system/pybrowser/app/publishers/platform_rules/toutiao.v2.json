@@ -1,0 +1,109 @@
+{
+  "schema_version": 2,
+  "platform": "toutiao",
+  "rules_version": "v2.20261209.1",
+  "status": "active",
+  "routes": {
+    "editor_path": "/profile_v4/graphic/publish",
+    "articles_path": "/profile_v4/graphic/articles"
+  },
+  "timeouts": {
+    "navigation_s": 30,
+    "field_s": 20,
+    "upload_s": 60,
+    "post_submit_observation_s": 120
+  },
+  "steps": {
+    "required_steps": [
+      "title",
+      "body",
+      "cover",
+      "image_toolbar",
+      "submit"
+    ],
+    "optional_steps": [
+      "declarations",
+      "confirm"
+    ],
+    "on_optional_failure": "log_diagnostic"
+  },
+  "selectors": {
+    "title": [
+      "textarea[placeholder*=\"标题\"]:visible",
+      ".editor-title textarea:visible"
+    ],
+    "body": [
+      ".ProseMirror[contenteditable=\"true\"]:visible",
+      ".ProseMirror:visible"
+    ],
+    "cover": [
+      ".article-cover-radio-group:visible",
+      "label.byte-radio:visible"
+    ],
+    "image_toolbar": [
+      ".syl-toolbar-button:visible",
+      ".syl-toolbar-button[aria-label*=\"图片\"]:visible"
+    ],
+    "declarations": [
+      ".byte-checkbox:visible",
+      "[role=\"checkbox\"]:visible"
+    ],
+    "submit": [
+      "button:has-text(\"预览并发布\"):visible",
+      "[role=\"button\"]:has-text(\"预览并发布\"):visible"
+    ],
+    "confirm": [
+      ".publish-footer.inline-editor button:visible",
+      "button.publish-btn.publish-btn-last:visible"
+    ]
+  },
+  "labels": {
+    "title": [
+      "请输入文章标题",
+      "请输入标题"
+    ],
+    "body": [
+      "正文",
+      "请输入正文"
+    ],
+    "cover": [
+      "单图",
+      "三图",
+      "无封面"
+    ],
+    "image_toolbar": [
+      "图片",
+      "插入图片"
+    ],
+    "declarations": [
+      "个人观点，仅供参考",
+      "引用AI"
+    ],
+    "submit": [
+      "预览并发布",
+      "发布"
+    ],
+    "confirm": [
+      "确认发布",
+      "立即发布"
+    ]
+  },
+  "policies": {
+    "cover_fallback_to_none": true,
+    "accept_review_pending_as_success": true,
+    "strict_structure_readback": false
+  },
+  "platform_specific": {
+    "title_min_len": 2,
+    "title_max_len": 30,
+    "toolbar_image_svg_prefixes": [
+      "M1 12.5l7.921"
+    ],
+    "confirmation_footer_css": ".publish-footer.inline-editor",
+    "confirmation_required": false,
+    "postsubmit_row_css": ".article-card-wrap",
+    "postsubmit_title_css": "a.title",
+    "postsubmit_state_css": ".abstruct .byte-tag",
+    "postsubmit_account_css": ".information a[href*='/c/user/']"
+  }
+}

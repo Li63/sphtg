@@ -1,0 +1,6 @@
+.DS_Store
+release/
+storage/
+configs/
+geo-server-linux-fixed
+Dockerfile.guided-r*

@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "platform": "baijiahao",
+  "rules_version": "2026-12-06.6",
+  "status": "reviewed_ready",
+  "routes": {
+    "editor_path": "/builder/rc/edit?type=news",
+    "locator_evidence": "current_editor_dom",
+    "page_identity_status": "editor_route_observed"
+  },
+  "observed_layout_variant": {
+    "name": "fe_title_ueditor_body",
+    "evidence": "current_editor_dom",
+    "assistant_ax_dom_identifier": "inputTextArea",
+    "title_ax_class_prefix_hint": "FeEditorApp-",
+    "ueditor_iframe_status": "present_in_dom",
+    "title_dom_status": "unique_visible_editable",
+    "body_dom_status": "unique_visible_editable",
+    "editor_model_status": "ue_v2_instance_bound",
+    "cover_dom_status": "unique_loaded_preview",
+    "publish_dom_status": "unique_enabled"
+  },
+  "identity": {
+    "account_subject_status": "settings_stable_id_bound",
+    "readback_status": "editor_settings_editor_same_context",
+    "page_owned_response_uid_wait": "same_editor_generation_bounded",
+    "profile_probe_status": "page_owned_or_same_origin_missing_uid_diagnostic",
+    "prewrite_uid_recovery": {
+      "condition": "uid_missing_before_title",
+      "action": "reload_editor_once_then_reverify_subject",
+      "submit_checkpoint_allowed": false
+    },
+    "stable_id_proof": {
+      "settings_path": "/builder/rc/settings/accountSet",
+      "container_locator": "[class*=\"userInfoBox\"]",
+      "id_locator": "[class*=\"bjhIdName\"]",
+      "name_locator": "[class*=\"userName\"]",
+      "id_shape": "16_digit_baijiahao_id",
+      "author_evidence": "editor_authenticated_response_before_after_settings",
+      "binding": "account_credential_attempt_cas_before_write",
+      "name_policy": "editor_responses_equal_settings_label",
+      "submit_checkpoint": "same_stable_id_reverified"
+    }
+  },
+  "fields": {
+    "title": {
+      "locator": "[data-testid=\"news-title-input\"] [contenteditable=\"true\"]",
+      "locator_evidence": "current_editor_dom",
+      "visual_label_prefix": "请输入标题",
+      "visible_length_hint": "2-64字",
+      "visual_label_evidence": "visual_observed",
+      "count_required": 1,
+      "uniqueness_status": "passed",
+      "visual_readback_status": "passed",
+      "readback_status": "source_exact_persisted"
+    },
+    "body": {
+      "iframe_locator": "iframe#ueditor_0",
+      "editor_locator": "body.view[contenteditable='true']",
+      "locator_evidence": "current_editor_dom",
+      "visual_editor_evidence": "visual_observed",
+      "count_required": 1,
+      "uniqueness_status": "passed",
+      "visual_readback_status": "passed",
+      "readback_status": "source_format_persisted",
+      "write_contract": {
+        "model_wait": "unique_iframe_15_second_then_focus_and_readonly_window_origin_probe",
+        "dispatch": "ueditor_official_only",
+        "clipboard_without_model": "stop_before_write",
+        "before_submit": "exact_model_structure_and_nonempty_text"
+      }
+    },
+    "cover": {
+      "container_locator": "#bjhNewsCover",
+      "locator_evidence": "current_editor_dom",
+      "mode_labels": [
+        "单图",
+        "三图"
+      ],
+      "default_mode": "单图",
+      "open_label": "选择封面",
+      "replace_label": "更换",
+      "confirm_label": "确定",
+      "confirm_kind": "cover_only",
+      "source_tabs": [
+        "正文/本地上传",
+        "AI封面",
+        "免费正版图库"
+      ],
+      "visible_format_examples": [
+        "JPG",
+        "PNG"
+      ],
+      "max_file_mb": 5,
+      "preview_ratio": "4:3",
+      "visual_evidence": "visual_observed",
+      "visual_readback_status": "passed",
+      "file_input_locator": "input[type=\"file\"][accept*=\"image\"]",
+      "replace_button_locator": "button[aria-label=\"更换封面\"]",
+      "file_input_scope": "one_visible_cover_dialog",
+      "file_input_status": "unique_in_cover_dialog",
+      "file_input_evidence": "current_cover_modal_dom",
+      "selected_source_tab": "正文/本地上传",
+      "readback_status": "loaded_preview_observed"
+    },
+    "declarations": {
+      "auto_podcast": {
+        "label": "自动生成播客",
+        "default_checked": true,
+        "evidence": "visual_observed"
+      },
+      "ai_generated": {
+        "label": "采用AI生成内容",
+        "default_checked": false,
+        "evidence": "visual_observed"
+      },
+      "source_note": {
+        "label": "来源说明",
+        "default_checked": false,
+        "evidence": "visual_observed"
+      },
+      "locator_status": "pending_dom",
+      "readback_status": "pending_dom"
+    }
+  },
+  "actions": {
+    "draft_save": {
+      "label": "存草稿",
+      "evidence": "visual_observed",
+      "locator_status": "pending_dom"
+    },
+    "preview": {
+      "label": "预览",
+      "evidence": "visual_observed",
+      "locator_status": "pending_dom"
+    },
+    "schedule_publish": {
+      "label": "定时发布",
+      "evidence": "visual_observed",
+      "locator_status": "pending_dom"
+    }
+  },
+  "submit_boundary": {
+    "locator": "button[data-testid=\"publish-btn\"]",
+    "locator_evidence": "current_editor_dom",
+    "label": "发布",
+    "label_evidence": "visual_observed",
+    "count_required": 1,
+    "uniqueness_status": "passed",
+    "kind": "potential_final_submit",
+    "coordinate_allowed": false,
+    "status": "dom_observed_not_clicked"
+  }
+}

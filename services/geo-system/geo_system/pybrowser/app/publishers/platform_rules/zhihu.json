@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "platform": "zhihu",
+  "rules_version": "2026-11-26.3",
+  "status": "candidate",
+  "routes": {
+    "editor_path": "/write",
+    "saved_editor_path_shape": "/p/<opaque>/edit"
+  },
+  "identity": {
+    "method": "verified_person_id_hash",
+    "evidence": "current_local_editor",
+    "readback": "same_subject_before_each_write"
+  },
+  "fields": {
+    "title": {
+      "locator": "textarea.Input[placeholder*='标题']:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "exact_value"
+    },
+    "body": {
+      "locator": ".public-DraftEditor-content:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "exact_normalized_visible_text"
+    }
+  },
+  "submit_boundary": {
+    "locator": "button.Button--primary:visible",
+    "label": "发布",
+    "locator_evidence": "current_editor_dom",
+    "kind": "potential_final_submit",
+    "count": 1,
+    "coordinate_allowed": false
+  }
+}

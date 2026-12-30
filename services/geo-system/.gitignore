@@ -1,0 +1,12 @@
+# 独立微服务（本地开发用，不入库）
+metric-runner/
+selfmedia-service/
+
+# geo_system Docker 本地运行时配置、密钥与数据
+geo_system/configs/
+geo_system/storage/
+
+# OS
+.DS_Store
+__pycache__/
+*.pyc

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "platform": "toutiao",
+  "rules_version": "2026-12-05.list1",
+  "management_list": {
+    "route": "/profile_v4/manage/content/all",
+    "root_css": ".all-content-list",
+    "item_css": ":scope > div > .genre-item.genre-item-in-all-tab",
+    "article_css": ".article-card-wrap",
+    "weitoutiao_css": ".post-item",
+    "pager_css": ".fake-pagination-list",
+    "total_css": ".search-result",
+    "page_size": 10,
+    "weitoutiao_id_source": "react_component_props_item_id_gid_thread_id_equal"
+  }
+}

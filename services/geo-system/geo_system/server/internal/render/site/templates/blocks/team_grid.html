@@ -1,0 +1,95 @@
+{{- /* blocks/team_grid.html — 团队成员卡片。律所/咨询/医美/医疗/金融常用。
+       Props:
+         title, subtitle
+         columns (3/4)
+         members [{name, role, avatar, bio, badges:[]}]
+       Variant:
+         default      矩形头像 + 简介(默认,B2B 严肃风)
+         cards        圆形头像 + 居中文案 + 大间距(医美/教育/培训亲和风)
+         compact_row  紧凑横向行 + 小头像(顾问/律师团队页,数量多) */ -}}
+{{- $title := prop .Props "title" "核心团队" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $cols := prop .Props "columns" "4" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-team g-team--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-team__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-team__grid g-team__grid--{{ $cols }}">
+      {{- range propList .Props "members" }}
+      {{- if . }}
+      <div class="g-team__card">
+        {{- $av := index . "avatar" -}}
+        <div class="g-team__avatar">
+          {{- if $av }}<img src="{{ $av }}" alt="{{ index . "name" }}" loading="lazy" decoding="async">
+          {{- else }}<div class="g-team__avatar-placeholder">{{ index . "name" }}</div>{{ end }}
+        </div>
+        <div class="g-team__body">
+          <div class="g-team__name">{{ index . "name" }}</div>
+          {{- with index . "role" }}<div class="g-team__role">{{ . }}</div>{{ end }}
+          {{- $badges := index . "badges" -}}
+          {{- if $badges }}
+          <div class="g-team__badges">
+            {{- range $badges }}<span class="g-team__badge">{{ listItemText . }}</span>{{ end }}
+          </div>
+          {{- end }}
+          {{- with index . "bio" }}<p class="g-team__bio">{{ . }}</p>{{ end }}
+        </div>
+      </div>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-team { padding: 80px 0; }
+.g-team__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-team__head h2 { margin: 0 0 12px 0; }
+.g-team__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-team__grid { display: grid; gap: 24px; }
+.g-team__grid--3 { grid-template-columns: repeat(3, 1fr); }
+.g-team__grid--4 { grid-template-columns: repeat(4, 1fr); }
+.g-team__card { background: var(--g-site-bg); border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius-lg); overflow: hidden; transition: transform .2s ease, box-shadow .2s ease; }
+.g-team__card:hover { transform: translateY(-3px); box-shadow: var(--g-site-shadow); }
+.g-team__avatar { aspect-ratio: 1; overflow: hidden; background: var(--g-site-bg-subtle); }
+.g-team__avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g-team__avatar-placeholder { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--g-site-primary); font-size: 32px; font-weight: 700; background: linear-gradient(135deg, var(--g-site-bg-subtle) 0%, var(--g-site-bg) 100%); }
+.g-team__body { padding: 16px; }
+.g-team__name { font-weight: 700; font-size: 16px; }
+.g-team__role { color: var(--g-site-text-muted); font-size: 13px; margin-top: 2px; }
+.g-team__badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+.g-team__badge { font-size: 11px; padding: 2px 8px; background: var(--g-site-bg-subtle); border-radius: 999px; color: var(--g-site-primary); }
+.g-team__bio { font-size: 13px; color: var(--g-site-text-muted); margin: 10px 0 0 0; line-height: 1.6; }
+
+/* variant: cards — 圆形头像 + 居中 + 亲和感 */
+.g-team--cards .g-team__card { border: none; background: transparent; text-align: center; padding: 16px; transition: none; }
+.g-team--cards .g-team__card:hover { transform: none; box-shadow: none; }
+.g-team--cards .g-team__avatar { width: 140px; height: 140px; margin: 0 auto 16px; border-radius: 50%; aspect-ratio: 1; }
+.g-team--cards .g-team__avatar img { border-radius: 50%; }
+.g-team--cards .g-team__body { padding: 0; }
+.g-team--cards .g-team__badges { justify-content: center; }
+.g-team--cards .g-team__bio { text-align: left; }
+
+/* variant: compact_row — 横向小行,数量多场景(顾问列表) */
+.g-team--compact_row .g-team__grid { grid-template-columns: 1fr 1fr; gap: 16px; }
+.g-team--compact_row .g-team__card {
+  display: flex; gap: 14px; align-items: center; padding: 14px;
+  border-radius: var(--g-site-radius);
+}
+.g-team--compact_row .g-team__avatar {
+  flex: 0 0 72px; width: 72px; height: 72px;
+  border-radius: 12px; aspect-ratio: 1;
+}
+.g-team--compact_row .g-team__body { padding: 0; flex: 1; min-width: 0; }
+.g-team--compact_row .g-team__bio { display: none; }
+.g-team--compact_row .g-team__badges { margin-top: 4px; }
+
+@media (max-width: 768px) {
+  .g-team__grid--3, .g-team__grid--4 { grid-template-columns: repeat(2, 1fr); }
+  .g-team--compact_row .g-team__grid { grid-template-columns: 1fr; }
+  .g-team--cards .g-team__avatar { width: 110px; height: 110px; }
+}
+@media (max-width: 480px) { .g-team__grid--3, .g-team__grid--4 { grid-template-columns: 1fr; } }
+</style>

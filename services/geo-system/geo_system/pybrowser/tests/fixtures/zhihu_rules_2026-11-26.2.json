@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "platform": "zhihu",
+  "rules_version": "2026-11-26.2",
+  "status": "candidate",
+  "routes": {
+    "editor_path": "/write",
+    "saved_editor_path_shape": "/p/<opaque>/edit"
+  },
+  "identity": {
+    "method": "verified_person_id_hash",
+    "evidence": "current_local_editor",
+    "readback": "same_subject_before_each_write"
+  },
+  "fields": {
+    "title": {
+      "locator": "textarea.Input[placeholder*='标题']:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "exact_value"
+    },
+    "body": {
+      "locator": ".public-DraftEditor-content:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "ordered_text_paragraphs_quotes_images"
+    },
+    "quote_toolbar": {
+      "locator": "button[aria-label='引用']:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "quote_block_count_and_order"
+    },
+    "image_toolbar": {
+      "locator": "button[aria-label='图片']:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "ordered_committed_body_images"
+    },
+    "cover": {
+      "fill_order": "before_title",
+      "route_after_file_before_title": "may_autosave_to_saved_editor",
+      "input_locator": "input.UploadPicture-input",
+      "owner_locator": "label.UploadPicture-wrapper:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "unique_loaded_preview",
+      "readback_evidence": "pending_write",
+      "saved_variant": {
+        "owner_locator": "label.UploadPicture-wrapper",
+        "container_relation": "parent",
+        "placeholder_icon_locator": "img.css-1n3bltk",
+        "placeholder_image_evidence": "non_zhimg_host",
+        "preview_scope": "parent_loaded_zhimg"
+      },
+      "saved_visible_variant": {
+        "owner_locator": "label.UploadPicture-wrapper:visible",
+        "container_relation": "parent",
+        "placeholder_icon_count": 0,
+        "preview_scope": "parent_loaded_zhimg"
+      }
+    },
+    "body_image_upload": {
+      "modal_locator": ".Modal-content:visible",
+      "input_locator": "input[type=\"file\"][accept*=\"image\"]",
+      "locator_evidence": "current_image_dialog_dom",
+      "count": 1
+    }
+  },
+  "submit_boundary": {
+    "locator": "button.Button--primary:visible",
+    "label": "发布",
+    "locator_evidence": "current_editor_dom",
+    "kind": "potential_final_submit",
+    "count": 1,
+    "coordinate_allowed": false
+  }
+}

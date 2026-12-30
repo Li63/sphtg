@@ -1,0 +1,57 @@
+=== 物理表 keyword_groups 的列顺序（按迁移执行） ===
+
+初始 0001：
+1. id
+2. tenant_id
+3. name
+4. primary_keywords
+5. sub_keywords
+6. combine_mode
+7. description
+8. created_by
+9. created_at
+10. updated_at
+11. deleted_at
+
+0005 AFTER sub_keywords：
+12. dimensions
+
+0090 AFTER id：
+新顺序：id, seq_no, tenant_id, ... （seq_no 插入到 id 之后）
+
+0074 ADD target_customer（无 AFTER，添加到末尾）：
+14. target_customer
+
+0096 AFTER target_customer：
+15. expand_mode
+16. combine_modes
+17. ai_keywords
+
+0097 AFTER ai_keywords：
+18. ai_keyword_count
+
+=== Struct Group 的字段顺序 ===
+第136: ID
+第137: SeqNo
+第138: TenantID
+第139: Name
+第140: PrimaryKeywords
+第141: SubKeywords
+第142: Dimensions
+第143-144: TargetCustomer
+第145-146: ExpandMode
+第147-148: CombineModes
+第149-150: AIKeywords
+第151-152: AIKeywordCount
+第153: CombineMode ← 问题！在物理表中应该在前面（初始表的第6个）
+第154: Description
+第155: CreatedBy
+第156: CreatedAt
+第157: UpdatedAt
+第158: DeletedAt
+
+=== 核心发现 ===
+1. 用户说"行154-156"有误：应该是"行149-151"
+2. AIKeywords(149-150) 后接 AIKeywordCount(151-152) ✓ 正确
+3. 但 CombineMode(153) 在 struct 中位置靠后，而物理表中 combine_mode 在初期（第6列）
+4. 整体来看，struct 字段顺序与物理列顺序有较大差异

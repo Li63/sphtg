@@ -1,0 +1,160 @@
+{{- /* blocks/hero.html — Hero 首屏区块。
+       Props:
+         title              主标题(默认 Org.Slogan / Org.DisplayName)
+         subtitle           副标题(默认 Org.Description)
+         cta_label, cta_url
+         secondary_cta_label, secondary_cta_url (可空)
+         background         背景图(fullbleed/default 当背景;split 当右侧图)
+       Variant:
+         default     渐变背景 + 居中(SaaS/咨询/律所)
+         dark        深色背景 + 居中(制造业/金融/科技夜场)
+         centered    纯白居中,大字号(医疗/通用)
+         split       左文右图(医美/电商/培训)
+         fullbleed   全屏背景图 + 半透明遮罩 + 居中(餐饮/旅游/视觉强场景)  */ -}}
+{{- $title := prop .Props "title" "" -}}
+{{- if eq $title "" -}}
+  {{- if .Org.Slogan -}}{{- $title = .Org.Slogan -}}
+  {{- else -}}{{- $title = .Org.DisplayName -}}{{- end -}}
+{{- end -}}
+{{- $subtitle := prop .Props "subtitle" "" -}}
+{{- if eq $subtitle "" -}}{{- $subtitle = .Org.Description -}}{{- end -}}
+{{- $cta := prop .Props "cta_label" "了解更多" -}}
+{{- $ctaURL := prop .Props "cta_url" "#contact" -}}
+{{- $cta2 := prop .Props "secondary_cta_label" "" -}}
+{{- $cta2URL := prop .Props "secondary_cta_url" "" -}}
+{{- $bg := prop .Props "background" "" -}}
+{{- $variant := default "default" .Variant -}}
+
+{{- if or (eq $variant "split") (eq $variant "image_left") -}}
+<section class="g-hero g-hero--split{{ if eq $variant "image_left" }} g-hero--image_left{{ end }}">
+  <div class="g-container g-hero__split-grid">
+    <div class="g-hero__split-text">
+      <h1 class="g-hero__title">{{ $title }}</h1>
+      {{- if $subtitle }}<p class="g-hero__subtitle">{{ $subtitle }}</p>{{ end }}
+      <div class="g-hero__cta-row">
+        {{- if $cta }}<a class="g-btn" href="{{ siteLink $ctaURL .RouteBase }}">{{ $cta }}</a>{{ end }}
+        {{- if $cta2 }}<a class="g-btn g-btn--ghost" href="{{ siteLink $cta2URL .RouteBase }}">{{ $cta2 }}</a>{{ end }}
+      </div>
+    </div>
+    <div class="g-hero__split-img">
+      {{- if $bg }}<img src="{{ $bg }}" alt="{{ $title }}" loading="eager" decoding="async">{{ else }}<div class="g-hero__placeholder"></div>{{ end }}
+    </div>
+  </div>
+</section>
+{{- else if eq $variant "gradient_bands" -}}
+<section class="g-hero g-hero--gradient_bands">
+  <div class="g-hero__bands" aria-hidden="true">
+    <span class="g-hero__band g-hero__band--a"></span>
+    <span class="g-hero__band g-hero__band--b"></span>
+    <span class="g-hero__band g-hero__band--c"></span>
+  </div>
+  <div class="g-container g-hero__inner">
+    <h1 class="g-hero__title">{{ $title }}</h1>
+    {{- if $subtitle }}<p class="g-hero__subtitle">{{ $subtitle }}</p>{{ end }}
+    <div class="g-hero__cta-row">
+      {{- if $cta }}<a class="g-btn" href="{{ siteLink $ctaURL .RouteBase }}">{{ $cta }}</a>{{ end }}
+      {{- if $cta2 }}<a class="g-btn g-btn--ghost" href="{{ siteLink $cta2URL .RouteBase }}">{{ $cta2 }}</a>{{ end }}
+    </div>
+  </div>
+</section>
+{{- else if eq $variant "fullbleed" -}}
+<section class="g-hero g-hero--fullbleed"
+  {{- if $bg }} style="background-image:linear-gradient(180deg, rgba(15,23,42,.55) 0%, rgba(15,23,42,.35) 100%), url('{{ $bg }}'); background-size:cover; background-position:center;"{{ end }}>
+  <div class="g-container g-hero__inner">
+    <h1 class="g-hero__title">{{ $title }}</h1>
+    {{- if $subtitle }}<p class="g-hero__subtitle">{{ $subtitle }}</p>{{ end }}
+    <div class="g-hero__cta-row">
+      {{- if $cta }}<a class="g-btn" href="{{ siteLink $ctaURL .RouteBase }}">{{ $cta }}</a>{{ end }}
+      {{- if $cta2 }}<a class="g-btn g-btn--ghost" href="{{ siteLink $cta2URL .RouteBase }}">{{ $cta2 }}</a>{{ end }}
+    </div>
+  </div>
+</section>
+{{- else -}}
+<section class="g-hero g-hero--{{ $variant }}"
+  {{- if and $bg (eq $variant "default") }} style="background-image:linear-gradient(135deg, rgba(15,23,42,.45), rgba(15,23,42,.2)), url('{{ $bg }}'); background-size:cover; background-position:center;"{{ end }}>
+  <div class="g-container g-hero__inner">
+    <h1 class="g-hero__title">{{ $title }}</h1>
+    {{- if $subtitle }}<p class="g-hero__subtitle">{{ $subtitle }}</p>{{ end }}
+    <div class="g-hero__cta-row">
+      {{- if $cta }}<a class="g-btn" href="{{ siteLink $ctaURL .RouteBase }}">{{ $cta }}</a>{{ end }}
+      {{- if $cta2 }}<a class="g-btn g-btn--ghost" href="{{ siteLink $cta2URL .RouteBase }}">{{ $cta2 }}</a>{{ end }}
+    </div>
+  </div>
+</section>
+{{- end -}}
+<style>
+.g-hero { padding: 96px 0; background: linear-gradient(180deg, var(--g-site-bg) 0%, var(--g-site-bg-subtle) 100%); color: var(--g-site-text); }
+.g-hero--dark { background: var(--g-site-bg-dark); color: var(--g-site-text-inverted); }
+.g-hero--dark .g-hero__title, .g-hero--dark .g-hero__subtitle { color: var(--g-site-text-inverted); }
+.g-hero--centered { background: var(--g-site-bg); padding: 120px 0 100px; }
+.g-hero--centered .g-hero__title { font-size: 60px; }
+
+.g-hero--split { padding: 80px 0; background: var(--g-site-bg-subtle); }
+.g-hero__split-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+.g-hero__split-text { text-align: left; }
+.g-hero__split-text .g-hero__title { text-align: left; }
+.g-hero__split-text .g-hero__cta-row { justify-content: flex-start; }
+.g-hero__split-img img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--g-site-radius-lg); box-shadow: var(--g-site-shadow); }
+.g-hero__placeholder { width: 100%; aspect-ratio: 4/3; background: linear-gradient(135deg, var(--g-site-primary) 0%, var(--g-site-primary-hover) 100%); border-radius: var(--g-site-radius-lg); opacity: .15; }
+/* image_left:与 split 对称,图在左、文在右 */
+.g-hero--image_left .g-hero__split-grid { grid-template-columns: 1fr 1.1fr; }
+.g-hero--image_left .g-hero__split-img { order: -1; }
+
+/* gradient_bands:动感彩色条带背景(科技/产品 hero),CSS only 无 JS */
+.g-hero--gradient_bands { position: relative; overflow: hidden; background: var(--g-site-bg-dark); color: #fff; padding: 120px 0; }
+.g-hero--gradient_bands .g-hero__title, .g-hero--gradient_bands .g-hero__subtitle { color: #fff; }
+.g-hero--gradient_bands .g-hero__inner { position: relative; z-index: 1; }
+.g-hero__bands { position: absolute; inset: 0; pointer-events: none; opacity: 0.5; }
+.g-hero__band { position: absolute; border-radius: 50%; filter: blur(80px); }
+.g-hero__band--a { width: 480px; height: 480px; left: -120px; top: -120px; background: var(--g-site-primary); opacity: 0.7; }
+.g-hero__band--b { width: 380px; height: 380px; right: -100px; top: 40%; background: color-mix(in srgb, var(--g-site-primary) 60%, #a855f7); opacity: 0.6; }
+.g-hero__band--c { width: 320px; height: 320px; left: 30%; bottom: -120px; background: color-mix(in srgb, var(--g-site-primary) 40%, #06b6d4); opacity: 0.55; }
+
+.g-hero--fullbleed { padding: 140px 0 120px; background-color: var(--g-site-bg-dark); color: #fff; }
+.g-hero--fullbleed .g-hero__title, .g-hero--fullbleed .g-hero__subtitle { color: #fff; }
+.g-hero--fullbleed .g-hero__title { font-size: 56px; text-shadow: 0 2px 12px rgba(0,0,0,.35); }
+.g-hero--fullbleed .g-hero__subtitle { opacity: .92; }
+
+.g-hero__inner { text-align: center; max-width: 860px; margin: 0 auto; }
+.g-hero__title { font-size: 52px; margin: 0 0 18px 0; font-family: var(--g-site-font-heading); }
+.g-hero__subtitle { font-size: 18px; color: var(--g-site-text-muted); margin: 0 0 32px 0; line-height: 1.6; }
+.g-hero[style*='background-image'] .g-hero__title,
+.g-hero[style*='background-image'] .g-hero__subtitle { color: var(--g-site-text-inverted); }
+.g-hero[style*='background-image'] .g-hero__subtitle { opacity: .88; }
+
+/* 次按钮(ghost)在深色/背景图 hero 上的可读性。
+   base .g-btn--ghost 用站点主色描边+主色文字,贴在深色背景上会变成"蓝字+暗边"几乎不可见
+   (查看服务按钮即此问题)。这里在所有深色场景翻成浅色描边+白字,hover 填实白底+深字。 */
+.g-hero--dark .g-btn--ghost,
+.g-hero--fullbleed .g-btn--ghost,
+.g-hero--gradient_bands .g-btn--ghost,
+.g-hero[style*='background-image'] .g-btn--ghost {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.08);
+}
+.g-hero--dark .g-btn--ghost:hover,
+.g-hero--fullbleed .g-btn--ghost:hover,
+.g-hero--gradient_bands .g-btn--ghost:hover,
+.g-hero[style*='background-image'] .g-btn--ghost:hover {
+  color: var(--g-site-bg-dark, #0f172a);
+  background: #fff;
+  border-color: #fff;
+}
+
+.g-hero__cta-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.g-hero--split .g-hero__cta-row { justify-content: flex-start; }
+
+@media (max-width: 768px) {
+  .g-hero { padding: 64px 0; }
+  .g-hero--split { padding: 48px 0; }
+  .g-hero--fullbleed { padding: 80px 0 64px; }
+  .g-hero--centered { padding: 80px 0 64px; }
+  .g-hero__split-grid { grid-template-columns: 1fr; gap: 32px; }
+  .g-hero--image_left .g-hero__split-img { order: 0; }
+  .g-hero--gradient_bands { padding: 80px 0; }
+  .g-hero__band--a, .g-hero__band--b, .g-hero__band--c { width: 240px; height: 240px; }
+  .g-hero__title { font-size: 32px !important; }
+  .g-hero__subtitle { font-size: 16px; }
+}
+</style>

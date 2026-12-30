@@ -1,0 +1,57 @@
+{{- /* blocks/announcement_bar.html — 顶部公告横条。
+       通常作为 page.layout[0] 放在 header_nav 上方。
+       Variant:
+         default     主色背景
+         warning     警告色
+         celebrate   彩虹渐变(节日 / 促销)
+       dismissible:可关闭(5 行 inline JS,sessionStorage 持久化关闭状态) */ -}}
+{{- $text := prop .Props "text" "" -}}
+{{- if eq $text "" -}}{{/* 没文案 → 整 section 不渲染,避免空横条 */}}{{ else -}}
+{{- $cta := prop .Props "cta_label" "" -}}
+{{- $ctaURL := prop .Props "cta_url" "" -}}
+{{- $variant := default "default" .Variant -}}
+{{- $dismissible := propBool .Props "dismissible" true -}}
+<section class="g-anno g-anno--{{ $variant }}" data-anno>
+  <div class="g-container g-anno__inner">
+    <div class="g-anno__text">{{ $text }}</div>
+    {{- if and $cta $ctaURL }}<a class="g-anno__cta" href="{{ siteLink $ctaURL .RouteBase }}">{{ $cta }} →</a>{{ end }}
+    {{- if $dismissible }}
+    <button type="button" class="g-anno__close" aria-label="关闭公告" data-anno-close>×</button>
+    {{- end }}
+  </div>
+</section>
+{{- if $dismissible }}
+<script>
+(function(){
+  /* 极简关闭:点 × → sessionStorage 写一条 → 当前会话内不再显示。
+     用 sessionStorage(刷新生效、关浏览器再来重置) — cookie 会跨域名,session 更安全。 */
+  var KEY = 'g-anno-closed';
+  try { if (sessionStorage.getItem(KEY)) {
+    var els = document.querySelectorAll('[data-anno]');
+    for (var i = 0; i < els.length; i++) els[i].style.display = 'none';
+    return;
+  } } catch(e) {}
+  document.addEventListener('click', function(e){
+    var t = e.target;
+    if (t && t.matches && t.matches('[data-anno-close]')) {
+      var sec = t.closest('[data-anno]');
+      if (sec) sec.style.display = 'none';
+      try { sessionStorage.setItem(KEY, '1'); } catch(e) {}
+    }
+  });
+})();
+</script>
+{{- end }}
+<style>
+.g-anno { background: var(--g-site-primary); color: var(--g-site-primary-text); padding: 10px 0; font-size: 13.5px; }
+.g-anno__inner { display: flex; align-items: center; gap: 16px; justify-content: center; flex-wrap: wrap; }
+.g-anno__text { flex: 0 1 auto; line-height: 1.5; }
+.g-anno__cta { color: inherit; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+.g-anno__close { color: inherit; opacity: 0.7; font-size: 18px; line-height: 1; padding: 0 8px; background: transparent; border: 0; cursor: pointer; }
+.g-anno__close:hover { opacity: 1; }
+.g-anno--warning { background: #b45309; }
+.g-anno--celebrate { background: linear-gradient(90deg, #fb7185 0%, #f59e0b 50%, #8b5cf6 100%); color: #fff; }
+
+@media (max-width: 768px) { .g-anno { padding: 8px 0; font-size: 13px; } }
+</style>
+{{- end -}}

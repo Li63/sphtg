@@ -1,0 +1,82 @@
+{
+  "schema_version": 2,
+  "platform": "zhihu",
+  "rules_version": "v2.20261209.1",
+  "status": "active",
+  "routes": {
+    "editor_path": "/write",
+    "saved_editor_path_pattern": "^/p/[A-Za-z0-9_-]{6,64}/edit"
+  },
+  "timeouts": {
+    "navigation_s": 30,
+    "field_s": 20,
+    "upload_s": 60,
+    "post_submit_observation_s": 60
+  },
+  "steps": {
+    "required_steps": [
+      "title",
+      "body",
+      "submit"
+    ],
+    "optional_steps": [
+      "cover",
+      "declaration",
+      "confirm"
+    ],
+    "on_optional_failure": "log_diagnostic"
+  },
+  "selectors": {
+    "title": [
+      "textarea.Input[placeholder*=\"标题\"]:visible",
+      "textarea[placeholder*=\"标题\"]:visible"
+    ],
+    "body": [
+      ".public-DraftEditor-content:visible",
+      ".public-DraftEditor-content"
+    ],
+    "cover": [
+      "input.UploadPicture-input",
+      "label.UploadPicture-wrapper input[type=\"file\"]"
+    ],
+    "submit": [
+      "button.Button--primary:visible",
+      "button:has-text(\"发布\"):visible"
+    ],
+    "confirm": [
+      ".Modal-content:visible button:has-text(\"确认发布\")",
+      "[role=\"dialog\"] button:has-text(\"确定发布\")"
+    ]
+  },
+  "labels": {
+    "title": [
+      "请输入标题",
+      "标题"
+    ],
+    "body": [
+      "正文"
+    ],
+    "cover": [
+      "上传封面",
+      "更换封面"
+    ],
+    "submit": [
+      "发布"
+    ],
+    "confirm": [
+      "确认发布",
+      "确定发布"
+    ]
+  },
+  "policies": {
+    "allow_draft_clear": true,
+    "dismiss_overlays_before_submit": true,
+    "accept_review_pending_as_success": false
+  },
+  "platform_specific": {
+    "body_mode": "rich",
+    "title_max_len": 100,
+    "backdrop_selector": ".Modal-backdrop",
+    "body_image_modal_selector": ".Modal-content:visible"
+  }
+}

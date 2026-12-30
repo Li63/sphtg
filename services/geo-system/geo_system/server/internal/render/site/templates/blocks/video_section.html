@@ -1,0 +1,87 @@
+{{- /* blocks/video_section.html — 视频展示。
+       video_url 支持:
+         - youtube.com/embed/xxx  or  youtu.be/xxx → iframe
+         - bilibili.com/video/BVxxx → iframe player.bilibili.com
+         - player.vimeo.com / vimeo.com/xxx → iframe
+         - https://...mp4 / .webm / .ogv → <video>
+         - 其余 URL → 警告不支持(防 XSS)
+       Variant:
+         default       居中大视频
+         side_by_side  左视频 + 右文字 */ -}}
+{{- $title := prop .Props "title" "看一段视频了解我们" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $desc := prop .Props "desc" "" -}}
+{{- $url := prop .Props "video_url" "" -}}
+{{- $poster := prop .Props "poster_url" "" -}}
+{{- $ar := prop .Props "aspect_ratio" "16/9" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-video g-video--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-video__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-video__layout">
+      <div class="g-video__player" style="aspect-ratio: {{ aspectRatio $ar }};">
+        {{- if $url -}}
+        {{- /* 白名单分流:
+                - 包含 youtube/youtu.be → 自动转 embed
+                - 包含 bilibili 且有 BV → player.bilibili.com
+                - 包含 vimeo / player.vimeo.com
+                - .mp4 / .webm / .ogv 直链
+                - 其它 → 占位"链接不被支持" */ -}}
+        {{- if or (contains $url "youtube.com/embed") (contains $url "player.bilibili.com") (contains $url "player.vimeo.com") -}}
+        <iframe src="{{ $url }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" sandbox="allow-scripts allow-same-origin allow-presentation"></iframe>
+        {{- else if or (hasSuffix $url ".mp4") (hasSuffix $url ".webm") (hasSuffix $url ".ogv") -}}
+        <video controls preload="metadata"{{ if $poster }} poster="{{ $poster }}"{{ end }}>
+          <source src="{{ $url }}">
+          您的浏览器不支持播放该视频。
+        </video>
+        {{- else -}}
+        <div class="g-video__unsupported">
+          <div class="g-video__unsupported-icon">⚠</div>
+          <div>视频地址格式不被支持。请粘贴 YouTube / Bilibili / Vimeo 嵌入链接,或直链 .mp4 文件 URL。</div>
+        </div>
+        {{- end -}}
+        {{- else -}}
+        <div class="g-video__placeholder">
+          {{- if $poster -}}<img src="{{ $poster }}" alt="视频封面" loading="lazy" decoding="async">
+          {{- else -}}<div class="g-video__placeholder-text">▶ 视频即将上线</div>{{- end -}}
+        </div>
+        {{- end -}}
+      </div>
+      {{- if and (eq $variant "side_by_side") $desc -}}
+      <div class="g-video__desc">{{ $desc }}</div>
+      {{- end -}}
+    </div>
+    {{- if and (ne $variant "side_by_side") $desc -}}
+    <p class="g-video__desc g-video__desc--below">{{ $desc }}</p>
+    {{- end -}}
+  </div>
+</section>
+<style>
+.g-video { padding: 80px 0; background: var(--g-site-bg); }
+.g-video__head { text-align: center; max-width: 720px; margin: 0 auto 32px; }
+.g-video__head h2 { margin: 0 0 12px 0; }
+.g-video__head p { color: var(--g-site-text-muted); margin: 0; font-size: 17px; }
+.g-video__layout { max-width: 960px; margin: 0 auto; }
+/* min-height 兜底:万一 aspect-ratio 因任何原因失效(老浏览器/异常值),容器也不会塌成 0 高度而看不见。 */
+.g-video__player { background: var(--g-site-bg-dark, #0f172a); border-radius: var(--g-site-radius-lg); overflow: hidden; position: relative; min-height: 200px; }
+.g-video__player iframe,
+.g-video__player video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.g-video__placeholder { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.g-video__placeholder img { width: 100%; height: 100%; object-fit: cover; }
+.g-video__placeholder-text { color: rgba(255,255,255,.7); font-size: 18px; }
+.g-video__unsupported { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; padding: 24px; color: rgba(255,255,255,.85); font-size: 14px; text-align: center; }
+.g-video__unsupported-icon { font-size: 28px; opacity: 0.8; }
+.g-video__desc { margin: 24px auto 0; max-width: 720px; color: var(--g-site-text-muted); line-height: 1.75; text-align: center; }
+.g-video__desc--below { font-size: 15px; }
+
+/* variant: side_by_side — 左视频右文 */
+.g-video--side_by_side .g-video__layout { display: grid; grid-template-columns: 1.4fr 1fr; gap: 32px; max-width: 1120px; align-items: center; }
+.g-video--side_by_side .g-video__desc { margin: 0; text-align: left; font-size: 16px; }
+@media (max-width: 768px) {
+  .g-video { padding: 56px 0; }
+  .g-video--side_by_side .g-video__layout { grid-template-columns: 1fr; }
+}
+</style>

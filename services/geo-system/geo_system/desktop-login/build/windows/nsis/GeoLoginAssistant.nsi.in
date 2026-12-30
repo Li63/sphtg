@@ -1,0 +1,101 @@
+Unicode true
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+!include "x64.nsh"
+
+!define APP_NAME "媒体矩阵"
+!define APP_VERSION "__VERSION__"
+!define APP_PUBLISHER "__PUBLISHER__"
+!define APP_REG_KEY "Software\Geo System\Geo Login Assistant"
+!define UNINSTALL_REG_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\GeoLoginAssistant"
+
+Name "${APP_NAME}"
+OutFile "__INSTALLER_PATH__"
+InstallDir "$LOCALAPPDATA\Programs\Geo Login Assistant"
+InstallDirRegKey HKCU "${APP_REG_KEY}" "InstallDir"
+RequestExecutionLevel user
+CRCCheck on
+SetCompressor /SOLID zlib
+ShowInstDetails show
+ShowUninstDetails show
+VIProductVersion "${APP_VERSION}"
+VIAddVersionKey /LANG=2052 "ProductName" "${APP_NAME}"
+VIAddVersionKey /LANG=2052 "ProductVersion" "${APP_VERSION}"
+VIAddVersionKey /LANG=2052 "CompanyName" "${APP_PUBLISHER}"
+VIAddVersionKey /LANG=2052 "FileDescription" "媒体矩阵安装程序"
+VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"
+VIAddVersionKey /LANG=2052 "Comments" "__BUILD_COMMENTS__"
+VIAddVersionKey /LANG=2052 "SpecialBuild" "__SPECIAL_BUILD__"
+VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyright (C) 2026 ${APP_PUBLISHER}"
+
+!define MUI_ABORTWARNING
+!define MUI_FINISHPAGE_RUN "$INSTDIR\GeoLoginAssistant.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "运行 ${APP_NAME}"
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "English"
+
+Section "媒体矩阵" SEC_MAIN
+  SectionIn RO
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "${APP_NAME} 仅支持 64 位 Windows。"
+    Abort
+  ${EndIf}
+
+  SetShellVarContext current
+  SetOutPath "$INSTDIR"
+  SetOverwrite on
+  File "__MAIN_EXECUTABLE__"
+  File "__SIDECAR_EXECUTABLE__"
+
+  ; Remove the bundled Chromium left by 0.1.6 and earlier releases. The
+  ; current release launches the user's installed Google Chrome instead.
+  RMDir /r "$INSTDIR\chromium"
+
+  SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ; Remove shortcuts from versions released before the product rename.
+  Delete "$SMPROGRAMS\Geo 登录助手\Geo 登录助手.lnk"
+  Delete "$SMPROGRAMS\Geo 登录助手\卸载 Geo 登录助手.lnk"
+  RMDir "$SMPROGRAMS\Geo 登录助手"
+  CreateDirectory "$SMPROGRAMS\${APP_NAME}"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\GeoLoginAssistant.exe" "" "$INSTDIR\GeoLoginAssistant.exe"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe"
+
+  WriteRegStr HKCU "${APP_REG_KEY}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL_REG_KEY}" "DisplayName" "${APP_NAME}"
+  WriteRegStr HKCU "${UNINSTALL_REG_KEY}" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "${UNINSTALL_REG_KEY}" "Publisher" "${APP_PUBLISHER}"
+  WriteRegStr HKCU "${UNINSTALL_REG_KEY}" "DisplayIcon" "$INSTDIR\GeoLoginAssistant.exe"
+  WriteRegStr HKCU "${UNINSTALL_REG_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
+  WriteRegStr HKCU "${UNINSTALL_REG_KEY}" "QuietUninstallString" "$\"$INSTDIR\Uninstall.exe$\" /S"
+  WriteRegDWORD HKCU "${UNINSTALL_REG_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL_REG_KEY}" "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+  SetShellVarContext current
+  Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${APP_NAME}"
+  Delete "$SMPROGRAMS\Geo 登录助手\Geo 登录助手.lnk"
+  Delete "$SMPROGRAMS\Geo 登录助手\卸载 Geo 登录助手.lnk"
+  RMDir "$SMPROGRAMS\Geo 登录助手"
+
+  RMDir /r "$INSTDIR\chromium"
+  Delete "$INSTDIR\geo-pybrowser-stdio.exe"
+  Delete "$INSTDIR\GeoLoginAssistant.exe"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+
+  DeleteRegKey HKCU "${UNINSTALL_REG_KEY}"
+  DeleteRegKey HKCU "${APP_REG_KEY}"
+SectionEnd

@@ -1,0 +1,124 @@
+{{- /* blocks/contact_map.html — 联系方式 + 地图。
+       Variant:
+         with_form   左信息 + 右地图(默认含表单链接到 #contact)
+         info_only   纯信息卡 + 地图,无表单 */ -}}
+{{- $title := prop .Props "title" "找到我们" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $addr := prop .Props "address" "" -}}
+{{- if eq $addr "" -}}{{- $addr = .Org.Address -}}{{- end -}}
+{{- $phone := prop .Props "phone" "" -}}
+{{- if eq $phone "" -}}{{- $phone = .Org.Phone -}}{{- end -}}
+{{- $email := prop .Props "email" "" -}}
+{{- if eq $email "" -}}{{- $email = .Org.Email -}}{{- end -}}
+{{- $hours := prop .Props "open_hours" "" -}}
+{{- if eq $hours "" -}}{{- $hours = .Org.Hours -}}{{- end -}}
+{{- $mapURL := prop .Props "map_embed_url" "" -}}
+{{- $lat := prop .Props "lat" "" -}}
+{{- $lng := prop .Props "lng" "" -}}
+{{- $zoom := prop .Props "zoom" "15" -}}
+{{- $variant := default "with_form" .Variant -}}
+<section class="g-cmap g-cmap--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-cmap__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-cmap__layout">
+      <div class="g-cmap__info">
+        {{- if $addr }}
+        <div class="g-cmap__row">
+          <div class="g-cmap__row-icon">📍</div>
+          <div>
+            <div class="g-cmap__row-label">地址</div>
+            <div class="g-cmap__row-value">{{ $addr }}</div>
+          </div>
+        </div>
+        {{- end }}
+        {{- if $phone }}
+        <div class="g-cmap__row">
+          <div class="g-cmap__row-icon">☎</div>
+          <div>
+            <div class="g-cmap__row-label">电话</div>
+            <div class="g-cmap__row-value"><a href="tel:{{ $phone }}">{{ $phone }}</a></div>
+          </div>
+        </div>
+        {{- end }}
+        {{- if $email }}
+        <div class="g-cmap__row">
+          <div class="g-cmap__row-icon">✉</div>
+          <div>
+            <div class="g-cmap__row-label">邮箱</div>
+            <div class="g-cmap__row-value"><a href="mailto:{{ $email }}">{{ $email }}</a></div>
+          </div>
+        </div>
+        {{- end }}
+        {{- if $hours }}
+        <div class="g-cmap__row">
+          <div class="g-cmap__row-icon">🕒</div>
+          <div>
+            <div class="g-cmap__row-label">营业时间</div>
+            <div class="g-cmap__row-value">{{ $hours }}</div>
+          </div>
+        </div>
+        {{- end }}
+        {{- if eq $variant "with_form" }}
+        <a class="g-btn g-cmap__cta" href="#contact">在线咨询</a>
+        {{- end }}
+      </div>
+      <div class="g-cmap__map">
+        {{- if and (ne $lat "") (ne $lng "") -}}
+        {{- /* 优先:填了经纬度 → 自托管 Leaflet 渲染交互式 OSM 地图。坐标走 data-* 属性(HTML 属性上下文,
+               html/template 自动转义防注入);初始化逻辑全在自托管 /cmap.js,模板里零内联 JS。 */ -}}
+        <div class="g-cmap__leaflet" data-lat="{{ $lat }}" data-lng="{{ $lng }}" data-zoom="{{ $zoom }}" data-label="{{ $addr }}"></div>
+        <script src="/cmap.js" defer></script>
+        {{- else if $mapURL -}}
+        {{- if or (hasPrefix $mapURL "https://uri.amap.com") (hasPrefix $mapURL "https://api.map.baidu.com") (hasPrefix $mapURL "https://map.baidu.com") -}}
+        <iframe src="{{ $mapURL }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" sandbox="allow-scripts allow-same-origin"></iframe>
+        {{- else -}}
+        {{- /* 兜底:当图片加载。若加载失败(多为误贴了普通地图网页链接)→ 隐藏坏图、显示提示,不再露 alt「位置地图」。 */ -}}
+        <img src="{{ $mapURL }}" alt="位置地图" loading="lazy" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+        <div class="g-cmap__map-placeholder" style="display:none">
+          <div class="g-cmap__map-placeholder-icon">🗺</div>
+          <div>地图图片加载失败。建议在区块设置里填写经纬度,自动显示内嵌地图</div>
+        </div>
+        {{- end -}}
+        {{- else -}}
+        <div class="g-cmap__map-placeholder">
+          <div class="g-cmap__map-placeholder-icon">🗺</div>
+          <div>填写经纬度即显示内嵌地图(OpenStreetMap);或粘贴可嵌入的高德 / 百度地图链接、静态地图图片 URL</div>
+        </div>
+        {{- end -}}
+      </div>
+    </div>
+  </div>
+</section>
+<style>
+.g-cmap { padding: 80px 0; background: var(--g-site-bg); }
+.g-cmap__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-cmap__head h2 { margin: 0 0 12px 0; }
+.g-cmap__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-cmap__layout { display: grid; grid-template-columns: 1fr 1.4fr; gap: 32px; align-items: stretch; }
+.g-cmap__info { background: var(--g-site-bg-subtle); border-radius: var(--g-site-radius-lg); padding: 28px; display: flex; flex-direction: column; gap: 18px; }
+.g-cmap__row { display: flex; gap: 14px; align-items: flex-start; }
+.g-cmap__row-icon { width: 32px; height: 32px; flex-shrink: 0; background: var(--g-site-bg); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.g-cmap__row-label { font-size: 12px; color: var(--g-site-text-muted); margin-bottom: 2px; }
+.g-cmap__row-value { font-size: 15px; color: var(--g-site-text); line-height: 1.55; }
+.g-cmap__row-value a { color: var(--g-site-primary); }
+.g-cmap__cta { margin-top: auto; align-self: flex-start; }
+.g-cmap__map { border-radius: var(--g-site-radius-lg); overflow: hidden; border: 1px solid var(--g-site-border); position: relative; min-height: 320px; background: var(--g-site-bg-subtle); }
+.g-cmap__map iframe,
+.g-cmap__map img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; object-fit: cover; }
+.g-cmap__leaflet { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.g-cmap__leaflet .leaflet-container { font: inherit; background: var(--g-site-bg-subtle); }
+.g-cmap__pin { background: transparent; border: 0; }
+.g-cmap__map-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; color: var(--g-site-text-muted); text-align: center; gap: 8px; font-size: 13px; }
+.g-cmap__map-placeholder-icon { font-size: 32px; opacity: 0.5; }
+
+.g-cmap--info_only .g-cmap__layout { grid-template-columns: 1fr 1.2fr; }
+
+@media (max-width: 768px) {
+  .g-cmap { padding: 56px 0; }
+  .g-cmap__layout { grid-template-columns: 1fr; }
+  .g-cmap__map { min-height: 240px; }
+}
+</style>

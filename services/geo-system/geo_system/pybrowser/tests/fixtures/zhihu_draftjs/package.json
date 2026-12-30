@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "name": "geo-zhihu-draftjs-fixture",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "esbuild editor.js --bundle --format=iife --define:global=globalThis --outfile=bundle.js"
+  },
+  "devDependencies": {
+    "draft-js": "0.11.7",
+    "esbuild": "0.25.12",
+    "react": "17.0.2",
+    "react-dom": "17.0.2"
+  }
+}

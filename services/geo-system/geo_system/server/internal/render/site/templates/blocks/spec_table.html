@@ -1,0 +1,58 @@
+{{- /* blocks/spec_table.html — 规格参数表。
+       groups [{name, rows:[{label, value}]}]
+       Variant:
+         default     分组堆叠(默认)
+         two_column  分组双栏 */ -}}
+{{- $title := prop .Props "title" "技术规格" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-spec g-spec--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-spec__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-spec__groups">
+      {{- range propList .Props "groups" }}
+      {{- if . }}
+      <div class="g-spec__group">
+        {{- with index . "name" }}<h3 class="g-spec__name">{{ . }}</h3>{{ end }}
+        <table class="g-spec__table">
+          {{- range propList . "rows" }}
+          {{- if . }}
+          <tr>
+            <th>{{ index . "label" }}</th>
+            <td>{{ index . "value" }}</td>
+          </tr>
+          {{- end }}
+          {{- end }}
+        </table>
+      </div>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-spec { padding: 80px 0; }
+.g-spec__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-spec__head h2 { margin: 0 0 12px 0; }
+.g-spec__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-spec__groups { display: grid; gap: 24px; max-width: 920px; margin: 0 auto; }
+.g-spec__group { background: var(--g-site-bg); border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius-lg); overflow: hidden; }
+.g-spec__name { background: var(--g-site-bg-subtle); padding: 14px 20px; margin: 0; font-size: 14px; color: var(--g-site-text); letter-spacing: 0.02em; }
+.g-spec__table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.g-spec__table th, .g-spec__table td { padding: 12px 20px; text-align: left; font-size: 14px; border-bottom: 1px solid var(--g-site-border); }
+.g-spec__table th { width: 200px; color: var(--g-site-text-muted); font-weight: 500; }
+.g-spec__table tr:last-child th, .g-spec__table tr:last-child td { border-bottom: none; }
+
+/* variant: two_column — 分组横向两列 */
+.g-spec--two_column .g-spec__groups { grid-template-columns: 1fr 1fr; max-width: 1080px; }
+
+@media (max-width: 768px) {
+  .g-spec { padding: 56px 0; }
+  .g-spec--two_column .g-spec__groups { grid-template-columns: 1fr; }
+  .g-spec__table th, .g-spec__table td { padding: 10px 14px; font-size: 13px; }
+  .g-spec__table th { width: 120px; }
+}
+</style>

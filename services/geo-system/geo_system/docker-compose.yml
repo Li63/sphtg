@@ -1,0 +1,69 @@
+# ─────────────────────────────────────────────────────────────
+# geo_system 本地测试环境（自带 MySQL + Redis）
+#
+# 首次启动：
+#   docker compose up -d
+#   → 打开 http://localhost:8200/admin/
+#   → 安装向导填写：
+#       DB 主机: mysql   端口: 3306   库名: yuanxujie_geo
+#       用户名: root     密码: geo_test_123
+#       Redis: redis:6379
+#   → 完成后自动重启进入完整模式
+# ─────────────────────────────────────────────────────────────
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: geo-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: geo_test_123
+      MYSQL_DATABASE: yuanxujie_geo
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --max_allowed_packet=64M
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: geo-redis
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  geo-server:
+    build: .
+    container_name: geo-server
+    environment:
+      GEO_ENTERPRISE_EXPIRY_WECOM_WEBHOOK: ${GEO_ENTERPRISE_EXPIRY_WECOM_WEBHOOK:-}
+      GEO_VIDEO_BRIDGE_SECRET: ${GEO_VIDEO_BRIDGE_SECRET:-}
+      GEO_VIDEO_WORKBENCH_URL: ${GEO_VIDEO_WORKBENCH_URL:-}
+    ports:
+      - "8200:8200"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./configs:/app/configs
+      - ./storage:/app/storage
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  redis_data:

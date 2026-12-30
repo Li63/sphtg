@@ -1,0 +1,90 @@
+{{- /* blocks/product_grid.html — 商品网格(电商品牌官网用)。
+       Props:
+         title, subtitle
+         columns (3/4/5)
+         products [{cover, name, price, original_price, badge, tag, link}]
+       Variant:
+         default          卡片 + 悬浮抬起(默认)
+         bordered         无阴影硬边框,适合极简品牌
+         with_quick_add   底部"加购"按钮 + hover 展示(简单冲动消费品) */ -}}
+{{- $title := prop .Props "title" "热销商品" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $cols := prop .Props "columns" "4" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-prod g-prod--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-prod__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-prod__grid g-prod__grid--{{ $cols }}">
+      {{- range propList .Props "products" }}
+      {{- if . }}
+      {{- $it := . -}}
+      {{- $link := index . "link" -}}
+      {{ if $link }}<a href="{{ siteLink (printf "%v" $link) $.RouteBase }}" class="g-prod__card">{{ else }}<div class="g-prod__card">{{ end }}
+        <div class="g-prod__cover">
+          {{- with index . "cover" }}<img src="{{ . }}" alt="{{ index $it "name" }}" loading="lazy" decoding="async">{{ end }}
+          {{- with index . "badge" }}<span class="g-prod__badge">{{ . }}</span>{{ end }}
+        </div>
+        <div class="g-prod__body">
+          {{- with index . "tag" }}<div class="g-prod__tag">{{ . }}</div>{{ end }}
+          <div class="g-prod__name">{{ index . "name" }}</div>
+          <div class="g-prod__price-row">
+            {{- with index . "price" }}<span class="g-prod__price">¥{{ . }}</span>{{ end }}
+            {{- with index . "original_price" }}<span class="g-prod__orig">¥{{ . }}</span>{{ end }}
+          </div>
+        </div>
+        {{- if eq $variant "with_quick_add" -}}
+        <div class="g-prod__quick">加入购物车</div>
+        {{- end -}}
+      {{ if $link }}</a>{{ else }}</div>{{ end }}
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-prod { padding: 80px 0; }
+.g-prod__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-prod__head h2 { margin: 0 0 12px 0; }
+.g-prod__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-prod__grid { display: grid; gap: 18px; }
+.g-prod__grid--3 { grid-template-columns: repeat(3, 1fr); }
+.g-prod__grid--4 { grid-template-columns: repeat(4, 1fr); }
+.g-prod__grid--5 { grid-template-columns: repeat(5, 1fr); }
+.g-prod__card { background: var(--g-site-bg); border-radius: var(--g-site-radius-lg); overflow: hidden; border: 1px solid var(--g-site-border); transition: all .15s; color: var(--g-site-text); display: block; position: relative; }
+.g-prod__card:hover { box-shadow: var(--g-site-shadow); transform: translateY(-3px); }
+.g-prod__cover { aspect-ratio: 1; background: var(--g-site-bg-subtle); position: relative; overflow: hidden; }
+.g-prod__cover img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .3s; }
+.g-prod__card:hover .g-prod__cover img { transform: scale(1.04); }
+.g-prod__badge { position: absolute; top: 8px; right: 8px; background: var(--g-site-primary); color: var(--g-site-primary-text); font-size: 10px; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+.g-prod__body { padding: 12px 14px 14px; }
+.g-prod__tag { font-size: 11px; color: var(--g-site-primary); font-weight: 600; margin-bottom: 4px; letter-spacing: 0.04em; }
+.g-prod__name { font-size: 14px; line-height: 1.4; margin-bottom: 8px; min-height: 38px; }
+.g-prod__price-row { display: flex; align-items: baseline; gap: 8px; }
+.g-prod__price { color: var(--g-site-primary); font-weight: 700; font-size: 17px; }
+.g-prod__orig { color: var(--g-site-text-muted); text-decoration: line-through; font-size: 12px; }
+
+/* variant: bordered — 极简边框,无阴影 */
+.g-prod--bordered .g-prod__card { box-shadow: none !important; border: 1px solid var(--g-site-border); border-radius: 0; }
+.g-prod--bordered .g-prod__card:hover { transform: none; border-color: var(--g-site-primary); }
+
+/* variant: with_quick_add — hover 底部冒出加购按钮 */
+.g-prod--with_quick_add .g-prod__quick {
+  position: absolute; left: 0; right: 0; bottom: -42px;
+  height: 40px; line-height: 40px; text-align: center;
+  background: var(--g-site-primary); color: var(--g-site-primary-text);
+  font-weight: 600; font-size: 13px; letter-spacing: 0.04em;
+  transition: bottom .2s;
+}
+.g-prod--with_quick_add .g-prod__card:hover .g-prod__quick { bottom: 0; }
+.g-prod--with_quick_add .g-prod__card { overflow: hidden; }
+
+@media (max-width: 768px) {
+  .g-prod__grid--3, .g-prod__grid--4, .g-prod__grid--5 { grid-template-columns: repeat(2, 1fr); }
+  .g-prod { padding: 56px 0; }
+  /* 移动端隐藏 hover quick add,因为 mobile 无 hover 状态 */
+  .g-prod--with_quick_add .g-prod__quick { display: none; }
+}
+</style>

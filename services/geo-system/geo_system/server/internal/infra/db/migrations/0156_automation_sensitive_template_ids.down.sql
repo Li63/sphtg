@@ -1,0 +1,1 @@
+ALTER TABLE automation_templates DROP COLUMN sensitive_template_ids;

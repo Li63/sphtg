@@ -1,0 +1,21 @@
+CREATE TABLE `desktop_publish_dry_runs` (
+  `id` CHAR(36) NOT NULL,
+  `tenant_id` BIGINT NOT NULL,
+  `account_id` BIGINT NOT NULL,
+  `article_id` BIGINT NOT NULL,
+  `device_id` CHAR(36) NOT NULL,
+  `platform_code` VARCHAR(40) NOT NULL,
+  `client_version` VARCHAR(40) NOT NULL,
+  `declare_ai_generated` TINYINT(1) NOT NULL DEFAULT 0,
+  `snapshot_digest` CHAR(64) NOT NULL,
+  `status` VARCHAR(16) NOT NULL,
+  `platform_post_id` VARCHAR(16) NOT NULL DEFAULT '',
+  `opened_editor` TINYINT(1) NOT NULL DEFAULT 0,
+  `checkpoint_requested` TINYINT(1) NOT NULL DEFAULT 0,
+  `expires_at` DATETIME(3) NOT NULL,
+  `completed_at` DATETIME(3) NULL,
+  `created_at` DATETIME(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_desktop_dry_run_target` (`tenant_id`, `account_id`, `article_id`, `platform_code`, `completed_at`),
+  KEY `idx_desktop_dry_run_expiry` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

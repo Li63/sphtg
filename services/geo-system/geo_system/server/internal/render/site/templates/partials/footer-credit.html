@@ -1,0 +1,53 @@
+{{- /* partials/footer-credit.html — 站点底部备案号(ICP / 公安网备)。
+       白标:企业 AI 官网完全归属企业,页脚不展示任何「Powered by …」平台/SaaS 署名水印。
+       .Filing 由 siterender handler 按访问域名归属解析后注入(企业自有域名→企业备案、
+       代理白标域名→代理备案、平台默认域名→平台备案);为 nil 时整块不展示。
+       链接由后端 buildFiling 预生成:ICP 链工信部、公安网备从号里抽数字链公安查询页;
+       链接为空(号缺数字)时降级为纯文字。 */ -}}
+{{- if .Filing }}
+<div class="g-filing">
+  {{- if .Filing.ICP }}
+  {{- if .Filing.ICPLink }}
+  <a class="g-filing__item" href="{{ .Filing.ICPLink }}" target="_blank" rel="noopener nofollow">{{ .Filing.ICP }}</a>
+  {{- else }}
+  <span class="g-filing__item">{{ .Filing.ICP }}</span>
+  {{- end }}
+  {{- end }}
+  {{- if .Filing.Gongan }}
+  {{- if .Filing.GonganLink }}
+  <a class="g-filing__item g-filing__gongan" href="{{ .Filing.GonganLink }}" target="_blank" rel="noopener nofollow">
+    <img class="g-filing__badge" src="/ghs.png" width="14" height="14" alt="公安备案" loading="lazy" decoding="async">
+    <span>{{ .Filing.Gongan }}</span>
+  </a>
+  {{- else }}
+  <span class="g-filing__item g-filing__gongan">
+    <img class="g-filing__badge" src="/ghs.png" width="14" height="14" alt="公安备案" loading="lazy" decoding="async">
+    <span>{{ .Filing.Gongan }}</span>
+  </span>
+  {{- end }}
+  {{- end }}
+</div>
+{{- end }}
+<style>
+.g-filing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 18px;
+  padding: 24px 16px;
+  font-size: 12px;
+  color: var(--g-site-text-muted);
+  background: var(--g-site-bg-subtle);
+  border-top: 1px solid var(--g-site-border);
+}
+.g-filing__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--g-site-text-muted);
+  text-decoration: none;
+}
+a.g-filing__item:hover { color: var(--g-site-primary); }
+.g-filing__badge { flex-shrink: 0; vertical-align: middle; }
+</style>

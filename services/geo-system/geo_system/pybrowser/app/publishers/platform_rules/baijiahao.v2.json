@@ -1,0 +1,101 @@
+{
+  "schema_version": 2,
+  "platform": "baijiahao",
+  "rules_version": "v2.20261209.1",
+  "status": "active",
+  "routes": {
+    "editor_path": "/builder/rc/edit?type=news",
+    "settings_path": "/builder/rc/settings/accountSet"
+  },
+  "timeouts": {
+    "navigation_s": 30,
+    "field_s": 25,
+    "upload_s": 60,
+    "post_submit_observation_s": 60
+  },
+  "steps": {
+    "required_steps": [
+      "title",
+      "body",
+      "cover",
+      "draft_save",
+      "submit",
+      "confirm"
+    ],
+    "optional_steps": [
+      "declaration"
+    ],
+    "on_optional_failure": "log_diagnostic"
+  },
+  "selectors": {
+    "title": [
+      "[data-testid=\"news-title-input\"] [contenteditable=\"true\"]",
+      "[class*=\"FeEditorApp-\"] [contenteditable=\"true\"]"
+    ],
+    "body": [
+      "body.view[contenteditable=\"true\"]",
+      "body.view"
+    ],
+    "cover": [
+      "#bjhNewsCover",
+      "input[type=\"file\"][accept*=\"image\"]"
+    ],
+    "draft_save": [
+      "button:has-text(\"存草稿\")",
+      "[role=\"button\"]:has-text(\"存草稿\")"
+    ],
+    "submit": [
+      "button[data-testid=\"publish-btn\"]",
+      "button:has-text(\"发布\")"
+    ],
+    "confirm": [
+      "[role=\"dialog\"] button:has-text(\"确认发布\")",
+      ".cheetah-modal button:has-text(\"继续发布\")",
+      ".ant-modal button:has-text(\"确定发布\")"
+    ]
+  },
+  "labels": {
+    "title": [
+      "请输入标题",
+      "标题"
+    ],
+    "body": [
+      "请输入正文",
+      "正文"
+    ],
+    "cover": [
+      "选择封面",
+      "上传封面",
+      "更换",
+      "更换封面"
+    ],
+    "draft_save": [
+      "存草稿",
+      "保存草稿"
+    ],
+    "submit": [
+      "发布",
+      "提交发布"
+    ],
+    "confirm": [
+      "确认发布",
+      "继续发布",
+      "确定发布"
+    ]
+  },
+  "policies": {
+    "accept_review_pending_as_success": true,
+    "strict_structure_readback": false
+  },
+  "platform_specific": {
+    "title_max_len": 64,
+    "body_iframe_selector": "iframe#ueditor_0",
+    "allow_native_paste_fallback": true,
+    "publish_api_path_keywords": [
+      "publish",
+      "submit",
+      "commit",
+      "/pcui/article/save"
+    ]
+  }
+}

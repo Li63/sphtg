@@ -1,0 +1,110 @@
+{{- /* blocks/testimonial_list.html — 客户证言列表。
+       Props: title, subtitle, items [{quote, name, role, company, avatar}]
+       Variant:
+         default      多卡片网格(SaaS/B2B 用)
+         single_quote 单条大引用(高客单/转化页,聚焦一个最强证言)
+         card_grid    带边框 + 大头像(医美/律所/教育) */ -}}
+{{- $title := prop .Props "title" "客户怎么说" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-test g-test--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-test__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    {{- if eq $variant "single_quote" -}}
+    {{- $items := propList .Props "items" -}}
+    {{- if $items -}}
+    {{- $first := index $items 0 -}}
+    <figure class="g-test__single">
+      <div class="g-test__single-mark" aria-hidden="true">"</div>
+      <blockquote>{{ index $first "quote" }}</blockquote>
+      <figcaption>
+        {{- $av := index $first "avatar" -}}
+        {{- if $av }}<img class="g-test__avatar" src="{{ $av }}" alt="{{ index $first "name" }}" loading="lazy" decoding="async">{{ end }}
+        <div class="g-test__who">
+          <div class="g-test__name">{{ index $first "name" }}</div>
+          <div class="g-test__role">
+            {{- with index $first "role" }}{{ . }}{{ end -}}
+            {{- with index $first "company" }}{{ if (index $first "role") }} · {{ end }}{{ . }}{{ end -}}
+          </div>
+        </div>
+      </figcaption>
+    </figure>
+    {{- end -}}
+    {{- else -}}
+    <div class="g-test__grid">
+      {{- range $t := propList .Props "items" }}
+      {{- if . }}
+      <figure class="g-test__card">
+        <blockquote>"{{ index $t "quote" }}"</blockquote>
+        <figcaption>
+          {{- $av := index $t "avatar" -}}
+          {{- if $av }}<img class="g-test__avatar" src="{{ $av }}" alt="{{ index $t "name" }}" loading="lazy" decoding="async">{{ end }}
+          <div class="g-test__who">
+            <div class="g-test__name">{{ index $t "name" }}</div>
+            <div class="g-test__role">
+              {{- with index $t "role" }}{{ . }}{{ end -}}
+              {{- with index $t "company" }}{{ if (index $t "role") }} · {{ end }}{{ . }}{{ end -}}
+            </div>
+          </div>
+        </figcaption>
+      </figure>
+      {{- end }}
+      {{- end }}
+    </div>
+    {{- end -}}
+  </div>
+</section>
+<style>
+.g-test { padding: 80px 0; }
+.g-test__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-test__head h2 { margin: 0 0 12px 0; }
+.g-test__head p { color: var(--g-site-text-muted); margin: 0; font-size: 17px; }
+.g-test__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+.g-test__card { margin: 0; padding: 28px; background: var(--g-site-bg-subtle); border-radius: var(--g-site-radius-lg); }
+.g-test__card blockquote { margin: 0 0 20px 0; font-size: 16px; line-height: 1.7; color: var(--g-site-text); }
+.g-test__card figcaption { display: flex; gap: 12px; align-items: center; }
+.g-test__avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex-shrink: 0; aspect-ratio: 1; }
+.g-test__name { font-weight: 600; font-size: 14px; }
+.g-test__role { color: var(--g-site-text-muted); font-size: 13px; }
+
+/* variant: single_quote — 大字引用 + 大头像,聚焦最强一条 */
+.g-test--single_quote { background: var(--g-site-bg-subtle); }
+.g-test--single_quote .g-test__single {
+  max-width: 880px; margin: 0 auto; text-align: center; position: relative;
+  padding: 56px 32px 40px;
+}
+.g-test--single_quote .g-test__single-mark {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  font-size: 120px; line-height: 1; color: var(--g-site-primary);
+  opacity: 0.18; font-family: Georgia, serif;
+}
+.g-test--single_quote .g-test__single blockquote {
+  font-size: 24px; line-height: 1.55; margin: 0 0 32px 0; color: var(--g-site-text); font-weight: 500;
+}
+.g-test--single_quote .g-test__single figcaption {
+  display: flex; align-items: center; gap: 14px; justify-content: center;
+}
+.g-test--single_quote .g-test__avatar { width: 64px; height: 64px; }
+.g-test--single_quote .g-test__name { font-size: 16px; }
+
+/* variant: card_grid — 带边框 + 加大头像 */
+.g-test--card_grid .g-test__card {
+  background: var(--g-site-bg); border: 1px solid var(--g-site-border);
+  padding: 32px 28px; box-shadow: none; transition: box-shadow .2s;
+}
+.g-test--card_grid .g-test__card:hover { box-shadow: var(--g-site-shadow); }
+.g-test--card_grid .g-test__avatar { width: 56px; height: 56px; }
+.g-test--card_grid .g-test__card blockquote::before {
+  content: '"'; color: var(--g-site-primary); font-size: 40px; line-height: 0;
+  vertical-align: -15px; margin-right: 4px; font-family: Georgia, serif;
+}
+
+@media (max-width: 768px) {
+  .g-test { padding: 56px 0; }
+  .g-test--single_quote .g-test__single blockquote { font-size: 18px; }
+  .g-test--single_quote .g-test__single { padding-top: 40px; }
+}
+</style>

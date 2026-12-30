@@ -1,0 +1,20 @@
+CREATE TABLE `article_short_video_scripts` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `tenant_id` BIGINT UNSIGNED NOT NULL,
+  `article_id` BIGINT UNSIGNED NOT NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'generating' COMMENT 'generating/ready/failed',
+  `title` VARCHAR(200) NOT NULL DEFAULT '',
+  `tags` JSON NULL,
+  `description` VARCHAR(500) NOT NULL DEFAULT '',
+  `body` MEDIUMTEXT NOT NULL,
+  `bill_ref_id` BIGINT NOT NULL DEFAULT 0,
+  `last_error` VARCHAR(500) NOT NULL DEFAULT '',
+  `generated_by` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `updated_by` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `generated_at` DATETIME(3) NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_article_short_video_scripts_article` (`tenant_id`, `article_id`),
+  KEY `idx_article_short_video_scripts_status` (`tenant_id`, `status`, `updated_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='文章派生短视频文案';

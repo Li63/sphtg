@@ -1,0 +1,95 @@
+{{- /* blocks/factory_showcase.html — 工厂 / 实力展示(制造业)。
+       Props: title, subtitle, images [{url, caption}], specs [{label, value}], video_url
+       Variant:
+         default     图片大网格 + 规格在下
+         spec_first  规格在左 + 图片在右(更突出能力数字) */ -}}
+{{- $title := prop .Props "title" "实力工厂" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $video := prop .Props "video_url" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-fact g-fact--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-fact__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-fact__layout">
+      {{- $images := propList .Props "images" -}}
+      {{- if $images -}}
+      <div class="g-fact__gallery">
+        {{- range $i, $img := $images -}}
+        {{- if $img -}}
+        <figure class="g-fact__img{{ if eq $i 0 }} g-fact__img--feature{{ end }}">
+          <img src="{{ index $img "url" }}" alt="{{ index $img "caption" }}" loading="lazy" decoding="async">
+          {{- with index $img "caption" }}<figcaption>{{ . }}</figcaption>{{ end }}
+        </figure>
+        {{- end -}}
+        {{- end -}}
+      </div>
+      {{- end -}}
+      {{- $specs := propList .Props "specs" -}}
+      {{- if $specs -}}
+      <div class="g-fact__specs">
+        {{- range $specs -}}
+        {{- if . -}}
+        <div class="g-fact__spec">
+          <div class="g-fact__spec-val">{{ index . "value" }}</div>
+          <div class="g-fact__spec-lbl">{{ index . "label" }}</div>
+        </div>
+        {{- end -}}
+        {{- end -}}
+      </div>
+      {{- end -}}
+    </div>
+    {{- if $video -}}
+      {{- if or (contains $video "youtube.com/embed") (contains $video "player.bilibili.com") (contains $video "player.vimeo.com") -}}
+      <div class="g-fact__video">
+        <iframe src="{{ $video }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen sandbox="allow-scripts allow-same-origin allow-presentation"></iframe>
+      </div>
+      {{- else if or (hasSuffix $video ".mp4") (hasSuffix $video ".webm") -}}
+      <div class="g-fact__video">
+        <video controls preload="metadata"><source src="{{ $video }}">不支持播放</video>
+      </div>
+      {{- else -}}
+      {{- /* URL 非嵌入/直链格式(如 youtube.com/watch?v= 分享链接):不渲染空黑框,降级为可点击外链 */ -}}
+      <div class="g-fact__video-link"><a href="{{ siteLink $video $.RouteBase }}" target="_blank" rel="noopener">▶ 观看视频</a></div>
+      {{- end -}}
+    {{- end -}}
+  </div>
+</section>
+<style>
+.g-fact { padding: 80px 0; background: var(--g-site-bg-subtle); }
+.g-fact__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-fact__head h2 { margin: 0 0 12px 0; }
+.g-fact__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-fact__gallery { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 14px; margin-bottom: 32px; }
+.g-fact__img { margin: 0; border-radius: var(--g-site-radius-lg); overflow: hidden; background: var(--g-site-bg); position: relative; aspect-ratio: 1; }
+.g-fact__img--feature { grid-row: span 2; aspect-ratio: auto; }
+.g-fact__img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g-fact__img figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px; background: linear-gradient(180deg, transparent, rgba(0,0,0,.65)); color: #fff; font-size: 12px; }
+.g-fact__specs {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 24px; padding: 32px;
+  background: var(--g-site-bg); border-radius: var(--g-site-radius-lg);
+  margin-bottom: 24px;
+}
+.g-fact__spec { text-align: center; }
+.g-fact__spec-val { font-size: 32px; font-weight: 800; color: var(--g-site-primary); letter-spacing: -0.02em; line-height: 1.1; }
+.g-fact__spec-lbl { font-size: 13px; color: var(--g-site-text-muted); margin-top: 4px; }
+.g-fact__video { aspect-ratio: 16/9; max-width: 900px; margin: 0 auto; border-radius: var(--g-site-radius-lg); overflow: hidden; background: var(--g-site-bg-dark, #0f172a); position: relative; }
+.g-fact__video iframe, .g-fact__video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.g-fact__video-link { text-align: center; margin: 8px auto 0; }
+.g-fact__video-link a { display: inline-block; padding: 10px 22px; border-radius: 999px; background: var(--g-site-primary); color: var(--g-site-primary-text, #fff); font-size: 14px; font-weight: 600; text-decoration: none; }
+
+/* variant: spec_first — specs 在左、gallery 在右(用 order 调整视觉顺序;DOM 顺序仍是 gallery 先) */
+.g-fact--spec_first .g-fact__layout { display: grid; grid-template-columns: 1.4fr 1fr; gap: 32px; align-items: stretch; margin-bottom: 24px; }
+.g-fact--spec_first .g-fact__gallery { order: 2; grid-template-columns: 1fr; margin-bottom: 0; }
+.g-fact--spec_first .g-fact__specs { order: 1; grid-template-columns: 1fr; margin-bottom: 0; align-content: center; }
+
+@media (max-width: 768px) {
+  .g-fact { padding: 56px 0; }
+  .g-fact__gallery { grid-template-columns: 1fr 1fr; }
+  .g-fact__img--feature { grid-row: auto; }
+  .g-fact--spec_first .g-fact__layout { grid-template-columns: 1fr; }
+}
+</style>

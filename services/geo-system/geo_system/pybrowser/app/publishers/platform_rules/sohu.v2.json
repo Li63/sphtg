@@ -1,0 +1,114 @@
+{
+  "schema_version": 2,
+  "platform": "sohu",
+  "rules_version": "v2.20261209.1",
+  "status": "active",
+  "routes": {
+    "editor_path": "/mpfe/v4/contentManagement/news/addarticle?contentStatus=1",
+    "manage_path": "/mpfe/v4/contentManagement/first/page"
+  },
+  "timeouts": {
+    "navigation_s": 30,
+    "field_s": 20,
+    "upload_s": 60,
+    "post_submit_observation_s": 90
+  },
+  "steps": {
+    "required_steps": [
+      "management_entry",
+      "title",
+      "body",
+      "submit"
+    ],
+    "optional_steps": [
+      "summary",
+      "cover",
+      "declaration",
+      "confirm"
+    ],
+    "on_optional_failure": "log_diagnostic"
+  },
+  "selectors": {
+    "management_entry": [
+      "button[report-attr*=\"content-button-publish\"]",
+      "a[href*=\"news/addarticle\"]",
+      "a[href*=\"contentManagement/news/addarticle\"]"
+    ],
+    "title": [
+      "input[placeholder*=\"请输入标题\"]:visible",
+      "textarea[placeholder*=\"请输入标题\"]:visible",
+      "[contenteditable=\"true\"][data-placeholder*=\"请输入标题\"]:visible",
+      "[contenteditable=\"true\"][aria-label*=\"标题\"]:visible"
+    ],
+    "body": [
+      ".ql-editor[contenteditable=\"true\"]:visible"
+    ],
+    "summary": [
+      "textarea.abstract-main-textarea:visible",
+      "textarea[placeholder*=\"摘要\"]:visible"
+    ],
+    "cover": [
+      ".cover-button:visible",
+      "input#new-file[type=\"file\"]"
+    ],
+    "declaration": [
+      "label:has-text(\"无需声明\")",
+      "label:has-text(\"含有AI生成内容\")"
+    ],
+    "submit": [
+      "li[report-attr*=\"content-button-commit\"]:not([report-attr*=\"commitdraft\"]):visible"
+    ],
+    "confirm": [
+      "button:has-text(\"确认发布\"):visible",
+      "button:has-text(\"确定发布\"):visible",
+      "button:has-text(\"继续发布\"):visible"
+    ]
+  },
+  "labels": {
+    "management_entry": [
+      "发布内容",
+      "发布文章",
+      "写文章",
+      "创作文章"
+    ],
+    "title": [
+      "请输入标题"
+    ],
+    "body": [
+      "正文"
+    ],
+    "summary": [
+      "摘要"
+    ],
+    "cover": [
+      "上传图片",
+      "编辑封面",
+      "本地上传",
+      "确定"
+    ],
+    "declaration": [
+      "无需声明",
+      "含有AI生成内容"
+    ],
+    "submit": [
+      "发布"
+    ],
+    "confirm": [
+      "确认发布",
+      "确定发布",
+      "继续发布"
+    ]
+  },
+  "policies": {
+    "accept_review_pending_as_success": true,
+    "dismiss_overlays_before_submit": true
+  },
+  "platform_specific": {
+    "title_min_len": 5,
+    "title_max_len": 72,
+    "management_list_max_rows": 100,
+    "review_pending_status_selectors": [
+      ".status-text-2"
+    ]
+  }
+}

@@ -1,0 +1,156 @@
+{{- /* blocks/contact_form.html — 留资表单。
+       Props:
+         title, subtitle, submit_label, success_message,
+         goal_id (绑定 conversion_goal),
+         map_embed_url (with_map variant 用)
+       表单提交目标:POST /api/v1/public/sites/{site.slug}/lead
+       含 honeypot 字段 _t 防机器人。
+       Variant:
+         default       完整表单(姓名/手机/邮箱/留言,默认)
+         with_map      左表单 + 右地图,本地服务/连锁/医美
+         single_field  极简:仅手机号 + 提交按钮(落地页转化) */ -}}
+{{- $title := prop .Props "title" "联系我们" -}}
+{{- $sub := prop .Props "subtitle" "留下联系方式,我们尽快回复" -}}
+{{- $btn := prop .Props "submit_label" "提交" -}}
+{{- $okMsg := prop .Props "success_message" "已收到您的留言,我们尽快联系您" -}}
+{{- $variant := default "default" .Variant -}}
+{{- $mapURL := prop .Props "map_embed_url" "" -}}
+{{- /* with_map 变体但没填地图 URL → 降级为 default,避免两列网格右半空白、表单挤在左半屏 */ -}}
+{{- if and (eq $variant "with_map") (eq $mapURL "") }}{{ $variant = "default" }}{{ end -}}
+<section class="g-form g-form--{{ $variant }}" id="contact">
+  <div class="g-container">
+    <header class="g-form__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-form__layout">
+      <form class="g-form__box" data-site="{{ .Site.Slug }}" data-goal="{{ prop .Props "goal_id" "0" }}" data-ok="{{ $okMsg }}">
+        {{- if eq $variant "single_field" -}}
+        <label class="g-form__row g-form__row--inline">
+          <input name="phone" type="tel" required maxlength="40" placeholder="请输入手机号">
+          <button type="submit" class="g-btn g-form__submit g-form__submit--inline">{{ $btn }}</button>
+        </label>
+        {{- else -}}
+        <label class="g-form__row">
+          <span>姓名</span>
+          <input name="name" type="text" required maxlength="80" placeholder="请填写您的姓名">
+        </label>
+        <div class="g-form__row2">
+          <label>
+            <span>手机</span>
+            <input name="phone" type="tel" maxlength="40" placeholder="选填">
+          </label>
+          <label>
+            <span>邮箱</span>
+            <input name="email" type="email" maxlength="120" placeholder="选填">
+          </label>
+        </div>
+        <label class="g-form__row">
+          <span>需求 / 留言</span>
+          <textarea name="message" required maxlength="1000" rows="4" placeholder="一句话告诉我们您的需求"></textarea>
+        </label>
+        <button type="submit" class="g-btn g-form__submit">{{ $btn }}</button>
+        {{- end -}}
+        <input type="text" name="_t" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;opacity:0;">
+        <div class="g-form__msg" data-state=""></div>
+      </form>
+      {{- if and (eq $variant "with_map") $mapURL -}}
+      <div class="g-form__map">
+        {{- /* 简化策略:URL 含已知地图域 → iframe;其余视作静态图 URL */ -}}
+        {{- if or (hasPrefix $mapURL "https://uri.amap.com") (hasPrefix $mapURL "https://api.map.baidu.com") (hasPrefix $mapURL "https://map.baidu.com") -}}
+        <iframe src="{{ $mapURL }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" sandbox="allow-scripts allow-same-origin"></iframe>
+        {{- else -}}
+        <img src="{{ $mapURL }}" alt="位置地图" loading="lazy" decoding="async">
+        {{- end -}}
+        {{- if or .Org.Address .Org.Phone .Org.Hours -}}
+        <div class="g-form__map-info">
+          {{- with .Org.Address }}<div class="g-form__map-row"><span>地址</span><b>{{ . }}</b></div>{{ end }}
+          {{- with .Org.Phone }}<div class="g-form__map-row"><span>电话</span><b><a href="tel:{{ . }}">{{ . }}</a></b></div>{{ end }}
+          {{- with .Org.Hours }}<div class="g-form__map-row"><span>营业</span><b>{{ . }}</b></div>{{ end }}
+        </div>
+        {{- end -}}
+      </div>
+      {{- end -}}
+    </div>
+  </div>
+</section>
+<script>
+(function(){
+  var section = document.currentScript.previousElementSibling;
+  if (!section) return;
+  var f = section.querySelector('.g-form__box');
+  if (!f) return;
+  f.addEventListener('submit', function(e){
+    e.preventDefault();
+    var fd = new FormData(f);
+    var payload = {};
+    fd.forEach(function(v,k){ payload[k] = v; });
+    payload.goal_id = parseInt(f.dataset.goal || '0', 10) || 0;
+    payload.page_path = location.pathname;
+    var btn = f.querySelector('.g-form__submit');
+    var msg = f.querySelector('.g-form__msg');
+    btn.disabled = true;
+    msg.dataset.state = 'pending';
+    msg.textContent = '提交中...';
+    fetch('/api/v1/public/sites/' + encodeURIComponent(f.dataset.site) + '/lead', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function(r){ return r.json().catch(function(){ return {}; }); })
+      .then(function(d){
+        if (d && d.ok) {
+          msg.dataset.state = 'ok'; msg.textContent = f.dataset.ok || '已提交';
+          f.reset();
+        } else {
+          msg.dataset.state = 'err'; msg.textContent = (d && d.error) || '提交失败,请稍后重试';
+        }
+      })
+      .catch(function(){ msg.dataset.state='err'; msg.textContent='网络异常,请重试'; })
+      .finally(function(){ btn.disabled = false; });
+  });
+})();
+</script>
+<style>
+.g-form { padding: 80px 0; background: var(--g-site-bg-subtle); }
+.g-form__head { text-align: center; max-width: 640px; margin: 0 auto 40px; }
+.g-form__head h2 { margin: 0 0 12px 0; }
+.g-form__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-form__layout { max-width: 640px; margin: 0 auto; }
+.g-form__box { background: var(--g-site-bg); padding: 32px; border-radius: var(--g-site-radius-lg); border: 1px solid var(--g-site-border); position: relative; }
+.g-form__row, .g-form__row2 label { display: block; margin-bottom: 16px; }
+.g-form__row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.g-form__box span { display: block; font-size: 13px; color: var(--g-site-text-muted); margin-bottom: 6px; font-weight: 500; }
+.g-form__box input, .g-form__box textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius); background: var(--g-site-bg); font-family: inherit; font-size: 15px; color: var(--g-site-text); }
+.g-form__box input:focus, .g-form__box textarea:focus { outline: 2px solid var(--g-site-primary); border-color: var(--g-site-primary); }
+.g-form__submit { width: 100%; padding: 14px; margin-top: 8px; }
+.g-form__msg { margin-top: 12px; font-size: 14px; min-height: 22px; }
+.g-form__msg[data-state='ok'] { color: #059669; }
+.g-form__msg[data-state='err'] { color: #dc2626; }
+
+/* variant: with_map — 表单 + 地图并排 */
+.g-form--with_map .g-form__layout { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; max-width: 1120px; align-items: stretch; }
+.g-form--with_map .g-form__box { margin: 0; }
+.g-form__map { background: var(--g-site-bg); border-radius: var(--g-site-radius-lg); border: 1px solid var(--g-site-border); overflow: hidden; display: flex; flex-direction: column; }
+.g-form__map iframe { width: 100%; flex: 1; min-height: 280px; border: 0; display: block; }
+.g-form__map > img { width: 100%; flex: 1; aspect-ratio: 4/3; object-fit: cover; display: block; }
+.g-form__map-info { padding: 20px 24px; border-top: 1px solid var(--g-site-border); }
+.g-form__map-row { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; font-size: 14px; }
+.g-form__map-row span { width: 44px; flex: 0 0 44px; color: var(--g-site-text-muted); font-size: 13px; }
+.g-form__map-row b { font-weight: 500; color: var(--g-site-text); }
+.g-form__map-row a { color: var(--g-site-primary); }
+
+/* variant: single_field — 极简一行 */
+.g-form--single_field .g-form__layout { max-width: 540px; }
+.g-form--single_field .g-form__box { padding: 12px; }
+.g-form__row--inline { display: flex; gap: 8px; margin-bottom: 0; }
+.g-form__row--inline input { flex: 1; height: 48px; padding: 0 16px; }
+.g-form__submit--inline { width: auto; min-width: 110px; margin-top: 0; padding: 0 22px; height: 48px; flex: 0 0 auto; }
+
+@media (max-width: 768px) {
+  .g-form__row2 { grid-template-columns: 1fr; }
+  .g-form__box { padding: 24px; }
+  .g-form--with_map .g-form__layout { grid-template-columns: 1fr; }
+  .g-form__row--inline { flex-direction: column; }
+  .g-form__submit--inline { width: 100%; }
+}
+</style>

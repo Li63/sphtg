@@ -1,0 +1,98 @@
+{{- /* blocks/feature_grid.html — 特性 N 列网格。
+       Props:
+         title, subtitle
+         features [{icon (emoji 或 url), title, desc}]
+         columns (2/3/4,默认 3)
+       Variant:
+         default          卡片 + 边框 + hover 抬起(SaaS/咨询)
+         icon_cards       大图标 + 圆形彩色背景(医美/教育/儿童类)
+         numbered_steps   01/02/03 编号 + 时间线感(咨询/培训/律所流程)
+         bordered_compact 紧凑卡片 + 细线分隔(技术/工业/工程) */ -}}
+{{- $title := prop .Props "title" "为什么选择我们" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $cols := prop .Props "columns" "3" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-feat g-feat--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-feat__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-feat__grid g-feat__grid--{{ $cols }}">
+      {{- range $i, $f := propList .Props "features" }}
+      {{- if $f }}
+      <div class="g-feat__item">
+        {{- if eq $variant "numbered_steps" -}}
+          <div class="g-feat__num">{{ printf "%02d" (add $i 1) }}</div>
+        {{- end -}}
+        {{- $icon := index $f "icon" -}}
+        {{- $iconStr := printf "%v" $icon -}}
+        {{- if and $icon (ne $variant "numbered_steps") }}
+          <div class="g-feat__icon">
+            {{- /* icon 既可为 emoji 文字,也可为图片 URL。图片判定:http(s) 外链、/ 开头的站内相对路径,
+                   或常见图片后缀(站内上传图标是 /uploads/... 相对路径,不以 http 开头,曾被误当 emoji 显示成文字)。*/ -}}
+            {{- if or (hasPrefix $iconStr "http") (hasPrefix $iconStr "/") (hasSuffix $iconStr ".png") (hasSuffix $iconStr ".jpg") (hasSuffix $iconStr ".jpeg") (hasSuffix $iconStr ".svg") (hasSuffix $iconStr ".webp") (hasSuffix $iconStr ".gif") -}}
+              <img src="{{ $icon }}" alt="" loading="lazy" decoding="async">
+            {{- else -}}
+              <span>{{ $icon }}</span>
+            {{- end -}}
+          </div>
+        {{- end }}
+        <h3>{{ index $f "title" }}</h3>
+        {{- if index $f "desc" }}<p>{{ index $f "desc" }}</p>{{ end }}
+      </div>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-feat { padding: 80px 0; }
+.g-feat__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-feat__head h2 { margin: 0 0 12px 0; }
+.g-feat__head p { color: var(--g-site-text-muted); font-size: 17px; margin: 0; }
+.g-feat__grid { display: grid; gap: 28px; }
+.g-feat__grid--2 { grid-template-columns: repeat(2, 1fr); }
+.g-feat__grid--3 { grid-template-columns: repeat(3, 1fr); }
+.g-feat__grid--4 { grid-template-columns: repeat(4, 1fr); }
+.g-feat__item { padding: 28px; background: var(--g-site-bg); border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius-lg); transition: all .2s ease; position: relative; }
+.g-feat__item:hover { border-color: var(--g-site-primary); transform: translateY(-2px); box-shadow: var(--g-site-shadow); }
+.g-feat__icon { width: 56px; height: 56px; border-radius: 14px; background: var(--g-site-bg-subtle); display: flex; align-items: center; justify-content: center; font-size: 28px; margin-bottom: 16px; }
+.g-feat__icon img { width: 32px; height: 32px; object-fit: contain; }
+.g-feat__item h3 { margin: 0 0 8px 0; font-size: 18px; }
+.g-feat__item p { margin: 0; color: var(--g-site-text-muted); }
+
+/* variant: icon_cards — 大圆形彩色图标 */
+.g-feat--icon_cards .g-feat__item { text-align: center; padding: 36px 24px; }
+.g-feat--icon_cards .g-feat__icon {
+  width: 80px; height: 80px; border-radius: 50%; margin: 0 auto 20px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--g-site-primary) 20%, transparent), color-mix(in srgb, var(--g-site-primary) 10%, transparent));
+  font-size: 36px;
+}
+.g-feat--icon_cards .g-feat__icon img { width: 40px; height: 40px; }
+
+/* variant: numbered_steps — 01/02 编号、时间线感 */
+.g-feat--numbered_steps .g-feat__item { padding-top: 56px; }
+.g-feat--numbered_steps .g-feat__num {
+  position: absolute; top: 18px; left: 24px;
+  font-size: 36px; font-weight: 800; letter-spacing: -0.02em;
+  color: color-mix(in srgb, var(--g-site-primary) 80%, transparent);
+  line-height: 1; font-family: ui-monospace, monospace;
+}
+
+/* variant: bordered_compact — 工业风,细线 + 极小 padding */
+.g-feat--bordered_compact { background: var(--g-site-bg-subtle); }
+.g-feat--bordered_compact .g-feat__item {
+  background: var(--g-site-bg); border-radius: 0;
+  border: none; border-top: 2px solid var(--g-site-primary);
+  padding: 20px 16px; box-shadow: none;
+}
+.g-feat--bordered_compact .g-feat__item:hover { transform: none; box-shadow: 0 4px 16px rgba(15,23,42,.06); }
+.g-feat--bordered_compact .g-feat__icon { background: transparent; width: 40px; height: 40px; font-size: 24px; }
+
+@media (max-width: 768px) {
+  .g-feat__grid, .g-feat__grid--2, .g-feat__grid--3, .g-feat__grid--4 { grid-template-columns: 1fr; }
+  .g-feat { padding: 56px 0; }
+  .g-feat--numbered_steps .g-feat__num { font-size: 28px; top: 14px; left: 18px; }
+}
+</style>

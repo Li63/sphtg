@@ -1,0 +1,58 @@
+{{- /* blocks/award_showcase.html — 媒体报道 / 荣誉墙。
+       items [{logo, quote, source}]
+       Variant:
+         default     Logo + 引用横排
+         logo_first  仅 logo 列,无文字(纯信任建立) */ -}}
+{{- $title := prop .Props "title" "媒体与荣誉" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-aw g-aw--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-aw__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-aw__list">
+      {{- range propList .Props "items" }}
+      {{- if . }}
+      {{- $it := . -}}
+      <div class="g-aw__item">
+        {{- with index . "logo" }}
+        <div class="g-aw__logo">
+          <img src="{{ . }}" alt="{{ index $it "source" }}" loading="lazy" decoding="async">
+        </div>
+        {{- end }}
+        {{- with index . "quote" }}
+        <blockquote class="g-aw__quote">"{{ . }}"</blockquote>
+        {{- end }}
+        {{- with index . "source" }}
+        <div class="g-aw__source">— {{ . }}</div>
+        {{- end }}
+      </div>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-aw { padding: 80px 0; background: var(--g-site-bg); }
+.g-aw__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-aw__head h2 { margin: 0 0 12px 0; }
+.g-aw__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-aw__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.g-aw__item { background: var(--g-site-bg-subtle); padding: 28px 24px; border-radius: var(--g-site-radius-lg); text-align: center; }
+.g-aw__logo { height: 36px; margin-bottom: 16px; display: flex; align-items: center; justify-content: center; opacity: 0.7; transition: opacity .15s; }
+.g-aw__item:hover .g-aw__logo { opacity: 1; }
+.g-aw__logo img { max-height: 36px; max-width: 160px; object-fit: contain; display: block; }
+.g-aw__quote { margin: 0 0 12px 0; font-size: 15px; line-height: 1.6; color: var(--g-site-text); font-style: italic; }
+.g-aw__source { font-size: 12px; color: var(--g-site-text-muted); letter-spacing: 0.04em; }
+
+/* variant: logo_first — 仅 logo,不展示文字 */
+.g-aw--logo_first .g-aw__quote, .g-aw--logo_first .g-aw__source { display: none; }
+.g-aw--logo_first .g-aw__list { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.g-aw--logo_first .g-aw__item { padding: 20px; }
+.g-aw--logo_first .g-aw__logo { margin-bottom: 0; height: 48px; }
+.g-aw--logo_first .g-aw__logo img { max-height: 48px; }
+
+@media (max-width: 768px) { .g-aw { padding: 56px 0; } }
+</style>

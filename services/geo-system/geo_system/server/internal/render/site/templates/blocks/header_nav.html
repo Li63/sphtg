@@ -1,0 +1,118 @@
+{{- /* blocks/header_nav.html — 顶部导航。
+       Props:
+         brand_name (auto: Org.DisplayName)
+         logo_url   (auto: Org.LogoURL)
+         nav_links  [{label,url}]
+         cta_label, cta_url
+       Variant:
+         default              白底实色,sticky 固顶(默认)
+         transparent_overlay  透明叠加在 hero 上,滚动后变实色;视觉强场景(餐饮/医美/旅游 hero 用 fullbleed 时配)
+         with_search          中间加搜索框(资讯/电商/文档站)
+
+       移动端(≤768px):导航链接收进汉堡菜单(纯 CSS checkbox-hack,无 JS,与本引擎"不引 JS"一致)。 */ -}}
+{{- $brand := prop .Props "brand_name" "" -}}
+{{- if eq $brand "" -}}{{- $brand = .Org.DisplayName -}}{{- end -}}
+{{- $logo := prop .Props "logo_url" "" -}}
+{{- if eq $logo "" -}}{{- $logo = .Org.LogoURL -}}{{- end -}}
+{{- $cta := prop .Props "cta_label" "" -}}
+{{- $ctaURL := prop .Props "cta_url" "#contact" -}}
+{{- $variant := default "default" .Variant -}}
+{{- $links := propList .Props "nav_links" -}}
+<header class="g-nav g-nav--{{ $variant }}">
+  <div class="g-container g-nav__inner">
+    <a class="g-nav__brand" href="{{ siteLink "/" .RouteBase }}">
+      {{- if $logo }}<img src="{{ $logo }}" alt="{{ $brand }}" class="g-nav__logo" loading="eager" decoding="async">{{ end -}}
+      <span>{{ $brand }}</span>
+    </a>
+    {{- /* checkbox-hack 开关:须排在 .g-nav__links 之前(同父),供 :checked ~ 选择器命中。视觉隐藏但可聚焦。 */ -}}
+    <input type="checkbox" id="g-nav-toggle" class="g-nav__toggle" aria-label="展开 / 收起菜单">
+    {{- if eq $variant "with_search" -}}
+    <form class="g-nav__search" role="search" action="" method="get">
+      <input type="search" name="q" placeholder="搜索..." aria-label="搜索" maxlength="80">
+      <span class="g-nav__search-icon" aria-hidden="true">⌕</span>
+    </form>
+    {{- end -}}
+    <nav class="g-nav__links">
+      {{- range $links }}
+      {{- $u := index . "url" -}}{{- if and . $u }}<a href="{{ siteLink (printf "%v" $u) $.RouteBase }}">{{ index . "label" }}</a>{{- else if . }}<span>{{ index . "label" }}</span>{{- end }}
+      {{- end }}
+    </nav>
+    {{- if $cta }}<a class="g-btn g-nav__cta" href="{{ siteLink $ctaURL .RouteBase }}">{{ $cta }}</a>{{ end }}
+    {{- if $links }}
+    <label for="g-nav-toggle" class="g-nav__burger" aria-hidden="true"><span></span><span></span><span></span></label>
+    {{- end }}
+  </div>
+</header>
+<style>
+.g-nav { position: sticky; top: 0; z-index: 30; background: var(--g-site-bg); border-bottom: 1px solid var(--g-site-border); }
+.g-nav__inner { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 24px; }
+.g-nav__brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--g-site-text); font-size: 17px; }
+.g-nav__logo { width: 32px; height: 32px; object-fit: contain; border-radius: 6px; aspect-ratio: 1; }
+.g-nav__links { display: flex; gap: 28px; flex: 1; justify-content: center; }
+.g-nav__links a { color: var(--g-site-text-muted); font-weight: 500; transition: color .15s; }
+.g-nav__links a:hover { color: var(--g-site-primary); }
+
+/* 开关 checkbox:视觉隐藏但保留键盘可聚焦(不用 display:none / hidden,以免不可达)。点击由 label 代理。 */
+.g-nav__toggle { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; margin: 0; }
+/* 汉堡按钮:桌面端隐藏,移动端显示 */
+.g-nav__burger { display: none; flex-direction: column; justify-content: center; gap: 5px; width: 40px; height: 40px; padding: 8px; margin: -8px -8px -8px 0; cursor: pointer; border-radius: 8px; flex: 0 0 auto; }
+.g-nav__burger span { display: block; height: 2px; width: 22px; background: var(--g-site-text); border-radius: 2px; transition: transform .2s ease, opacity .2s ease; }
+
+/* variant: transparent_overlay — 透明导航叠 hero。
+   注:CSS-only 无 scroll 检测,采用半透明渐变 + 文字白色处理;
+   未来要"滚动后变实色"可加 IntersectionObserver,本期不引 JS。 */
+.g-nav--transparent_overlay {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 30;
+  background: linear-gradient(180deg, rgba(15,23,42,.45) 0%, transparent 100%);
+  border-bottom: none;
+  color: #fff;
+}
+.g-nav--transparent_overlay .g-nav__brand { color: #fff; }
+.g-nav--transparent_overlay .g-nav__links a { color: rgba(255,255,255,.85); }
+.g-nav--transparent_overlay .g-nav__links a:hover { color: #fff; }
+.g-nav--transparent_overlay .g-nav__burger span { background: #fff; }
+.g-nav--transparent_overlay .g-btn {
+  background: rgba(255,255,255,.16); color: #fff;
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255,255,255,.3);
+}
+.g-nav--transparent_overlay .g-btn:hover { background: rgba(255,255,255,.24); }
+
+/* variant: with_search — 中间嵌搜索框 */
+.g-nav--with_search .g-nav__links { flex: 0 0 auto; }
+.g-nav__search { flex: 1; max-width: 420px; position: relative; }
+.g-nav__search input {
+  width: 100%; height: 36px; padding: 0 14px 0 36px;
+  border: 1px solid var(--g-site-border); border-radius: 99px;
+  background: var(--g-site-bg-subtle); color: var(--g-site-text);
+  font-family: inherit; font-size: 14px;
+}
+.g-nav__search input:focus { outline: 2px solid var(--g-site-primary); border-color: var(--g-site-primary); background: var(--g-site-bg); }
+.g-nav__search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--g-site-text-muted); font-size: 16px; }
+
+@media (max-width: 768px) {
+  .g-nav__search { display: none; }
+  .g-nav__burger { display: flex; }
+  /* 链接默认收起;勾选(点汉堡)后展开成下拉面板 */
+  .g-nav__links { display: none; }
+  .g-nav__toggle:checked ~ .g-nav__links {
+    display: flex; flex-direction: column; gap: 0;
+    position: absolute; left: 0; right: 0; top: 64px;
+    background: var(--g-site-bg);
+    border-bottom: 1px solid var(--g-site-border);
+    box-shadow: 0 8px 24px rgba(15,23,42,.10);
+    padding: 8px 0;
+    max-height: calc(100vh - 64px); overflow-y: auto;
+  }
+  .g-nav__toggle:checked ~ .g-nav__links a {
+    padding: 13px 24px; color: var(--g-site-text);
+  }
+  .g-nav__toggle:checked ~ .g-nav__links a:active { background: var(--g-site-bg-subtle); }
+  /* 汉堡 → X 动画 */
+  .g-nav__toggle:checked ~ .g-nav__burger span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+  .g-nav__toggle:checked ~ .g-nav__burger span:nth-child(2) { opacity: 0; }
+  .g-nav__toggle:checked ~ .g-nav__burger span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+  /* 透明叠加变体:展开的下拉面板用实色背景保证可读(链接也回深色) */
+  .g-nav--transparent_overlay .g-nav__toggle:checked ~ .g-nav__links a { color: var(--g-site-text); }
+}
+</style>

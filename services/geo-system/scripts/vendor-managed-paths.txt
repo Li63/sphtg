@@ -1,0 +1,3 @@
+# Paths are relative to the repository root.
+# The importer currently supports one supplier-owned project root.
+geo_system

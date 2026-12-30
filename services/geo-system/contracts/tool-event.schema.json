@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://geo.local/contracts/tool-event.schema.json",
+  "title": "ToolEvent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "tool",
+    "execution_id",
+    "occurred_at",
+    "status",
+    "send_state",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {"type": "string", "minLength": 8, "maxLength": 128},
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "login.progress",
+        "login.completed",
+        "login.failed",
+        "execution.progress",
+        "execution.completed",
+        "execution.failed",
+        "execution.unknown",
+        "execution.takeover_required",
+        "execution.cancelled"
+      ]
+    },
+    "tool": {"type": "string", "enum": ["selfmedia", "metric"]},
+    "execution_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "external_task_id": {"type": ["string", "null"], "maxLength": 128},
+    "owner_user_id": {"type": ["string", "null"], "maxLength": 128},
+    "platform_code": {"type": ["string", "null"], "maxLength": 64},
+    "adapter_version": {"type": ["string", "null"], "maxLength": 128},
+    "adapter_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "occurred_at": {"type": "string", "format": "date-time"},
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "waiting",
+        "queued",
+        "running",
+        "takeover_required",
+        "completed",
+        "succeeded",
+        "failed",
+        "unknown",
+        "expired",
+        "cancelled"
+      ]
+    },
+    "send_state": {
+      "type": "string",
+      "enum": ["not_started", "prepared", "sent", "unknown"]
+    },
+    "error": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "detail", "retryable"],
+          "properties": {
+            "code": {"type": "string", "maxLength": 64},
+            "detail": {"type": "string", "maxLength": 4000},
+            "retryable": {"type": "boolean"},
+            "takeover_required": {"type": "boolean", "default": false}
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "object_key", "sha256", "redacted"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["screenshot", "dom", "trace", "network", "report"]},
+          "object_key": {"type": "string", "minLength": 1, "maxLength": 1024},
+          "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+          "redacted": {"const": true}
+        }
+      },
+      "default": []
+    },
+    "payload": {"type": "object"}
+  }
+}

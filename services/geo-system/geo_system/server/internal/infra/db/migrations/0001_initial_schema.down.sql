@@ -1,0 +1,16 @@
+DROP TABLE IF EXISTS `publish_records`;
+DROP TABLE IF EXISTS `platform_accounts`;
+DROP TABLE IF EXISTS `articles`;
+DROP TABLE IF EXISTS `batch_tasks`;
+DROP TABLE IF EXISTS `keyword_dictionary`;
+DROP TABLE IF EXISTS `keyword_groups`;
+DROP TABLE IF EXISTS `knowledge_chunks`;
+DROP TABLE IF EXISTS `knowledge_items`;
+DROP TABLE IF EXISTS `prompt_templates`;
+DROP TABLE IF EXISTS `api_providers`;
+DROP TABLE IF EXISTS `user_login_history`;
+DROP TABLE IF EXISTS `users`;
+DROP TABLE IF EXISTS `organizations`;
+DROP TABLE IF EXISTS `admin_audit_logs`;
+DROP TABLE IF EXISTS `system_settings`;
+DROP TABLE IF EXISTS `setup_state`;

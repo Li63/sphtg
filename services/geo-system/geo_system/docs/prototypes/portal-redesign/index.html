@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="元序界 GEO 企业门户三套高保真静态设计方案对比。">
+  <title>企业门户设计探索 · 元序界 GEO</title>
+  <link rel="stylesheet" href="prototype.css">
+</head>
+<body class="gallery-page">
+  <a class="skip-link" href="#directions">跳到设计方案</a>
+  <main class="gallery-wrap">
+    <nav class="gallery-nav" aria-label="页面导航">
+      <a class="gallery-brand" href="index.html"><span class="brand-mark">元</span><span>元序界 GEO</span></a>
+      <span class="gallery-label">企业门户 · 静态设计探索</span>
+    </nav>
+
+    <header class="gallery-hero">
+      <span class="eyebrow">Portal redesign study · 2026</span>
+      <h1>同一套业务逻辑，<br>三种工作台表达。</h1>
+      <p>设计基于现有企业门户的真实结构：七阶段 GEO 路径、白标能力、租户功能开关、内容生产、矩阵分发与 AI 效果评测。三版只调整信息优先级、视觉密度和引导方式，不新增后端能力，也不改变原有入口。</p>
+    </header>
+
+    <section class="audit-strip" aria-label="系统调查摘要">
+      <div class="audit-item"><b>07</b><strong>业务阶段</strong><span>从企业建档到短视频转化，现有路径清晰但首屏信息密度较高。</span></div>
+      <div class="audit-item"><b>30+</b><strong>门户入口</strong><span>菜单受认证、立门面、自媒体、站群和运营学堂等能力开关控制。</span></div>
+      <div class="audit-item"><b>06</b><strong>首页核心指标</strong><span>知识、文章、发布、自动任务、批量任务与测效果共同构成运营脉搏。</span></div>
+      <div class="audit-item"><b>03</b><strong>高频动作</strong><span>AI 创作、矩阵分发和效果评测是需要持续强化的主行动链路。</span></div>
+    </section>
+
+    <section class="gallery-section" id="directions">
+      <div class="gallery-section-head">
+        <div><span class="section-kicker">Design directions</span><h2>选择设计方向</h2></div>
+        <p>每个页面均可离线打开，支持侧栏折叠、菜单展开、密度切换、周期筛选及移动端导航。</p>
+      </div>
+
+      <div class="direction-grid">
+        <a class="direction-card" href="direction-a-command.html">
+          <div class="direction-preview preview-command" aria-hidden="true"></div>
+          <div class="direction-content">
+            <span class="direction-code">DIRECTION A</span>
+            <h3>深空数据指挥舱</h3>
+            <p>以实时态势、数值和任务状态为首要线索，适合每天高频使用系统的运营团队。</p>
+            <div class="direction-tags"><span>高信息密度</span><span>深色模式</span><span>运营监控</span></div>
+            <div class="direction-link"><span>打开交互原型</span><span>→</span></div>
+          </div>
+        </a>
+
+        <a class="direction-card" href="direction-b-clear.html">
+          <div class="direction-preview preview-clear" aria-hidden="true"></div>
+          <div class="direction-content">
+            <span class="direction-code">DIRECTION B</span>
+            <h3>澄明企业工作台</h3>
+            <p>延续商务蓝和熟悉的左侧导航，用更稳定的层级平衡学习成本、品牌感和数据密度。</p>
+            <div class="direction-tags"><span>稳健迭代</span><span>清晰层级</span><span>全员适用</span></div>
+            <div class="direction-link"><span>打开交互原型</span><span>→</span></div>
+          </div>
+        </a>
+
+        <a class="direction-card" href="direction-c-journey.html">
+          <div class="direction-preview preview-journey" aria-hidden="true"></div>
+          <div class="direction-content">
+            <span class="direction-code">DIRECTION C</span>
+            <h3>引导式增长旅程</h3>
+            <p>把 01–07 业务阶段提前到首屏，用下一步行动和解释性文案降低新客户的理解门槛。</p>
+            <div class="direction-tags"><span>任务引导</span><span>5 种背景</span><span>客户成功</span></div>
+            <div class="direction-link"><span>打开交互原型</span><span>→</span></div>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <section class="gallery-section">
+      <div class="gallery-section-head">
+        <div><span class="section-kicker">Design invariants</span><h2>三版共同遵守的边界</h2></div>
+        <p>原型使用同一份菜单、示例数据和交互脚本，确保比较的是设计表达而不是功能差异。</p>
+      </div>
+      <div class="invariants">
+        <article class="invariant-card">
+          <h3>保持不变</h3>
+          <ul>
+            <li>首页、钱包、运营学堂和 01–07 阶段的现有路由语义</li>
+            <li>模型切换、公告、舒适/紧凑密度和用户菜单</li>
+            <li>企业白标、认证状态、套餐与能力开关的产品位置</li>
+            <li>AI 创作、效果评测、自动任务和内容分发的主入口</li>
+          </ul>
+        </article>
+        <article class="invariant-card">
+          <h3>本轮刻意不做</h3>
+          <ul>
+            <li>不接入 API、不保存状态，也不模拟真实发布或计费</li>
+            <li>不修改 Vue 组件、Go 服务、路由、权限或数据结构</li>
+            <li>不依赖在线字体、图表 CDN 或远程图片资源</li>
+            <li>不把视觉探索直接同步到生产构建或嵌入资源</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <footer class="gallery-foot">元序界 GEO · 企业门户高保真静态设计探索 · 示例数据仅用于界面评审</footer>
+  </main>
+</body>
+</html>

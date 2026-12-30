@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "platform": "sohu",
+  "rules_version": "2026-12-02.2",
+  "status": "reviewed_ready",
+  "routes": {
+    "editor_path": "/mpfe/v4/contentManagement/news/addarticle?contentStatus=1",
+    "accepted_query_shapes": [
+      "contentStatus=1",
+      "pcm_scm_spm_only"
+    ]
+  },
+  "identity": {
+    "status": "verified_parent_target",
+    "readback": "verified_subject_before_each_write"
+  },
+  "fields": {
+    "title": {
+      "locator": "input[placeholder*='请输入标题']:visible",
+      "locator_evidence": "current_editor_candidate",
+      "count": 1,
+      "readback": "exact_value"
+    },
+    "body": {
+      "locator": ".ql-editor[contenteditable='true']:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "editor_dom_ordered_text_and_image_optional_quill_model",
+      "image_upload": {
+        "toolbar_locator": ".ql-toolbar:visible button.ql-image:visible",
+        "popup_locator": ".win-mask:visible",
+        "file_input_locator": ".main > .local-upload > .upload-area > .upload-button > input[type=file]",
+        "file_input_visibility": "attached_inside_visible_parent",
+        "image_widget_locator": ".ql-image-container",
+        "widget_ui_text": [
+          "编辑",
+          "点击添加图片描述（最多60个字）"
+        ],
+        "image_readback": "unique_loaded_same_host_sample_pixels"
+      }
+    },
+    "summary": {
+      "locator": "textarea.abstract-main-textarea:visible",
+      "locator_evidence": "current_editor_candidate",
+      "count": 1,
+      "readback": "exact_value",
+      "required": false
+    },
+    "cover": {
+      "locator": ".cover-button:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "file_input_status": "verified_unique_current_editor_dom",
+      "file_input_locator_status": "verified_unique_current_editor_dom",
+      "file_input_locator": ".el-dialog[role='dialog']:visible .upload-area .upload-button input#new-file[type='file']",
+      "preview_status": "verified_one_sample",
+      "overlay": {
+        "default_tab_label": "正文图片",
+        "upload_tab_label": "本地上传",
+        "thumbnail_selection": "unique_candidate_overlay_click",
+        "selection_readback": "selected_count_one",
+        "confirmation_label": "确定",
+        "page_preview_locator": ".pic-cover",
+        "page_preview_readback": "same_domain_transformed_background_and_sample_pixels"
+      },
+      "required": false
+    },
+    "creation_declaration": {
+      "labels": [
+        "无需声明",
+        "含有AI生成内容"
+      ],
+      "locator_evidence": "current_editor_dom",
+      "count_per_exact_label": 1,
+      "radio_count_per_label": 1,
+      "readback": "selected_radio_within_exact_label",
+      "required": false
+    }
+  },
+  "submit_boundary": {
+    "locator": "li[report-attr*='content-button-commit']:not([report-attr*='commitdraft']):visible",
+    "label": "发布",
+    "locator_evidence": "current_editor_dom",
+    "count": 1,
+    "kind": "potential_final_submit",
+    "coordinate_allowed": false
+  }
+}

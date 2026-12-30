@@ -1,0 +1,62 @@
+{{- /* blocks/before_after.html — 前后对比。
+       医美 / 装修 / 健身 / 教育培训。
+       items [{before, after, label, desc}]
+       Variant:
+         side_by_side  并排两图(默认)
+         grid          网格,多组对比 */ -}}
+{{- $title := prop .Props "title" "真实效果对比" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "side_by_side" .Variant -}}
+<section class="g-ba g-ba--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-ba__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-ba__list">
+      {{- range propList .Props "items" }}
+      {{- if . }}
+      {{- $it := . -}}
+      <figure class="g-ba__item">
+        <div class="g-ba__pair">
+          <div class="g-ba__col">
+            <span class="g-ba__tag g-ba__tag--before">前</span>
+            {{- with index . "before" }}<img src="{{ . }}" alt="前 - {{ index $it "label" }}" loading="lazy" decoding="async">{{ end }}
+          </div>
+          <div class="g-ba__col">
+            <span class="g-ba__tag g-ba__tag--after">后</span>
+            {{- with index . "after" }}<img src="{{ . }}" alt="后 - {{ index $it "label" }}" loading="lazy" decoding="async">{{ end }}
+          </div>
+        </div>
+        <figcaption>
+          {{- with index . "label" }}<div class="g-ba__lbl">{{ . }}</div>{{ end }}
+          {{- with index . "desc" }}<div class="g-ba__desc">{{ . }}</div>{{ end }}
+        </figcaption>
+      </figure>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-ba { padding: 80px 0; background: var(--g-site-bg-subtle); }
+.g-ba__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-ba__head h2 { margin: 0 0 12px 0; }
+.g-ba__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-ba__list { display: grid; gap: 28px; max-width: 920px; margin: 0 auto; }
+.g-ba__item { margin: 0; background: var(--g-site-bg); border-radius: var(--g-site-radius-lg); overflow: hidden; box-shadow: var(--g-site-shadow); }
+.g-ba__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: var(--g-site-border); }
+.g-ba__col { position: relative; aspect-ratio: 1; overflow: hidden; background: var(--g-site-bg); }
+.g-ba__col img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g-ba__tag { position: absolute; top: 12px; left: 12px; padding: 4px 12px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; backdrop-filter: blur(6px); }
+.g-ba__tag--before { background: rgba(15,23,42,.7); color: #fff; }
+.g-ba__tag--after { background: var(--g-site-primary); color: var(--g-site-primary-text); }
+.g-ba__item figcaption { padding: 18px 24px; }
+.g-ba__lbl { font-weight: 600; font-size: 16px; margin-bottom: 4px; }
+.g-ba__desc { color: var(--g-site-text-muted); font-size: 14px; line-height: 1.65; }
+
+/* variant: grid — 多组对比并排 */
+.g-ba--grid .g-ba__list { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+
+@media (max-width: 768px) { .g-ba { padding: 56px 0; } }
+</style>

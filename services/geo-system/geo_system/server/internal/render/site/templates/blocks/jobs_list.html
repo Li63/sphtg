@@ -1,0 +1,72 @@
+{{- /* blocks/jobs_list.html — 招聘列表。
+       jobs [{position, department, location, type, desc, link}]
+       Variant:
+         default          统一卡片列表
+         grouped_by_dept  按 department 分组(模板侧 group;CSS 视觉)
+       注:Go html/template 不支持服务端 group_by,grouped_by_dept variant 用 CSS sibling
+       分组按提示("按部门排序后填"),不真做服务端聚合,避免编辑器里改完顺序还得后端转。 */ -}}
+{{- $title := prop .Props "title" "加入我们" -}}
+{{- $sub := prop .Props "subtitle" "正在招聘以下岗位,期待你的加入" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-jobs g-jobs--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-jobs__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-jobs__list">
+      {{- range propList .Props "jobs" }}
+      {{- if . }}
+      {{- $link := index . "link" -}}
+      {{ if $link }}<a href="{{ siteLink (printf "%v" $link) $.RouteBase }}" target="_blank" rel="noopener" class="g-jobs__item">{{ else }}<div class="g-jobs__item">{{ end }}
+        <div class="g-jobs__main">
+          <div class="g-jobs__pos-row">
+            <h3 class="g-jobs__pos">{{ index . "position" }}</h3>
+            {{- with index . "department" }}<span class="g-jobs__dept" data-dept="{{ . }}">{{ . }}</span>{{ end }}
+          </div>
+          <div class="g-jobs__meta">
+            {{- with index . "location" }}<span class="g-jobs__chip">📍 {{ . }}</span>{{ end }}
+            {{- with index . "type" }}<span class="g-jobs__chip">{{ . }}</span>{{ end }}
+          </div>
+          {{- with index . "desc" }}<p class="g-jobs__desc">{{ truncate . 120 }}</p>{{ end }}
+        </div>
+        {{- if $link }}<span class="g-jobs__arrow" aria-hidden="true">→</span>{{ end }}
+      {{ if $link }}</a>{{ else }}</div>{{ end }}
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-jobs { padding: 80px 0; background: var(--g-site-bg); }
+.g-jobs__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-jobs__head h2 { margin: 0 0 12px 0; }
+.g-jobs__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-jobs__list { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.g-jobs__item {
+  display: flex; gap: 16px; align-items: center;
+  padding: 20px 24px; background: var(--g-site-bg);
+  border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius-lg);
+  color: var(--g-site-text); transition: all .15s;
+}
+.g-jobs__item:hover { border-color: var(--g-site-primary); box-shadow: var(--g-site-shadow); }
+.g-jobs__main { flex: 1; min-width: 0; }
+.g-jobs__pos-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.g-jobs__pos { margin: 0; font-size: 17px; }
+.g-jobs__dept { font-size: 11px; color: var(--g-site-primary); background: color-mix(in srgb, var(--g-site-primary) 10%, transparent); padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+.g-jobs__meta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 6px; }
+.g-jobs__chip { font-size: 12px; color: var(--g-site-text-muted); }
+.g-jobs__desc { margin: 0; color: var(--g-site-text-muted); font-size: 13px; line-height: 1.65; }
+.g-jobs__arrow { color: var(--g-site-primary); font-size: 20px; flex-shrink: 0; }
+
+/* variant: grouped_by_dept — 视觉上每条带左侧色条,部门相同的视觉对齐 */
+.g-jobs--grouped_by_dept .g-jobs__item {
+  border-left: 4px solid var(--g-site-primary);
+  padding-left: 22px;
+}
+
+@media (max-width: 768px) {
+  .g-jobs { padding: 56px 0; }
+  .g-jobs__item { padding: 16px 18px; }
+}
+</style>

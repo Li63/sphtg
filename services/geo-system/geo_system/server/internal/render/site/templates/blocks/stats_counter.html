@@ -1,0 +1,65 @@
+{{- /* blocks/stats_counter.html — 数字荣誉墙。
+       Props: title, items [{value, label, suffix}]
+       Variant:
+         default        居中数字网格(默认)
+         large_numbers  超大数字 + 分隔线(品牌型站点)
+         inline_row     横向一行紧凑(嵌在 hero 下方做点缀) */ -}}
+{{- $title := prop .Props "title" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-stats g-stats--{{ $variant }}">
+  <div class="g-container">
+    {{- if $title }}<h2 class="g-stats__title">{{ $title }}</h2>{{ end }}
+    <div class="g-stats__grid">
+      {{- range propList .Props "items" }}
+      {{- if . }}
+      <div class="g-stats__item">
+        <div class="g-stats__val">
+          {{ index . "value" }}<span class="g-stats__suf">{{ index . "suffix" }}</span>
+        </div>
+        <div class="g-stats__lbl">{{ index . "label" }}</div>
+      </div>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-stats { padding: 56px 0; }
+.g-stats__title { text-align: center; margin: 0 0 40px 0; }
+.g-stats__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 32px; text-align: center; }
+.g-stats__item { padding: 16px; }
+.g-stats__val { font-size: 44px; font-weight: 700; color: var(--g-site-primary); line-height: 1.2; }
+.g-stats__suf { font-size: 22px; margin-left: 2px; }
+.g-stats__lbl { color: var(--g-site-text-muted); font-size: 15px; margin-top: 4px; }
+
+/* variant: large_numbers — 大数字 + 中间分隔线,正式品牌 */
+.g-stats--large_numbers { padding: 80px 0; background: var(--g-site-bg-subtle); }
+.g-stats--large_numbers .g-stats__grid { gap: 0; align-items: center; }
+.g-stats--large_numbers .g-stats__item { padding: 24px 16px; position: relative; }
+.g-stats--large_numbers .g-stats__item + .g-stats__item::before {
+  content: ''; position: absolute; left: 0; top: 20%; height: 60%;
+  border-left: 1px solid var(--g-site-border);
+}
+.g-stats--large_numbers .g-stats__val { font-size: 64px; letter-spacing: -0.02em; }
+.g-stats--large_numbers .g-stats__suf { font-size: 28px; }
+
+/* variant: inline_row — 横向紧凑一行,嵌 hero 下方 */
+.g-stats--inline_row { padding: 24px 0; background: transparent; }
+.g-stats--inline_row .g-stats__title { display: none; }
+.g-stats--inline_row .g-stats__grid {
+  display: flex; flex-wrap: wrap; justify-content: center;
+  gap: 0 48px; text-align: left;
+}
+.g-stats--inline_row .g-stats__item {
+  display: flex; align-items: baseline; gap: 8px; padding: 6px 0;
+}
+.g-stats--inline_row .g-stats__val { font-size: 28px; }
+.g-stats--inline_row .g-stats__suf { font-size: 16px; }
+.g-stats--inline_row .g-stats__lbl { margin-top: 0; font-size: 14px; }
+
+@media (max-width: 768px) {
+  .g-stats--large_numbers .g-stats__val { font-size: 40px; }
+  .g-stats--large_numbers .g-stats__item + .g-stats__item::before { display: none; }
+  .g-stats--inline_row .g-stats__grid { justify-content: flex-start; gap: 16px 24px; }
+}
+</style>

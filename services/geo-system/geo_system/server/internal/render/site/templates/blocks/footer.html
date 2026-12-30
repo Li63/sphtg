@@ -1,0 +1,112 @@
+{{- /* blocks/footer.html — 站点页脚。
+       Props:
+         brand_name (auto: Org.DisplayName)
+         tagline    (auto: Org.Slogan/Description)
+         columns    [{title, links:[{label,url}]}]
+         copyright  字符串(默认拼当前年 + 品牌)
+       Variant:
+         default              品牌左 + 链接组右(默认)
+         minimal              极简单行(品牌名 + 版权,小型企业)
+         multi_column_logos   多栏 + Logo 大尺寸 + 完整联系信息(大企业) */ -}}
+{{- $brand := prop .Props "brand_name" "" -}}
+{{- if eq $brand "" -}}{{- $brand = .Org.DisplayName -}}{{- end -}}
+{{- $tag := prop .Props "tagline" "" -}}
+{{- if eq $tag "" -}}{{- if .Org.Slogan -}}{{- $tag = .Org.Slogan -}}{{- else -}}{{- $tag = .Org.Description -}}{{- end -}}{{- end -}}
+{{- $cr := prop .Props "copyright" "" -}}
+{{- $variant := default "default" .Variant -}}
+
+{{- if eq $variant "minimal" -}}
+<footer class="g-footer g-footer--minimal">
+  <div class="g-container g-footer__min-inner">
+    <div class="g-footer__brand-row">
+      {{- if .Org.LogoURL }}<img src="{{ .Org.LogoURL }}" alt="{{ $brand }}" class="g-footer__logo" loading="lazy" decoding="async">{{ end }}
+      <span class="g-footer__brand-name">{{ $brand }}</span>
+      {{- if $tag }}<span class="g-footer__tag-inline">· {{ $tag }}</span>{{ end }}
+    </div>
+    <div class="g-footer__min-meta">
+      {{ if $cr }}{{ $cr }}{{ else }}© {{ $brand }}. All rights reserved.{{ end }}
+    </div>
+  </div>
+</footer>
+{{- else -}}
+<footer class="g-footer g-footer--{{ $variant }}">
+  <div class="g-container g-footer__inner">
+    <div class="g-footer__brand">
+      {{- if .Org.LogoURL }}<img src="{{ .Org.LogoURL }}" alt="{{ $brand }}" class="g-footer__logo" loading="lazy" decoding="async">{{ end }}
+      <div class="g-footer__brand-name">{{ $brand }}</div>
+      {{- if $tag }}<div class="g-footer__tag">{{ $tag }}</div>{{ end }}
+    </div>
+    <div class="g-footer__cols">
+      {{- range propList .Props "columns" }}
+      {{- if . }}
+      <div class="g-footer__col">
+        <h4>{{ index . "title" }}</h4>
+        {{- $links := index . "links" -}}
+        {{- if $links }}
+        <ul>
+          {{- range $links }}
+          {{- $u := index . "url" -}}{{- if and . $u }}<li><a href="{{ siteLink (printf "%v" $u) $.RouteBase }}">{{ index . "label" }}</a></li>{{- else if . }}<li><span>{{ index . "label" }}</span></li>{{- end }}
+          {{- end }}
+        </ul>
+        {{- end }}
+      </div>
+      {{- end }}
+      {{- end }}
+      {{- if or .Org.Email .Org.Phone .Org.Address }}
+      <div class="g-footer__col">
+        <h4>联系我们</h4>
+        <ul>
+          {{- if .Org.Email }}<li>邮箱:{{ .Org.Email }}</li>{{ end }}
+          {{- if .Org.Phone }}<li>电话:{{ .Org.Phone }}</li>{{ end }}
+          {{- if .Org.Address }}<li>地址:{{ .Org.Address }}</li>{{ end }}
+          {{- if .Org.Hours }}<li>{{ .Org.Hours }}</li>{{ end }}
+        </ul>
+      </div>
+      {{- end }}
+    </div>
+  </div>
+  <div class="g-footer__bottom">
+    <div class="g-container">{{ if $cr }}{{ $cr }}{{ else }}© {{ $brand }}. All rights reserved.{{ end }}</div>
+  </div>
+</footer>
+{{- end -}}
+<style>
+.g-footer { background: var(--g-site-bg-subtle); border-top: 1px solid var(--g-site-border); margin-top: 64px; }
+.g-footer__inner { padding: 56px 24px 32px; display: grid; grid-template-columns: 1fr 2fr; gap: 56px; }
+.g-footer__brand-name { font-size: 18px; font-weight: 700; margin-top: 8px; }
+.g-footer__tag { color: var(--g-site-text-muted); font-size: 14px; margin-top: 6px; max-width: 320px; }
+.g-footer__logo { width: 40px; height: 40px; border-radius: 8px; object-fit: contain; aspect-ratio: 1; }
+.g-footer__cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 32px; }
+.g-footer__col h4 { font-size: 14px; color: var(--g-site-text); margin: 0 0 12px 0; }
+.g-footer__col ul { list-style: none; padding: 0; margin: 0; }
+.g-footer__col li { padding: 4px 0; font-size: 14px; color: var(--g-site-text-muted); }
+.g-footer__col a { color: var(--g-site-text-muted); }
+.g-footer__col a:hover { color: var(--g-site-primary); }
+.g-footer__bottom { border-top: 1px solid var(--g-site-border); padding: 16px 0; text-align: center; font-size: 13px; color: var(--g-site-text-muted); }
+
+/* variant: minimal — 极简一行 */
+.g-footer--minimal { background: var(--g-site-bg); border-top: 1px solid var(--g-site-border); margin-top: 32px; }
+.g-footer__min-inner { padding: 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.g-footer__brand-row { display: flex; align-items: center; gap: 10px; }
+.g-footer--minimal .g-footer__brand-name { margin-top: 0; font-size: 15px; }
+.g-footer__tag-inline { color: var(--g-site-text-muted); font-size: 13px; }
+.g-footer__min-meta { font-size: 13px; color: var(--g-site-text-muted); }
+.g-footer--minimal .g-footer__logo { width: 28px; height: 28px; }
+
+/* variant: multi_column_logos — 大企业,品牌信息 + 多栏 + 完整联系 */
+.g-footer--multi_column_logos { background: var(--g-site-bg-dark, #0f172a); color: rgba(255,255,255,.7); border-top: none; }
+.g-footer--multi_column_logos .g-footer__inner { grid-template-columns: 1.4fr 3fr; padding: 72px 24px 36px; }
+.g-footer--multi_column_logos .g-footer__brand-name { color: #fff; font-size: 22px; }
+.g-footer--multi_column_logos .g-footer__tag { color: rgba(255,255,255,.55); max-width: 360px; line-height: 1.6; }
+.g-footer--multi_column_logos .g-footer__logo { width: 56px; height: 56px; background: #fff; padding: 6px; }
+.g-footer--multi_column_logos .g-footer__col h4 { color: #fff; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
+.g-footer--multi_column_logos .g-footer__col li { color: rgba(255,255,255,.6); }
+.g-footer--multi_column_logos .g-footer__col a { color: rgba(255,255,255,.6); }
+.g-footer--multi_column_logos .g-footer__col a:hover { color: #fff; }
+.g-footer--multi_column_logos .g-footer__bottom { border-top: 1px solid rgba(255,255,255,.1); color: rgba(255,255,255,.4); }
+
+@media (max-width: 768px) {
+  .g-footer__inner { grid-template-columns: 1fr; gap: 32px; }
+  .g-footer__min-inner { flex-direction: column; align-items: flex-start; }
+}
+</style>

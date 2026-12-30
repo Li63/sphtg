@@ -1,0 +1,368 @@
+openapi: 3.1.0
+info:
+  title: GEO Desktop Login API
+  version: 1.1.0
+  description: Device-authenticated API for account management, local Chrome handoff, and signed local credential validation.
+servers:
+  - url: https://{enterpriseHost}
+    variables:
+      enterpriseHost:
+        default: portal.example.com
+paths:
+  /api/v1/public/desktop/auth/login:
+    post:
+      summary: Authenticate a portal user and register an Ed25519 device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200': { description: Device access and rotating refresh tokens }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/public/desktop/auth/refresh:
+    post:
+      summary: Rotate the refresh token using a device-signed request
+      parameters:
+        - $ref: '#/components/parameters/DeviceID'
+        - $ref: '#/components/parameters/DeviceTimestamp'
+        - $ref: '#/components/parameters/DeviceNonce'
+        - $ref: '#/components/parameters/DeviceSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshRequest' }
+      responses:
+        '200': { description: Rotated token pair }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/platforms:
+    get:
+      security: [{ DesktopAccess: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DeviceID'
+        - $ref: '#/components/parameters/DeviceTimestamp'
+        - $ref: '#/components/parameters/DeviceNonce'
+        - $ref: '#/components/parameters/DeviceSignature'
+        - in: query
+          name: kind
+          schema: { enum: [selfmedia, metric] }
+      responses:
+        '200': { description: Platform manifests and compatibility levels }
+  /api/v1/desktop/accounts:
+    get:
+      security: [{ DesktopAccess: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DeviceID'
+        - $ref: '#/components/parameters/DeviceTimestamp'
+        - $ref: '#/components/parameters/DeviceNonce'
+        - $ref: '#/components/parameters/DeviceSignature'
+        - in: query
+          name: kind
+          required: true
+          schema: { enum: [selfmedia, metric] }
+      responses:
+        '200':
+          description: Credential-free account summaries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: './desktop-login-v1.schema.json#/$defs/accountView' }
+  /api/v1/desktop/accounts/{id}/check:
+    parameters:
+      - $ref: '#/components/parameters/AccountID'
+      - $ref: '#/components/parameters/DeviceID'
+      - $ref: '#/components/parameters/DeviceTimestamp'
+      - $ref: '#/components/parameters/DeviceNonce'
+      - $ref: '#/components/parameters/DeviceSignature'
+    post:
+      summary: Legacy account check endpoint; upgrade to the two-stage local check flow
+      security: [{ DesktopAccess: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: { enum: [selfmedia, metric] }
+      responses:
+        '426': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/accounts/{id}/name:
+    parameters:
+      - $ref: '#/components/parameters/AccountID'
+      - $ref: '#/components/parameters/DeviceID'
+      - $ref: '#/components/parameters/DeviceTimestamp'
+      - $ref: '#/components/parameters/DeviceNonce'
+      - $ref: '#/components/parameters/DeviceSignature'
+    put:
+      summary: Rename an account without modifying its credentials
+      security: [{ DesktopAccess: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, account_name]
+              properties:
+                kind: { enum: [selfmedia, metric] }
+                account_name: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        '200': { description: Updated credential-free account summary }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/accounts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AccountID'
+      - $ref: '#/components/parameters/DeviceID'
+      - $ref: '#/components/parameters/DeviceTimestamp'
+      - $ref: '#/components/parameters/DeviceNonce'
+      - $ref: '#/components/parameters/DeviceSignature'
+    delete:
+      summary: Delete an account as a tenant administrator
+      security: [{ DesktopAccess: [] }]
+      parameters:
+        - in: query
+          name: kind
+          required: true
+          schema: { enum: [selfmedia, metric] }
+      responses:
+        '200': { description: Account deleted }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/accounts/{id}/open-sessions:
+    parameters:
+      - $ref: '#/components/parameters/AccountID'
+      - $ref: '#/components/parameters/DeviceID'
+      - $ref: '#/components/parameters/DeviceTimestamp'
+      - $ref: '#/components/parameters/DeviceNonce'
+      - $ref: '#/components/parameters/DeviceSignature'
+    post:
+      summary: Create an exclusive local Chrome session and return its credential bootstrap to the native client
+      description: The bundle is highly sensitive and must never be exposed to the desktop WebView, persisted, or logged.
+      security: [{ DesktopAccess: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './desktop-login-v1.schema.json#/$defs/openAccountSession' }
+      responses:
+        '201':
+          description: Open session created with a one-time in-memory credential bootstrap
+          content:
+            application/json:
+              schema: { $ref: './desktop-login-v1.schema.json#/$defs/openSessionResponse' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/accounts/{id}/check-sessions:
+    parameters:
+      - $ref: '#/components/parameters/AccountID'
+      - $ref: '#/components/parameters/DeviceID'
+      - $ref: '#/components/parameters/DeviceTimestamp'
+      - $ref: '#/components/parameters/DeviceNonce'
+      - $ref: '#/components/parameters/DeviceSignature'
+    post:
+      summary: Create a short-lived local Chrome account-check session
+      description: Returns an in-memory credential bootstrap to the signed native client; third-party traffic must use the desktop local network.
+      security: [{ DesktopAccess: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './desktop-login-v1.schema.json#/$defs/openAccountSession' }
+      responses:
+        '201':
+          description: Local check session created
+          content:
+            application/json:
+              schema: { $ref: './desktop-login-v1.schema.json#/$defs/openSessionResponse' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/accounts/{id}/check-sessions/{sessionID}/complete:
+    parameters:
+      - $ref: '#/components/parameters/AccountID'
+      - in: path
+        name: sessionID
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: '#/components/parameters/DeviceID'
+      - $ref: '#/components/parameters/DeviceTimestamp'
+      - $ref: '#/components/parameters/DeviceNonce'
+      - $ref: '#/components/parameters/DeviceSignature'
+    post:
+      summary: Complete a local Chrome account check with signed evidence
+      security: [{ DesktopAccess: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './desktop-login-v1.schema.json#/$defs/completeLocalCheck' }
+      responses:
+        '200':
+          description: Account view after applying a conclusive result or retaining the previous status
+          content:
+            application/json:
+              schema: { $ref: './desktop-login-v1.schema.json#/$defs/accountView' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/login-sessions:
+    post:
+      security: [{ DesktopAccess: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DeviceID'
+        - $ref: '#/components/parameters/DeviceTimestamp'
+        - $ref: '#/components/parameters/DeviceNonce'
+        - $ref: '#/components/parameters/DeviceSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './desktop-login-v1.schema.json#/$defs/createSession' }
+      responses:
+        '201': { description: Login handoff session created }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/login-sessions/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: '#/components/parameters/DeviceID'
+      - $ref: '#/components/parameters/DeviceTimestamp'
+      - $ref: '#/components/parameters/DeviceNonce'
+      - $ref: '#/components/parameters/DeviceSignature'
+    get:
+      security: [{ DesktopAccess: [] }]
+      responses:
+        '200': { description: Public session status; never includes credentials }
+    delete:
+      security: [{ DesktopAccess: [] }]
+      responses:
+        '200': { description: Session cancelled }
+  /api/v1/desktop/login-sessions/{id}/credentials:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+      - $ref: '#/components/parameters/DeviceID'
+      - $ref: '#/components/parameters/DeviceTimestamp'
+      - $ref: '#/components/parameters/DeviceNonce'
+      - $ref: '#/components/parameters/DeviceSignature'
+    post:
+      security: [{ DesktopAccess: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './desktop-login-v1.schema.json#/$defs/uploadCredentials' }
+      responses:
+        '202': { description: Candidate and device-signed local validation evidence accepted }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/desktop/devices/current:
+    delete:
+      summary: Revoke the calling desktop device
+      security: [{ DesktopAccess: [] }]
+      parameters:
+        - $ref: '#/components/parameters/DeviceID'
+        - $ref: '#/components/parameters/DeviceTimestamp'
+        - $ref: '#/components/parameters/DeviceNonce'
+        - $ref: '#/components/parameters/DeviceSignature'
+      responses:
+        '200': { description: Device revoked and active handoff sessions cancelled }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/portal/desktop/devices:
+    get:
+      summary: List desktop devices visible to the current Portal user
+      responses:
+        '200': { description: Credential-free device summaries }
+  /api/v1/portal/desktop/devices/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      summary: Revoke a visible desktop device
+      responses:
+        '200': { description: Device revoked and active handoff sessions cancelled }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    DesktopAccess:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 15-minute JWT with aud=geo-desktop. Every request also carries the device proof headers.
+  parameters:
+    AccountID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    DeviceID:
+      name: X-Geo-Device-Id
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    DeviceTimestamp:
+      name: X-Geo-Timestamp
+      in: header
+      required: true
+      description: Unix timestamp in seconds; accepted only inside the server clock-skew window.
+      schema: { type: integer, format: int64 }
+    DeviceNonce:
+      name: X-Geo-Nonce
+      in: header
+      required: true
+      description: High-entropy per-request nonce consumed once per device.
+      schema: { type: string, minLength: 16, maxLength: 128 }
+    DeviceSignature:
+      name: X-Geo-Signature
+      in: header
+      required: true
+      description: Ed25519 signature over method, request URI, body hash, timestamp, nonce, and access-token hash.
+      schema: { type: string }
+  responses:
+    Error:
+      description: Stable error code and redacted user-facing message
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, error]
+            properties:
+              code: { type: string }
+              error: { type: string }
+  schemas:
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, device_name, os, client_version, device_public_key]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+        device_name: { type: string }
+        os: { type: string }
+        client_version: { type: string }
+        device_public_key: { type: string, contentEncoding: base64url }
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [device_id, refresh_token]
+      properties:
+        device_id: { type: string, format: uuid }
+        refresh_token: { type: string, minLength: 32 }

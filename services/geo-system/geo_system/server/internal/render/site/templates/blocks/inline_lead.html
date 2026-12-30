@@ -1,0 +1,82 @@
+{{- /* blocks/inline_lead.html — 嵌入式留资。
+       比 contact_form 更轻,横向一行,适合落地页中段或 hero 下方。
+       Variant:
+         default     居中卡片
+         wide_band   横幅满屏 + 双 input 一行 */ -}}
+{{- $title := prop .Props "title" "30 秒了解,稍后我们联系您" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $namePh := prop .Props "field_name" "您的称呼" -}}
+{{- $phonePh := prop .Props "field_phone" "手机号" -}}
+{{- $btn := prop .Props "submit_label" "立即咨询" -}}
+{{- $okMsg := prop .Props "success_message" "已收到,稍后致电" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-inlead g-inlead--{{ $variant }}">
+  <div class="g-container">
+    <div class="g-inlead__inner">
+      <div class="g-inlead__text">
+        <h2>{{ $title }}</h2>
+        {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+      </div>
+      <form class="g-inlead__form" data-site="{{ .Site.Slug }}" data-goal="{{ prop .Props "goal_id" "0" }}" data-ok="{{ $okMsg }}">
+        <input name="name" type="text" required maxlength="80" placeholder="{{ $namePh }}">
+        <input name="phone" type="tel" required maxlength="40" placeholder="{{ $phonePh }}">
+        <button type="submit" class="g-btn g-inlead__submit">{{ $btn }}</button>
+        <input type="text" name="_t" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;opacity:0;">
+        <div class="g-inlead__msg" data-state=""></div>
+      </form>
+    </div>
+  </div>
+</section>
+<script>
+(function(){
+  var section = document.currentScript.previousElementSibling;
+  if (!section) return;
+  var f = section.querySelector('.g-inlead__form');
+  if (!f) return;
+  f.addEventListener('submit', function(e){
+    e.preventDefault();
+    var fd = new FormData(f); var p = {};
+    fd.forEach(function(v,k){ p[k] = v; });
+    p.goal_id = parseInt(f.dataset.goal || '0', 10) || 0;
+    p.page_path = location.pathname;
+    var btn = f.querySelector('.g-inlead__submit');
+    var msg = f.querySelector('.g-inlead__msg');
+    btn.disabled = true; msg.dataset.state = 'pending'; msg.textContent = '提交中...';
+    fetch('/api/v1/public/sites/' + encodeURIComponent(f.dataset.site) + '/lead', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p)
+    }).then(function(r){ return r.json().catch(function(){ return {}; }); })
+      .then(function(d){
+        if (d && d.ok) { msg.dataset.state='ok'; msg.textContent = f.dataset.ok || '已提交'; f.reset(); }
+        else { msg.dataset.state='err'; msg.textContent = (d && d.error) || '提交失败,请重试'; }
+      }).catch(function(){ msg.dataset.state='err'; msg.textContent='网络异常'; })
+      .finally(function(){ btn.disabled = false; });
+  });
+})();
+</script>
+<style>
+.g-inlead { padding: 48px 0; background: var(--g-site-bg-subtle); }
+.g-inlead__inner { background: var(--g-site-bg); border-radius: var(--g-site-radius-lg); padding: 28px 32px; box-shadow: var(--g-site-shadow); display: grid; grid-template-columns: 1fr 1.2fr; gap: 24px; align-items: center; }
+.g-inlead__text h2 { margin: 0 0 8px 0; font-size: 22px; }
+.g-inlead__text p { margin: 0; color: var(--g-site-text-muted); font-size: 14px; line-height: 1.6; }
+.g-inlead__form { display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 10px; position: relative; }
+.g-inlead__form input { padding: 12px 14px; border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius); font-size: 15px; font-family: inherit; background: var(--g-site-bg); color: var(--g-site-text); }
+.g-inlead__form input:focus { outline: 2px solid var(--g-site-primary); border-color: var(--g-site-primary); }
+.g-inlead__submit { padding: 0 22px; }
+.g-inlead__msg { grid-column: 1 / -1; font-size: 13px; min-height: 18px; }
+.g-inlead__msg[data-state='ok'] { color: #059669; }
+.g-inlead__msg[data-state='err'] { color: #dc2626; }
+
+/* variant: wide_band — 横幅满色背景,适合 hero 下方 */
+.g-inlead--wide_band { background: var(--g-site-primary); }
+.g-inlead--wide_band .g-inlead__inner { background: transparent; box-shadow: none; padding: 16px 0; }
+.g-inlead--wide_band .g-inlead__text h2, .g-inlead--wide_band .g-inlead__text p { color: var(--g-site-primary-text); }
+.g-inlead--wide_band .g-inlead__text p { opacity: 0.85; }
+.g-inlead--wide_band .g-btn { background: var(--g-site-bg); color: var(--g-site-primary); }
+.g-inlead--wide_band .g-btn:hover { background: var(--g-site-bg-subtle); }
+
+@media (max-width: 768px) {
+  .g-inlead__inner { grid-template-columns: 1fr; gap: 16px; padding: 20px; }
+  .g-inlead__form { grid-template-columns: 1fr; }
+  .g-inlead__submit { width: 100%; padding: 12px; }
+}
+</style>

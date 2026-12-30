@@ -1,0 +1,100 @@
+{{- /* blocks/pricing_table.html — 价格表。
+       Props: title, subtitle, plans [{name, price, price_unit, desc, features[{text}], cta_label, cta_url, highlighted}]
+       Variant:
+         default              等高卡片网格
+         highlighted_middle   中间档自动 scale + 强调色边框
+         compact              紧凑横向(适合 4 档以上) */ -}}
+{{- $title := prop .Props "title" "灵活的方案" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-pricing g-pricing--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-pricing__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-pricing__grid">
+      {{- range propList .Props "plans" }}
+      {{- if . }}
+      {{- $highlighted := index . "highlighted" -}}
+      <div class="g-pricing__card{{ if $highlighted }} g-pricing__card--highlight{{ end }}">
+        {{- if $highlighted }}<div class="g-pricing__badge">推荐</div>{{ end }}
+        <div class="g-pricing__name">{{ index . "name" }}</div>
+        <div class="g-pricing__price-row">
+          <span class="g-pricing__price">{{ index . "price" }}</span>
+          {{- with index . "price_unit" }}<span class="g-pricing__unit">{{ . }}</span>{{ end }}
+        </div>
+        {{- with index . "desc" }}<div class="g-pricing__desc">{{ . }}</div>{{ end }}
+        {{- $features := propList . "features" -}}
+        {{- if $features }}
+        <ul class="g-pricing__features">
+          {{- range $features }}<li>{{ listItemText . }}</li>{{ end }}
+        </ul>
+        {{- end }}
+        {{- $ctaLabel := index . "cta_label" -}}
+        {{- $ctaURL := index . "cta_url" -}}
+        {{- if and $ctaLabel $ctaURL }}
+        <a class="g-btn g-pricing__cta{{ if $highlighted }} g-pricing__cta--filled{{ end }}" href="{{ siteLink (printf "%v" $ctaURL) $.RouteBase }}">{{ $ctaLabel }}</a>
+        {{- end }}
+      </div>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-pricing { padding: 80px 0; background: var(--g-site-bg); }
+.g-pricing__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-pricing__head h2 { margin: 0 0 12px 0; }
+.g-pricing__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-pricing__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; align-items: stretch; }
+.g-pricing__card {
+  position: relative; background: var(--g-site-bg);
+  border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius-lg);
+  padding: 32px 28px; display: flex; flex-direction: column;
+  transition: transform .2s, box-shadow .2s;
+}
+.g-pricing__card:hover { transform: translateY(-3px); box-shadow: var(--g-site-shadow); }
+.g-pricing__card--highlight {
+  border: 2px solid var(--g-site-primary);
+  background: linear-gradient(180deg, var(--g-site-bg) 0%, color-mix(in srgb, var(--g-site-primary) 4%, var(--g-site-bg)) 100%);
+}
+.g-pricing__badge {
+  position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
+  background: var(--g-site-primary); color: var(--g-site-primary-text);
+  padding: 4px 14px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+}
+.g-pricing__name { font-size: 15px; color: var(--g-site-text-muted); font-weight: 600; margin-bottom: 12px; }
+.g-pricing__price-row { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
+.g-pricing__price { font-size: 36px; font-weight: 800; color: var(--g-site-text); letter-spacing: -0.02em; }
+.g-pricing__unit { font-size: 14px; color: var(--g-site-text-muted); }
+.g-pricing__desc { font-size: 13px; color: var(--g-site-text-muted); margin-bottom: 18px; line-height: 1.5; min-height: 38px; }
+.g-pricing__features { list-style: none; padding: 0; margin: 0 0 24px 0; flex: 1; }
+.g-pricing__features li { padding: 8px 0 8px 24px; position: relative; font-size: 14px; line-height: 1.55; }
+.g-pricing__features li::before {
+  content: '✓'; position: absolute; left: 0; top: 8px;
+  color: var(--g-site-primary); font-weight: 700; font-size: 14px;
+}
+.g-pricing__cta { display: block; text-align: center; background: transparent; color: var(--g-site-primary); border: 1px solid var(--g-site-primary); }
+.g-pricing__cta:hover { background: var(--g-site-primary); color: var(--g-site-primary-text); }
+.g-pricing__cta--filled { background: var(--g-site-primary); color: var(--g-site-primary-text); }
+.g-pricing__cta--filled:hover { background: var(--g-site-primary-hover); }
+
+/* variant: highlighted_middle — 整体卡稍小,但中间档放大;CSS 用 nth-child 取定位 */
+.g-pricing--highlighted_middle .g-pricing__grid { gap: 16px; align-items: center; }
+.g-pricing--highlighted_middle .g-pricing__card { padding: 28px 24px; }
+.g-pricing--highlighted_middle .g-pricing__card--highlight { transform: scale(1.04); z-index: 1; }
+.g-pricing--highlighted_middle .g-pricing__card--highlight:hover { transform: scale(1.06) translateY(-2px); }
+
+/* variant: compact — 紧凑横向,适合 4-5 档 */
+.g-pricing--compact .g-pricing__card { padding: 20px 18px; }
+.g-pricing--compact .g-pricing__price { font-size: 26px; }
+.g-pricing--compact .g-pricing__features li { padding-top: 5px; padding-bottom: 5px; font-size: 13px; }
+
+@media (max-width: 768px) {
+  .g-pricing { padding: 56px 0; }
+  .g-pricing__grid { grid-template-columns: 1fr; }
+  .g-pricing--highlighted_middle .g-pricing__card--highlight { transform: none; }
+}
+</style>

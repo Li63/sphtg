@@ -1,0 +1,42 @@
+# ── 前端构建产物 / 依赖 ─────────────────────────
+admin-web/node_modules/
+admin-web/dist/
+admin-web/.vite/
+portal-web/node_modules/
+portal-web/dist/
+portal-web/.vite/
+agent-web/node_modules/
+agent-web/dist/
+agent-web/.vite/
+
+# ── Go 构建产物 / 运行时数据 ────────────────────
+server/bin/
+server/release/
+server/storage/
+server/*.tar.gz
+server/*.log
+server/*.exe
+# cmd/shotdbg 调试工具运行时产物:截图(含对话内容)+ chromium profile(含平台登录 cookies,敏感),禁止提交
+server/dbg-shots/
+server/shotdbg-profile/
+# metric devtest 调试产物(各平台 run.log + 截图,含对话内容,131MB+),禁止提交/入源码包
+server/_dbg/
+
+# 安装锁 + 配置(含 master_key / DB 密码 / jwt secret / token,禁止提交;只保留 config.example.yaml 模板)
+server/configs/install.lock
+server/configs/config.yaml
+server/configs/config-py.yaml
+
+# ── IDE / OS / 临时文件 ────────────────────────
+.idea/
+.vscode/
+*.swp
+*.bak
+*.tmp
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# Go vendor 通常不入库(go modules 走 go.sum)
+server/vendor/

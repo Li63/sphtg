@@ -1,0 +1,89 @@
+{{- /* blocks/menu_showcase.html — 菜单/产品展示。
+       餐饮/茶饮/烘焙 主力区块。
+       Props:
+         title, subtitle
+         categories [{name, items:[{name, price, desc, image, tag}]}]
+       Variant:
+         default      左图 + 右文 + 价格虚线对齐(默认)
+         compact      无图紧凑列表,菜品多的店
+         image_first  大图卡片网格,精品菜单 */ -}}
+{{- $title := prop .Props "title" "招牌推荐" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-menu g-menu--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-menu__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    {{- range propList .Props "categories" }}
+    {{- if . }}
+    <div class="g-menu__cat">
+      <h3 class="g-menu__cat-name">{{ index . "name" }}</h3>
+      <div class="g-menu__list">
+        {{- range propList . "items" }}
+        {{- if . }}
+        {{- $it := . -}}
+        <div class="g-menu__item">
+          {{- with index . "image" }}<div class="g-menu__item-img"><img src="{{ . }}" alt="{{ index $it "name" }}" loading="lazy" decoding="async"></div>{{ end }}
+          <div class="g-menu__item-body">
+            <div class="g-menu__item-head">
+              <span class="g-menu__item-name">{{ index . "name" }}</span>
+              {{- with index . "tag" }}<span class="g-menu__item-tag">{{ . }}</span>{{ end }}
+              <span class="g-menu__item-dots"></span>
+              {{- with index . "price" }}<span class="g-menu__item-price">¥{{ . }}</span>{{ end }}
+            </div>
+            {{- with index . "desc" }}<div class="g-menu__item-desc">{{ . }}</div>{{ end }}
+          </div>
+        </div>
+        {{- end }}
+        {{- end }}
+      </div>
+    </div>
+    {{- end }}
+    {{- end }}
+  </div>
+</section>
+<style>
+.g-menu { padding: 80px 0; background: var(--g-site-bg); }
+.g-menu__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-menu__head h2 { margin: 0 0 12px 0; }
+.g-menu__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-menu__cat { margin-bottom: 56px; }
+.g-menu__cat-name { font-size: 24px; padding-bottom: 12px; border-bottom: 2px solid var(--g-site-primary); display: inline-block; margin: 0 0 24px 0; }
+.g-menu__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; }
+.g-menu__item { display: flex; gap: 14px; padding: 12px; background: var(--g-site-bg-subtle); border-radius: var(--g-site-radius-lg); transition: all .15s; }
+.g-menu__item:hover { background: var(--g-site-bg); box-shadow: var(--g-site-shadow); }
+.g-menu__item-img { flex: 0 0 92px; }
+.g-menu__item-img img { width: 92px; height: 92px; object-fit: cover; border-radius: var(--g-site-radius); aspect-ratio: 1; display: block; }
+.g-menu__item-body { flex: 1; min-width: 0; }
+.g-menu__item-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.g-menu__item-name { font-weight: 600; font-size: 15px; flex: 0 0 auto; }
+.g-menu__item-tag { background: var(--g-site-primary); color: var(--g-site-primary-text); font-size: 10px; padding: 2px 6px; border-radius: 999px; }
+.g-menu__item-dots { flex: 1; border-bottom: 1px dotted var(--g-site-border); height: 8px; }
+.g-menu__item-price { color: var(--g-site-primary); font-weight: 700; font-size: 16px; }
+.g-menu__item-desc { font-size: 12.5px; color: var(--g-site-text-muted); line-height: 1.5; }
+
+/* variant: compact — 无图紧凑两列,菜品多 */
+.g-menu--compact .g-menu__list { grid-template-columns: repeat(2, 1fr); gap: 0; }
+.g-menu--compact .g-menu__item { background: transparent; padding: 12px 0; border-bottom: 1px dashed var(--g-site-border); border-radius: 0; }
+.g-menu--compact .g-menu__item:hover { background: transparent; box-shadow: none; }
+.g-menu--compact .g-menu__item-img { display: none; }
+
+/* variant: image_first — 大图卡片网格,精品菜单 */
+.g-menu--image_first .g-menu__list { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; }
+.g-menu--image_first .g-menu__item { flex-direction: column; padding: 0; background: var(--g-site-bg); border: 1px solid var(--g-site-border); overflow: hidden; }
+.g-menu--image_first .g-menu__item-img { flex: 0 0 auto; width: 100%; }
+.g-menu--image_first .g-menu__item-img img { width: 100%; height: auto; aspect-ratio: 4/3; }
+.g-menu--image_first .g-menu__item-body { padding: 16px 18px 18px; }
+.g-menu--image_first .g-menu__item-dots { display: none; }
+.g-menu--image_first .g-menu__item-head { flex-wrap: wrap; }
+.g-menu--image_first .g-menu__item-price { margin-left: auto; }
+
+@media (max-width: 768px) {
+  .g-menu { padding: 56px 0; }
+  .g-menu__list, .g-menu--compact .g-menu__list { grid-template-columns: 1fr; }
+  .g-menu__item-img { flex: 0 0 72px; }
+  .g-menu__item-img img { width: 72px; height: 72px; }
+}
+</style>

@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS metric_manual_session_release_audits;

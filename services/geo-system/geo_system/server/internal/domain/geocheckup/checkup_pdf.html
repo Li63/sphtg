@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GEO 体检报告</title>
+<style>
+  /* 页边距交给 @page(chromium PrintToPDF 中 CSS @page 覆盖 API 参数);
+     底边 0.55in 与渲染端 MarginBottom 一致,给页脚页码栏留物理底带。 */
+  @page { margin: 0.7in 0.4in 0.55in 0.4in; size: A4; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    font-size: 12px; color: #1f2937; line-height: 1.7;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .page-break { page-break-before: always; }
+  .avoid-break { page-break-inside: avoid; }
+
+  /* ── 封面 ── */
+  .cover { text-align: center; padding-top: 90px; }
+  .cover .logo { width: 96px; height: 96px; object-fit: contain; margin-bottom: 18px; }
+  .cover .publisher { font-size: 16px; font-weight: 700; color: #111827; letter-spacing: 1px; }
+  .cover .product { font-size: 12px; color: #6b7280; margin-top: 6px; letter-spacing: 2px; }
+  .cover .title { font-size: 30px; font-weight: 800; margin-top: 86px; color: #0f172a; }
+  .cover .subtitle { font-size: 15px; color: #334155; margin-top: 12px; }
+  .cover .meta { margin-top: 60px; font-size: 12px; color: #64748b; line-height: 2; }
+  .cover .contact { margin-top: 110px; font-size: 11px; color: #94a3b8; }
+
+  /* ── 章节 ── */
+  h2.sec { font-size: 16px; font-weight: 800; color: #0f172a; margin: 26px 0 10px; padding-left: 10px; border-left: 4px solid #1a4480; }
+  h3.sub { font-size: 13px; font-weight: 700; color: #1e293b; margin: 16px 0 8px; }
+  p.plain { margin: 6px 0; color: #334155; }
+  .muted { color: #94a3b8; }
+
+  /* ── 执行摘要 ── */
+  .exec { border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px 18px; margin-top: 12px; background: #f8fafc; }
+  .exec-top { display: flex; align-items: center; gap: 22px; }
+  .score-block { text-align: center; min-width: 130px; }
+  .score-num { font-size: 44px; font-weight: 800; color: #1a4480; line-height: 1.1; }
+  .score-num small { font-size: 14px; color: #94a3b8; font-weight: 400; }
+  .score-cap { font-size: 11px; color: #64748b; margin-top: 2px; }
+  .headline { font-size: 15px; font-weight: 700; color: #0f172a; line-height: 1.6; }
+  .lvl { display: inline-block; padding: 2px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; margin-top: 8px; }
+  .lvl-prevent { background: #f6ffed; color: #389e0d; border: 1px solid #b7eb8f; }
+  .lvl-dilute  { background: #fff7e6; color: #d46b08; border: 1px solid #ffd591; }
+  .lvl-counter { background: #fff1f0; color: #cf1322; border: 1px solid #ffa39e; }
+  .stat-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .stat { flex: 1 1 30%; min-width: 140px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; }
+  .stat .lb { font-size: 10px; color: #94a3b8; }
+  .stat .vl { font-size: 15px; font-weight: 700; color: #0f172a; margin-top: 2px; }
+  .track-summary { margin-top: 14px; }
+  .track-summary .row { display: flex; gap: 10px; margin-top: 8px; }
+  .track-summary .tag { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 1px 10px; border-radius: 4px; height: fit-content; margin-top: 2px; }
+  .tag-vis { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .tag-rep { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+  .track-summary .txt { color: #334155; }
+
+  /* ── 表格 ── */
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 11.5px; }
+  th { background: #1a4480; color: #ffffff; font-weight: 600; padding: 6px 8px; border: 1px solid #94a3b8; text-align: left; }
+  td { padding: 6px 8px; border: 1px solid #cbd5e1; vertical-align: top; color: #334155; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  td.hit { color: #16a34a; font-weight: 700; }
+
+  /* ── 维度条 ── */
+  .dim { display: flex; align-items: center; gap: 10px; margin: 7px 0; }
+  .dim .nm { width: 92px; flex-shrink: 0; font-weight: 600; color: #1e293b; font-size: 12px; }
+  .dim .bar { flex: 1; height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+  .dim .bar i { display: block; height: 100%; background: #1a4480; border-radius: 999px; }
+  .dim .sc { width: 34px; text-align: right; font-weight: 700; color: #1a4480; flex-shrink: 0; }
+  .dim-notes { margin: 0 0 6px 102px; font-size: 11px; color: #64748b; }
+
+  /* ── 口碑定级卡 ── */
+  .grade { display: flex; gap: 18px; border-radius: 10px; padding: 14px 16px; border: 1px solid; margin-top: 10px; }
+  .grade-prevent { background: #f6ffed; border-color: #d9f7be; }
+  .grade-dilute  { background: #fff7e6; border-color: #ffd591; }
+  .grade-counter { background: #fff1f0; border-color: #ffa39e; }
+  .grade .lv { min-width: 110px; }
+  .grade .lv .cap { font-size: 10px; color: #64748b; }
+  .grade .lv .nm { font-size: 24px; font-weight: 800; margin-top: 2px; }
+  .grade-prevent .lv .nm { color: #389e0d; }
+  .grade-dilute .lv .nm { color: #d46b08; }
+  .grade-counter .lv .nm { color: #cf1322; }
+  .grade .ad { flex: 1; font-size: 12px; color: #334155; }
+  .grade .ad .cap { font-size: 10px; color: #64748b; margin-bottom: 2px; }
+
+  /* ── 建议 ── */
+  ol.sugs { margin: 8px 0 0 20px; }
+  ol.sugs li { margin: 5px 0; color: #334155; }
+
+  /* ── 正文 markdown ── */
+  .summary-md h3 { font-size: 13px; margin: 12px 0 6px; color: #0f172a; }
+  .summary-md h4 { font-size: 12px; margin: 10px 0 4px; color: #1e293b; }
+  .summary-md p { margin: 6px 0; color: #334155; }
+  .summary-md ul, .summary-md ol { margin: 6px 0 6px 20px; }
+  .summary-md li { margin: 3px 0; color: #334155; }
+  mark { background: #fef08a; color: #713f12; font-weight: 700; padding: 0 2px; border-radius: 2px; }
+
+  /* ── 搜索意图标签 ── */
+  .patterns { margin-top: 8px; }
+  .pat { display: inline-block; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 4px; padding: 1px 10px; font-size: 11px; margin: 0 6px 6px 0; }
+
+  /* ── 附录 ── */
+  .qa { margin-top: 14px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
+  .qa-title { font-size: 13px; font-weight: 700; color: #0f172a; }
+  .qa-title .mk { font-size: 10px; font-weight: 700; padding: 1px 8px; border-radius: 4px; margin-left: 8px; vertical-align: 1px; }
+  .mk-yes { background: #f0fdf4; color: #16a34a; border: 1px solid #bbf7d0; }
+  .mk-no { background: #f8fafc; color: #94a3b8; border: 1px solid #e2e8f0; }
+  .ans { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
+  .ans-head { font-size: 12px; }
+  .ans-head .pf { font-weight: 700; color: #1a4480; }
+  .ans-head .st { color: #94a3b8; font-size: 11px; margin-left: 8px; }
+  .neg-tag { display: inline-block; font-size: 10px; padding: 0 8px; border-radius: 4px; margin-left: 6px; }
+  .neg-strong { background: #fff1f0; color: #cf1322; border: 1px solid #ffa39e; }
+  .neg-mild { background: #fff7e6; color: #d46b08; border: 1px solid #ffd591; }
+  .ans img.shot { max-width: 100%; max-height: 430px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 6px; margin: 8px 0; }
+  .ans .resp { font-size: 11px; color: #475569; }
+  .ans .resp p { margin: 4px 0; }
+</style>
+</head>
+<body>
+
+<!-- ═══ 封面 ═══ -->
+<div class="cover">
+  {{if .Logo}}<img class="logo" src="{{.Logo}}" alt="logo">{{end}}
+  <div class="publisher">{{.SiteName}}</div>
+  <div class="product">GEO 体检报告 · AI 搜索表现深度分析</div>
+  <div class="title">{{.Brand}}</div>
+  <div class="subtitle">AI 搜索曝光 &amp; 品牌口碑双轨体检</div>
+  <div class="meta">
+    {{if .Industry}}<div>行业:{{.Industry}}</div>{{end}}
+    <div>生成日期:{{.GeneratedAt}}</div>
+  </div>
+  {{if .Contact}}<div class="contact">{{.Contact}}</div>{{end}}
+</div>
+
+<!-- ═══ 执行摘要 ═══ -->
+<div class="page-break"></div>
+<h2 class="sec">执行摘要</h2>
+{{if .HasReport}}
+<div class="exec avoid-break">
+  <div class="exec-top">
+    <div class="score-block">
+      <div class="score-num">{{.Score}}<small> / 100</small></div>
+      <div class="score-cap">AI 搜索综合得分</div>
+      <span class="lvl lvl-{{.NegLevel}}">口碑 · {{.NegLabel}}</span>
+    </div>
+    <div>
+      <div class="headline">{{.Headline}}</div>
+    </div>
+  </div>
+  <div class="stat-grid">
+    {{range .Numbers}}<div class="stat"><div class="lb">{{.Label}}</div><div class="vl">{{.Value}}</div></div>{{end}}
+  </div>
+  <div class="track-summary">
+    {{if .ExposureSum}}<div class="row"><span class="tag tag-vis">曝光轨</span><span class="txt">{{.ExposureSum}}</span></div>{{end}}
+    {{if .ReputSum}}<div class="row"><span class="tag tag-rep">口碑轨</span><span class="txt">{{.ReputSum}}</span></div>{{end}}
+  </div>
+</div>
+{{else}}
+<div class="exec avoid-break">
+  <div class="exec-top">
+    <div class="score-block">
+      <span class="lvl lvl-{{.NegLevel}}">口碑 · {{.NegLabel}}</span>
+    </div>
+    <div class="headline muted">综合分析报告尚未生成,以下为口碑负面体检结果。</div>
+  </div>
+</div>
+{{end}}
+
+<!-- ═══ 一、行业与搜索意图 ═══ -->
+{{if or .IndustryAnalysis .SearchPatterns}}
+<h2 class="sec">一、行业与搜索意图</h2>
+{{if .IndustryAnalysis}}<p class="plain">{{.IndustryAnalysis}}</p>{{end}}
+{{if .SearchPatterns}}
+<div class="patterns">
+  {{range .SearchPatterns}}<span class="pat">{{.}}</span>{{end}}
+</div>
+{{end}}
+{{end}}
+
+<!-- ═══ 二、AI 搜索词与抓取概览 ═══ -->
+{{if or .VisOverview .RepOverview}}
+<h2 class="sec">二、AI 搜索词与抓取概览</h2>
+{{if .VisOverview}}
+<h3 class="sub">曝光轨 · 求推荐搜索词(不含品牌名,测 AI 是否主动推荐)</h3>
+<table>
+  <tr><th>搜索词</th>{{range .VisOverview.Platforms}}<th>{{.}}</th>{{end}}</tr>
+  {{range .VisOverview.Rows}}
+  <tr><td>{{.Question}}</td>{{range .Cells}}<td {{if eq . "✓ 提及"}}class="hit"{{end}}>{{.}}</td>{{end}}</tr>
+  {{end}}
+</table>
+{{end}}
+{{if .RepOverview}}
+<h3 class="sub">口碑轨 · 严格负面探针(带品牌名,测负面风险)</h3>
+<table>
+  <tr><th>探针问法</th>{{range .RepOverview.Platforms}}<th>{{.}}</th>{{end}}</tr>
+  {{range .RepOverview.Rows}}
+  <tr><td>{{.Question}}</td>{{range .Cells}}<td>{{.}}</td>{{end}}</tr>
+  {{end}}
+</table>
+{{end}}
+{{end}}
+
+<!-- ═══ 三、综合表现评估 ═══ -->
+{{if .HasReport}}
+<h2 class="sec">三、综合表现评估</h2>
+<h3 class="sub">六维度评分</h3>
+{{range .Dims}}
+<div class="dim avoid-break">
+  <span class="nm">{{.Name}}</span>
+  <span class="bar"><i style="{{.BarStyle}}"></i></span>
+  <span class="sc">{{.Score}}</span>
+</div>
+{{if .Notes}}<div class="dim-notes">{{.Notes}}</div>{{end}}
+{{end}}
+{{if .Competitors}}
+<h3 class="sub">在 AI 回答中识别到的同业 / 竞品</h3>
+<table>
+  <tr><th>竞品 / 同业</th><th style="width:80px">提及次数</th><th>备注</th></tr>
+  {{range .Competitors}}
+  <tr><td>{{.Name}}</td><td>{{.MentionsCount}}</td><td>{{.Notes}}</td></tr>
+  {{end}}
+</table>
+{{end}}
+{{end}}
+
+<!-- ═══ 四、口碑负面体检 ═══ -->
+<h2 class="sec">{{if .HasReport}}四{{else}}三{{end}}、口碑负面体检(三期定级)</h2>
+<div class="grade grade-{{.NegLevel}} avoid-break">
+  <div class="lv">
+    <div class="cap">负面等级</div>
+    <div class="nm">{{.NegLabel}}</div>
+  </div>
+  <div class="ad">
+    <div class="cap">应对打法</div>
+    <div>{{.NegAdvice}}</div>
+  </div>
+</div>
+
+<!-- ═══ 五、GEO 优化建议 ═══ -->
+{{if .Suggestions}}
+<h2 class="sec">{{if .HasReport}}五{{else}}四{{end}}、GEO 优化建议</h2>
+<ol class="sugs">
+  {{range .Suggestions}}<li>{{.}}</li>{{end}}
+</ol>
+{{end}}
+
+<!-- ═══ 六、综合分析正文 ═══ -->
+{{if .SummaryHTML}}
+<h2 class="sec">{{if .HasReport}}六{{else}}五{{end}}、综合分析</h2>
+<div class="summary-md">{{.SummaryHTML}}</div>
+{{end}}
+
+<!-- ═══ 附录 A:曝光轨原始回答 ═══ -->
+{{if .VisSections}}
+<div class="page-break"></div>
+<h2 class="sec">附录 A · 曝光轨各平台原始回答</h2>
+<p class="plain muted">以下为各 AI 平台对「求推荐搜索词」的真实回答(品牌名已高亮);截图为回答页面原始截图。</p>
+{{range .VisSections}}
+<div class="qa">
+  <div class="qa-title">「{{.Title}}」
+    {{if .HasMark}}{{if .Mentioned}}<span class="mk mk-yes">✓ 有平台提及品牌</span>{{else}}<span class="mk mk-no">未提及品牌</span>{{end}}{{end}}
+  </div>
+  {{range .Items}}
+  <div class="ans">
+    <div class="ans-head">
+      <span class="pf">{{.Platform}}</span><span class="st">{{.StatusText}}</span>
+      {{if .Mentioned}}<span class="mk mk-yes">✓ 提及</span>{{end}}
+    </div>
+    {{if .Shot}}<img class="shot" src="{{.Shot}}" alt="截图">{{end}}
+    {{if .Response}}<div class="resp">{{.Response}}</div>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+<!-- ═══ 附录 B:口碑轨原始回答 ═══ -->
+{{if .RepSections}}
+<div class="page-break"></div>
+<h2 class="sec">附录 B · 口碑轨各平台原始回答</h2>
+<p class="plain muted">以下为各 AI 平台对「严格负面探针」的真实回答;负面标记为机器扫描结果(宁可误报),对外使用前建议逐条人工复核。</p>
+{{range .RepSections}}
+<div class="qa">
+  <div class="qa-title">「{{.Title}}」</div>
+  {{range .Items}}
+  <div class="ans">
+    <div class="ans-head">
+      <span class="pf">{{.Platform}}</span><span class="st">{{.StatusText}}</span>
+      {{range .NegTags}}<span class="neg-tag {{if .Strong}}neg-strong{{else}}neg-mild{{end}}">{{.Text}}</span>{{end}}
+    </div>
+    {{if .Shot}}<img class="shot" src="{{.Shot}}" alt="截图">{{end}}
+    {{if .Response}}<div class="resp">{{.Response}}</div>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+{{end}}
+
+</body>
+</html>

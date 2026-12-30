@@ -1,0 +1,68 @@
+{{- /* blocks/feature_split.html — 左图右文 / 左文右图。
+       Props:
+         title, desc, image_url, image_position(left/right,默认 right)
+         bullets [string], cta_label, cta_url
+       Variant:
+         default     按 image_position 渲染(默认)
+         image_left  强制图在左 + 大号字号(高亮某项能力)
+         stacked     上图下文,移动优先 / 极简场景 */ -}}
+{{- $title := prop .Props "title" "" -}}
+{{- $desc := prop .Props "desc" "" -}}
+{{- $img := prop .Props "image_url" "" -}}
+{{- $pos := prop .Props "image_position" "right" -}}
+{{- $cta := prop .Props "cta_label" "" -}}
+{{- $ctaURL := prop .Props "cta_url" "#" -}}
+{{- $variant := default "default" .Variant -}}
+{{- /* image_left variant 强制 pos=left,覆盖 image_position */ -}}
+{{- if eq $variant "image_left" -}}{{- $pos = "left" -}}{{- end -}}
+<section class="g-fs g-fs--{{ $variant }} g-fs--pos-{{ $pos }}">
+  <div class="g-container g-fs__inner">
+    <div class="g-fs__text">
+      <h2>{{ $title }}</h2>
+      {{- if $desc }}<p class="g-fs__desc">{{ $desc }}</p>{{ end }}
+      {{- $bullets := propList .Props "bullets" -}}
+      {{- if $bullets }}
+      <ul class="g-fs__bullets">
+        {{- range $bullets -}}
+        <li>{{ listItemText . }}</li>
+        {{- end -}}
+      </ul>
+      {{- end }}
+      {{- if $cta }}<a class="g-btn" href="{{ siteLink $ctaURL .RouteBase }}">{{ $cta }}</a>{{ end }}
+    </div>
+    {{- if $img }}<div class="g-fs__img"><img src="{{ $img }}" alt="{{ $title }}" loading="lazy" decoding="async"></div>{{ end }}
+  </div>
+</section>
+<style>
+.g-fs { padding: 80px 0; }
+.g-fs__inner { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+/* image_position 通过 grid order 控制,避免 direction:rtl 这种"看似可行"但影响子元素文字方向 */
+.g-fs--pos-left .g-fs__text { order: 2; }
+.g-fs--pos-left .g-fs__img { order: 1; }
+.g-fs h2 { margin: 0 0 16px 0; }
+.g-fs__desc { color: var(--g-site-text-muted); font-size: 17px; margin: 0 0 20px 0; }
+.g-fs__bullets { list-style: none; padding: 0; margin: 0 0 28px 0; }
+.g-fs__bullets li { padding: 8px 0 8px 28px; position: relative; }
+.g-fs__bullets li::before { content: '✓'; position: absolute; left: 0; top: 8px; color: var(--g-site-primary); font-weight: 700; }
+.g-fs__img img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--g-site-radius-lg); box-shadow: var(--g-site-shadow); display: block; }
+
+/* variant: image_left — 突出某项能力,字号更大 */
+.g-fs--image_left { background: var(--g-site-bg-subtle); }
+.g-fs--image_left h2 { font-size: 36px; }
+.g-fs--image_left .g-fs__desc { font-size: 19px; }
+.g-fs--image_left .g-fs__inner { grid-template-columns: 1fr 1.1fr; gap: 64px; }
+
+/* variant: stacked — 上图下文,移动优先 */
+.g-fs--stacked .g-fs__inner { grid-template-columns: 1fr; max-width: 720px; gap: 32px; }
+.g-fs--stacked .g-fs__img { order: 1; }
+.g-fs--stacked .g-fs__text { order: 2; text-align: center; }
+.g-fs--stacked .g-fs__bullets { text-align: left; max-width: 480px; margin: 0 auto 28px; }
+.g-fs--stacked .g-fs__img img { aspect-ratio: 16 / 9; }
+
+@media (max-width: 768px) {
+  .g-fs { padding: 56px 0; }
+  .g-fs__inner, .g-fs--image_left .g-fs__inner { grid-template-columns: 1fr; gap: 28px; }
+  .g-fs--pos-left .g-fs__text, .g-fs--pos-left .g-fs__img { order: 0; }
+  .g-fs--image_left h2 { font-size: 28px; }
+}
+</style>

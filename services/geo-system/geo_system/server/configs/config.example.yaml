@@ -1,0 +1,118 @@
+# ─────────────────────────────────────────────────────────────
+# 元序界 GEO Server · 配置示例
+#
+# 首次部署不需要手填本文件 —— 安装向导会自动生成 configs/config.yaml。
+# 本文件仅作为参考（字段定义 / 默认值 / 字段注释）。
+# ─────────────────────────────────────────────────────────────
+
+server:
+  addr: ":8200"
+  mode: "release"                  # debug / release
+  trusted_proxies: []              # 留空 = 信任 loopback + RFC1918
+  # 仅 mode=debug 生效：显式允许站群安全出站访问这些本机/内网开发主机；release 模式强制忽略。
+  outbound_dev_allowed_hosts: []   # 例：["127.0.0.1", "web-group.local"]
+  read_timeout: 30s
+  write_timeout: 0s                # 0 = 不限制（SSE 长连接必需）
+  shutdown_timeout: 30s
+
+database:
+  driver: "mysql"
+  # multiStatements=true 是 golang-migrate 必需(一个 .up.sql 内有多条 CREATE TABLE)。
+  # 安装向导自动生成的 config.yaml 也带这个 flag。
+  dsn: "geo_app:password@tcp(127.0.0.1:3306)/yuanxujie_geo?charset=utf8mb4&parseTime=True&loc=Local&multiStatements=true"
+  max_open_conns: 50
+  max_idle_conns: 10
+  conn_max_lifetime: 1h
+
+redis:
+  addr: "127.0.0.1:6379"
+  password: ""
+  db: 0
+
+jwt:
+  secret: "CHANGE_ME_TO_A_LONG_RANDOM_STRING"
+  access_ttl: "168h"               # 企业用户 cookie 有效期 (7 天)
+  admin_ttl: "4h"                  # 超管 cookie 有效期 (4 小时)
+  issuer: "geo-server"
+
+crypto:
+  # AES-256-GCM 主密钥，hex 编码 32 字节 (= 64 个 hex 字符)。
+  # 用于加密 LLM provider API key、平台账号 cookies 等敏感字段。
+  master_key: "CHANGE_ME_TO_64_HEX_CHARS_REPRESENTING_32_BYTES"
+
+storage:
+  root: "./storage"
+  uploads_dir: "uploads"           # 用户上传文件
+  logs_dir: "logs"                 # 应用日志
+  tmp_dir: "tmp"                   # 临时文件
+  vectors_dir: "vectors"           # chromem-go 向量数据
+  releases_dir: "releases"         # 升级包托管
+
+# ── geo-pybrowser(独立 Python 浏览器执行服务）─────────────────────────────────
+# 测评 + 自媒体发文的浏览器操作由独立 Python 服务承接,且由 geo-server【全权托管】(不依赖 docker/外部进程管理):
+# 自动从 <exeDir>/dist/pybrowser/ 解压随发布包下发的冻结二进制 → spawn 子进程 → 崩溃退避/卡死强杀自愈 → 随 geo-server 优雅停;
+# 部署新发布包(tar.gz 的 sha256 变化)后会自动失效旧缓存、按新版本重新解压,无需手动清缓存。
+# 出厂默认 enabled=true(与浏览器引擎默认 python 对齐)。找不到二进制(未随包下发 / Windows)时只告警跳过,Go 浏览器路径不受影响。
+pybrowser:
+  enabled: true                    # 默认 true:geo-server 解压并托管子进程;显式 false 可彻底关闭 Python 引擎(全回落 go)
+  host: "127.0.0.1"                # 恒回环,绝不对外
+  port: 8230
+  driver: "patchright"             # patchright(默认,反检测)/ playwright
+  headless: true
+  # bin_path: ""                   # 显式指定二进制(留空=按 缓存→<exeDir>/dist/pybrowser archive→中心拉取 顺序解析)
+  # ── 节点(node 模式)运行期从中心拉取 pybrowser 的兜底地址(联邦节点经 X-Node-License 自动拉取,通常无需填）──
+  # dist_url: ""                   # 例 https://<中心域名>/api/v1/node/dist/pybrowser/geo-pybrowser-linux-amd64.tar.gz
+  # dist_token: ""                 # 上面 dist_url 的 Bearer
+  # ── 混合/联调:连一个已在跑的 geo-pybrowser(填了就不 spawn 子进程,直连）──
+  # external_url: ""               # 例 http://127.0.0.1:8230
+  # external_token: ""
+  # callback_base_url: ""          # sidecar/容器模式例 http://geo-server:8200；留空=本机回环
+
+logger:
+  level: "info"
+  filename: "./storage/logs/geo-server.log"
+  max_size_mb: 100
+  max_backups: 10
+  max_age_days: 30
+
+cors:
+  enabled: true
+  allow_origins:
+    - "http://localhost:5173"      # admin-web vite dev
+    - "http://localhost:5174"      # portal-web vite dev
+
+site:
+  url: ""                          # 对外站点 URL，安装向导填
+  name: "元序界 GEO"
+
+  # ── 自定义域名 HTTPS 证书(stock nginx 变量证书方案）──────────────────────────
+  custom_certs_dir: "/www/wwwroot/geo/certs"   # 自有域名证书根目录 <dir>/<域名>/{fullchain.pem,privkey.pem}
+                                               # 必须与 nginx 变量证书读取路径、geo-cert-cron.sh 的 CERT_DIR 三者一致
+  tls_cron_token: ""                           # /api/v1/public/tls-pending 访问令牌(cron 拉取待签域名用);留空=该接口关闭
+
+  # ── 客户自有域名 server_name 清单自动维护(共享 IP 混部必需）─────────────────
+  # stock nginx 不会按需接管任意 host,geo-server 据库内「已接入域名」(代理白标已校验 +
+  # 企业官网已发布且有 ICP)自动维护下面这个 include 文件并 nginx reload。
+  nginx_reconcile_enabled: false               # 上线 stock nginx 方案时改 true;Windows 开发保持 false(no-op)
+  custom_domains_conf: "/www/wwwroot/geo/geo-customer-domains.conf"  # 被 geo-nginx-stock.conf 客户块 include
+  nginx_test_cmd: "nginx -t"                   # 经 sh -c 执行;Go 进程(www)需有权限,建议配 sudo NOPASSWD
+  nginx_reload_cmd: "nginx -s reload"          # 同上;如需 sudo 改 "sudo nginx -s reload"
+
+# 发布包「中心现编现打」(P6.2)。仅中心实例需要;要求宿主装有 Go 工具链。
+# 发布包已自带源码(解压后工作目录下 source/),装好 go 即可一键打包节点发布包。
+# 宿主未装 go 时,可在后台「独立部署 → 发布包」面板选择镜像源一键自动安装(落地 storage/toolchain,无需改 PATH)。
+release:
+  source_dir: "source"             # server 模块根目录(含 go.mod 与 ./cmd/geo-server);空=回落到工作目录下 source/(发布包自带)
+  go_bin: "go"                     # go 可执行路径;留 "go" 即可,找不到时自动回落到后台一键安装的托管工具链
+  target_os: "linux"               # 目标 GOOS(代理服务器多为 linux)
+  target_arch: "amd64"             # 目标 GOARCH
+  go_proxy: ""                     # 构建时 GOPROXY,空=不覆盖宿主环境;如需走镜像填 https://goproxy.cn,direct(源码自带 vendor 时通常无需)
+  # 注:节点 geo-server 恒以 CGO 构建(内置 embedding 后端是 cgo),中心须装 gcc(同平台,如 yum/apt install gcc)
+  #     或 zig(跨平台,如 Windows 打 linux 包)。缺编译器时打包会明确报错并给安装指引,不再静默产出无 embedding 的包。
+  #     旧的 cgo_enabled 开关已废弃(填了也会被忽略)。
+
+# 运行形态(P6.3)。中心实例保持 central;代理独立节点的发布包内置 node 模板。
+# 注:node 模式的中心对接地址由超管打包时编译进二进制(-ldflags),不在 config 暴露,代理不可改。
+node:
+  mode: "central"                  # central(默认) | node
+  license_key: ""                  # node 模式:中心签发的授权密钥

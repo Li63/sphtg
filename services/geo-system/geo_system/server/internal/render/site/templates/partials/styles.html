@@ -1,0 +1,80 @@
+{{- /* partials/styles.html — 主题 CSS Variables + 全局基础样式。
+       CSSVars 已在 Go 侧白名单过滤,可直接输出到 :root {}。 */ -}}
+<style>
+:root { {{ .CSSVars }} }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+/* overflow-x: clip 收住"满屏出血图(width:100vw)"在有竖向滚动条时多出的约 15px 横向溢出,
+   避免整页出现横向滚动条/抖动。用 clip 而非 hidden:clip 不创建滚动容器,不会破坏文章侧栏的 position:sticky。 */
+body.g-site { overflow-x: clip; }
+body.g-site {
+  font-family: var(--g-site-font-family);
+  background: var(--g-site-bg);
+  color: var(--g-site-text);
+  line-height: 1.6;
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.g-container {
+  max-width: var(--g-site-container-max);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.g-site__main { display: block; }
+.g-site__main > section { width: 100%; }
+
+a { color: var(--g-site-primary); text-decoration: none; }
+a:hover { color: var(--g-site-primary-hover); }
+
+img { max-width: 100%; height: auto; display: block; }
+
+h1, h2, h3, h4 {
+  font-weight: var(--g-site-heading-weight, 700);
+  line-height: 1.2;
+  color: var(--g-site-heading-color, var(--g-site-text));
+  margin: 0 0 0.5em 0;
+  font-family: var(--g-site-font-heading);
+  letter-spacing: var(--g-site-heading-letter-spacing, -0.01em);
+}
+h1 { font-size: 44px; }
+h2 { font-size: 32px; }
+h3 { font-size: 22px; }
+
+.g-btn {
+  display: inline-block;
+  padding: 12px 28px;
+  background: var(--g-site-primary);
+  color: var(--g-site-primary-text);
+  border-radius: var(--g-site-radius);
+  font-weight: 600;
+  transition: background 0.15s ease;
+  border: 0;
+  cursor: pointer;
+}
+.g-btn:hover { background: var(--g-site-primary-hover); color: var(--g-site-primary-text); }
+.g-btn--ghost {
+  background: transparent;
+  color: var(--g-site-primary);
+  border: 1px solid var(--g-site-primary);
+}
+.g-btn--ghost:hover { background: var(--g-site-primary); color: var(--g-site-primary-text); border-color: var(--g-site-primary); }
+
+@media (max-width: 768px) {
+  body.g-site { font-size: 15px; line-height: 1.7; }
+  h1 { font-size: 30px; letter-spacing: -0.01em; }
+  h2 { font-size: 22px; }
+  h3 { font-size: 18px; }
+  .g-container { padding: 0 16px; }
+  .g-btn { padding: 11px 22px; font-size: 14px; }
+}
+@media (max-width: 480px) {
+  h1 { font-size: 26px; }
+  h2 { font-size: 20px; }
+}
+/* 防 iOS 表单字号过小自动放大;字号 >= 16px 即可 */
+input, textarea, select { font-size: 16px; }
+</style>

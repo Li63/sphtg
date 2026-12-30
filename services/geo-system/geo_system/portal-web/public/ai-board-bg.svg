@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1024" preserveAspectRatio="xMidYMin slice">
+  <!-- 中性网格 + 「AI」水印的透明叠层;彩色氛围光晕由 AIReportView 的品牌派生 CSS 渐变在其下方提供(白标随主色)。 -->
+  <defs>
+    <pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse">
+      <path d="M46 0H0V46" fill="none" stroke="#7c8398" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="gridfade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset="0.7" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="gm"><rect width="1440" height="1024" fill="url(#gridfade)"/></mask>
+  </defs>
+  <rect width="1440" height="1024" fill="url(#grid)" mask="url(#gm)"/>
+  <text x="1500" y="360" font-family="Oxanium, sans-serif" font-size="560" font-weight="800" fill="#7c8398" fill-opacity="0.045" text-anchor="end" letter-spacing="-20">AI</text>
+</svg>

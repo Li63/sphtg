@@ -1,0 +1,72 @@
+{{- /* blocks/faq.html — 折叠 FAQ,原生 <details>,无 JS。
+       Variant:
+         default         单列折叠面板(默认)
+         two_column      两栏铺开(FAQ 数量多时减少滚动)
+         accordion_card  卡片化每个问题(教育/政策/咨询类) */ -}}
+{{- $title := prop .Props "title" "常见问题" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-faq g-faq--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-faq__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-faq__list">
+      {{- range propList .Props "items" }}
+      {{- if . }}
+      <details class="g-faq__item">
+        <summary>{{ index . "q" }}</summary>
+        <div class="g-faq__a">{{ index . "a" }}</div>
+      </details>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-faq { padding: 80px 0; background: var(--g-site-bg-subtle); }
+.g-faq__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-faq__head h2 { margin: 0 0 12px 0; }
+.g-faq__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-faq__list { max-width: 820px; margin: 0 auto; }
+.g-faq__item { background: var(--g-site-bg); border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius); margin-bottom: 12px; overflow: hidden; }
+.g-faq__item summary { padding: 20px 24px; cursor: pointer; font-weight: 600; list-style: none; position: relative; }
+.g-faq__item summary::-webkit-details-marker { display: none; }
+.g-faq__item summary::after { content: '+'; position: absolute; right: 24px; top: 50%; transform: translateY(-50%); font-size: 22px; color: var(--g-site-text-muted); transition: transform .2s; }
+.g-faq__item[open] summary::after { content: '−'; color: var(--g-site-primary); }
+.g-faq__a { padding: 0 24px 20px; color: var(--g-site-text-muted); line-height: 1.7; }
+
+/* variant: two_column — FAQ 多时铺两栏 */
+.g-faq--two_column .g-faq__list {
+  max-width: 1080px; display: grid; grid-template-columns: 1fr 1fr;
+  gap: 12px 24px;
+}
+.g-faq--two_column .g-faq__item { margin-bottom: 0; }
+
+/* variant: accordion_card — 强卡片感 + 序号 */
+.g-faq--accordion_card { background: var(--g-site-bg); }
+.g-faq--accordion_card .g-faq__list { counter-reset: faq; }
+.g-faq--accordion_card .g-faq__item {
+  background: var(--g-site-bg-subtle); border: none;
+  border-radius: var(--g-site-radius-lg);
+  box-shadow: 0 1px 3px rgba(15,23,42,.04);
+  margin-bottom: 14px;
+}
+.g-faq--accordion_card .g-faq__item summary {
+  padding: 24px 64px 24px 64px;
+  counter-increment: faq;
+}
+.g-faq--accordion_card .g-faq__item summary::before {
+  content: counter(faq, decimal-leading-zero);
+  position: absolute; left: 22px; top: 50%; transform: translateY(-50%);
+  font-family: ui-monospace, monospace; color: var(--g-site-primary); font-weight: 700;
+  font-size: 14px; letter-spacing: 0.02em;
+}
+.g-faq--accordion_card .g-faq__a { padding: 0 24px 24px 64px; }
+
+@media (max-width: 768px) {
+  .g-faq { padding: 56px 0; }
+  .g-faq--two_column .g-faq__list { grid-template-columns: 1fr; }
+}
+</style>

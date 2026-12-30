@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://geo.example/contracts/desktop-login-v1.schema.json",
+  "title": "GEO desktop login v1",
+  "$defs": {
+    "cookie": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value", "domain", "path", "secure", "http_only"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "value": { "type": "string" },
+        "domain": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1 },
+        "secure": { "type": "boolean" },
+        "http_only": { "type": "boolean" },
+        "same_site": { "type": "string", "enum": ["", "Strict", "Lax", "None"] },
+        "expires": { "type": "number" },
+        "partition_key": { "type": "string" }
+      }
+    },
+    "storageOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin"],
+      "properties": {
+        "origin": { "type": "string", "format": "uri" },
+        "local_storage": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "session_storage": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "cookieBundleV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "domain", "primary_origin", "cookies", "origins", "captured_at"],
+      "properties": {
+        "schema_version": { "const": 2 },
+        "domain": { "type": "string" },
+        "primary_origin": { "type": "string", "format": "uri" },
+        "cookies": {
+          "type": "array",
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/cookie" }
+        },
+        "origins": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/storageOrigin" }
+        },
+        "local_storage": {
+          "description": "v1 compatibility view for primary_origin",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "session_storage": {
+          "description": "v1 compatibility view for primary_origin",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "extra": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "captured_at": { "type": "string", "format": "date-time" },
+        "browser_version": { "type": "string" },
+        "rule_version": { "type": "string" }
+      }
+    },
+    "platformManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "platform_code", "name", "compatibility", "login_url", "home_url", "allowed_origins", "rule_version", "bundle_schema_version", "min_client_version"],
+      "properties": {
+        "kind": { "enum": ["selfmedia", "metric"] },
+        "platform_code": { "type": "string" },
+        "name": { "type": "string" },
+        "compatibility": { "enum": ["portable_verified", "fingerprint_bound", "testing", "disabled"] },
+        "login_url": { "type": "string", "format": "uri" },
+        "home_url": { "type": "string", "format": "uri" },
+        "allowed_origins": { "type": "array", "items": { "type": "string", "format": "uri" } },
+        "auth_cookie_names": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "required_cookie_names": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "rule_version": { "type": "string" },
+        "bundle_schema_version": { "const": 2 },
+        "min_client_version": { "type": "string" }
+      }
+    },
+    "createSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["client_request_id", "kind", "platform_code", "mode"],
+      "properties": {
+        "client_request_id": { "type": "string", "format": "uuid" },
+        "kind": { "enum": ["selfmedia", "metric"] },
+        "platform_code": { "type": "string" },
+        "mode": { "enum": ["create", "relogin"] },
+        "target_account_id": { "type": "integer", "minimum": 1 },
+        "confirm_unverifiable_subject": { "type": "boolean" }
+      }
+    },
+    "openAccountSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["client_request_id", "kind"],
+      "properties": {
+        "client_request_id": { "type": "string", "format": "uuid" },
+        "kind": { "enum": ["selfmedia", "metric"] }
+      }
+    },
+    "networkRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "status", "requires_tunnel"],
+      "properties": {
+        "mode": { "enum": ["local", "direct", "proxy"] },
+        "status": { "type": "string" },
+        "location": { "type": "string" },
+        "message": { "type": "string" },
+        "requires_tunnel": { "type": "boolean" },
+        "allow_local_fallback": { "type": "boolean" }
+      }
+    },
+    "accountView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "platform_code", "account_name", "status", "created_by", "created_at", "credential_version", "can_open", "can_check", "can_relogin", "can_rename", "can_delete"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["selfmedia", "metric"] },
+        "platform_code": { "type": "string" },
+        "account_name": { "type": "string" },
+        "status": { "enum": ["unknown", "healthy", "expired", "banned"] },
+        "last_check_at": { "type": ["string", "null"], "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "created_by": { "type": "integer" },
+        "credential_version": { "type": "integer", "minimum": 0 },
+        "can_open": { "type": "boolean" },
+        "can_check": { "type": "boolean" },
+        "can_relogin": { "type": "boolean" },
+        "can_rename": { "type": "boolean" },
+        "can_delete": { "type": "boolean" },
+        "disabled_reason": { "type": "string" },
+        "requires_subject_confirmation": { "type": "boolean" }
+      }
+    },
+    "openSessionResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "expires_at", "manifest", "expected_credential_version", "network_route", "bundle"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "status": { "type": "string" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "manifest": { "$ref": "#/$defs/platformManifest" },
+        "expected_credential_version": { "type": "integer", "minimum": 0 },
+        "network_route": { "$ref": "#/$defs/networkRoute" },
+        "bundle": { "$ref": "#/$defs/cookieBundleV2" }
+      }
+    },
+    "localValidation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["logged_in", "checked_at", "bundle_sha256", "rule_version"],
+      "properties": {
+        "logged_in": { "const": true },
+        "checked_at": { "type": "string", "format": "date-time" },
+        "bundle_sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "rule_version": { "type": "string", "minLength": 1 },
+        "account_name": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "completeLocalCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "checked_at", "bundle_sha256", "rule_version"],
+      "properties": {
+        "outcome": { "enum": ["healthy", "expired", "inconclusive"] },
+        "checked_at": { "type": "string", "format": "date-time" },
+        "bundle_sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "rule_version": { "type": "string", "minLength": 1 },
+        "account_name": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "uploadCredentials": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundle", "local_validation"],
+      "properties": {
+        "bundle": { "$ref": "#/$defs/cookieBundleV2" },
+        "platform_subject": { "type": "string", "maxLength": 512 },
+        "local_validation": { "$ref": "#/$defs/localValidation" }
+      }
+    }
+  }
+}

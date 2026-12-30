@@ -1,0 +1,86 @@
+-- 0175 · GEO 站群持久化异步发布任务
+-- task/item/cursor 是发布状态权威；Redis 仅可作唤醒，不承载可靠状态。
+CREATE TABLE `station_group_publish_tasks` (
+  `id`                 BIGINT NOT NULL AUTO_INCREMENT,
+  `seq_no`             BIGINT NOT NULL DEFAULT 0 COMMENT '每租户展示序号',
+  `tenant_id`          BIGINT NOT NULL,
+  `idempotency_key`    VARCHAR(120) NOT NULL,
+  `request_hash`       CHAR(64) NOT NULL,
+  `request_snapshot`   MEDIUMTEXT NOT NULL,
+  `strategy`           VARCHAR(20) NOT NULL,
+  `prompt_template_id` BIGINT NOT NULL DEFAULT 0,
+  `keyword`            VARCHAR(255) NOT NULL,
+  `title`              VARCHAR(255) NOT NULL DEFAULT '',
+  `word_count_range`   VARCHAR(30) NOT NULL DEFAULT '',
+  `created_by`         BIGINT NOT NULL DEFAULT 0,
+  `total_count`        INT NOT NULL DEFAULT 0,
+  `success_count`      INT NOT NULL DEFAULT 0,
+  `failed_count`       INT NOT NULL DEFAULT 0,
+  `canceled_count`     INT NOT NULL DEFAULT 0,
+  `status`             VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending|running|canceling|succeeded|partial_failed|failed|canceled',
+  `cancel_requested`   TINYINT(1) NOT NULL DEFAULT 0,
+  `started_at`         TIMESTAMP NULL DEFAULT NULL,
+  `finished_at`        TIMESTAMP NULL DEFAULT NULL,
+  `created_at`         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_tenant_idempotency` (`tenant_id`, `idempotency_key`),
+  KEY `idx_tenant_seq` (`tenant_id`, `seq_no`),
+  KEY `idx_tenant_status_updated` (`tenant_id`, `status`, `updated_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='站群异步发布任务';
+
+CREATE TABLE `station_group_publish_items` (
+  `id`                  BIGINT NOT NULL AUTO_INCREMENT,
+  `task_id`             BIGINT NOT NULL,
+  `tenant_id`           BIGINT NOT NULL,
+  `account_id`          BIGINT NOT NULL,
+  `local_subsite_id`    BIGINT UNSIGNED NOT NULL,
+  `remote_subsite_id`   BIGINT UNSIGNED NOT NULL,
+  `subsite_url`         VARCHAR(255) NOT NULL DEFAULT '',
+  `region_name`         VARCHAR(80) NOT NULL DEFAULT '',
+  `position`            INT NOT NULL DEFAULT 0,
+  `status`              VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending|running|retry|succeeded|failed|canceled',
+  `stage`               VARCHAR(20) NOT NULL DEFAULT 'validate' COMMENT 'validate|generate|bill|ingest|finalize',
+  `generation_attempts` INT NOT NULL DEFAULT 0,
+  `publish_attempts`    INT NOT NULL DEFAULT 0,
+  `next_retry_at`       TIMESTAMP NULL DEFAULT NULL,
+  `lease_owner`         VARCHAR(80) NOT NULL DEFAULT '',
+  `lease_until`         TIMESTAMP NULL DEFAULT NULL,
+  `bill_ref_id`         BIGINT NOT NULL DEFAULT 0 COMMENT '当前生成尝试的首段稳定计费ref',
+  `article_id`          BIGINT NOT NULL DEFAULT 0,
+  `attempted_segments`  INT NOT NULL DEFAULT 0,
+  `billed_segments`     INT NOT NULL DEFAULT 0,
+  `source_ref`          VARCHAR(150) NOT NULL,
+  `remote_page_id`      BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `remote_url_path`     VARCHAR(255) NOT NULL DEFAULT '',
+  `remote_page_url`     VARCHAR(500) NOT NULL DEFAULT '',
+  `render_status`       VARCHAR(30) NOT NULL DEFAULT '',
+  `last_error_code`     VARCHAR(60) NOT NULL DEFAULT '',
+  `last_error`          VARCHAR(1000) NOT NULL DEFAULT '',
+  `started_at`          TIMESTAMP NULL DEFAULT NULL,
+  `finished_at`         TIMESTAMP NULL DEFAULT NULL,
+  `created_at`          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_task_subsite` (`task_id`, `local_subsite_id`),
+  UNIQUE KEY `uk_source_ref` (`source_ref`),
+  KEY `idx_claim` (`status`, `next_retry_at`, `lease_until`, `id`),
+  KEY `idx_task_position` (`task_id`, `position`, `id`),
+  KEY `idx_tenant_status` (`tenant_id`, `status`, `updated_at`),
+  KEY `idx_article` (`article_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='站群异步发布任务项';
+
+CREATE TABLE `station_group_dispatch_cursors` (
+  `tenant_id` BIGINT NOT NULL,
+  `cursor`    BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='站群按企业持久轮询游标';
+
+ALTER TABLE `articles`
+  ADD COLUMN `station_group_item_id` BIGINT NULL DEFAULT NULL COMMENT '站群发布任务项；NULL=非站群生成' AFTER `automation_template_id`,
+  ADD COLUMN `generation_bill_ref_id` BIGINT NOT NULL DEFAULT 0 COMMENT '内部生成首段计费ref' AFTER `station_group_item_id`,
+  ADD COLUMN `generation_attempt` INT NOT NULL DEFAULT 0 COMMENT '内部生成尝试序号' AFTER `generation_bill_ref_id`,
+  ADD COLUMN `generation_billed_segments` INT NOT NULL DEFAULT 0 AFTER `generation_attempt`,
+  ADD COLUMN `generation_attempted_segments` INT NOT NULL DEFAULT 0 AFTER `generation_billed_segments`,
+  ADD UNIQUE KEY `uk_station_group_item` (`station_group_item_id`);

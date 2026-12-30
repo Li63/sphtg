@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "platform": "toutiao",
+  "rules_version": "2026-12-06.postsubmit1",
+  "route": "/profile_v4/graphic/articles",
+  "account_css": ".information a[href*='/c/user/']",
+  "root_css": ".garr-container",
+  "list_css": ".articles-contents .article-list",
+  "row_css": ".article-card-wrap",
+  "title_css": "a.title",
+  "time_css": "span.label.create-time",
+  "state_css": ".abstruct .byte-tag",
+  "pager_css": ".byte-pagination",
+  "active_page_css": ".byte-pagination-item.byte-pagination-item-active",
+  "published_state": "已发布",
+  "maximum_visible_rows": 10
+}

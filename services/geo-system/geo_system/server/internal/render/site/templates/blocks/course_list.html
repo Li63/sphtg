@@ -1,0 +1,66 @@
+{{- /* blocks/course_list.html — 课程列表(培训机构 / 在线教育)。
+       courses [{name, duration, price, level, image, desc, cta_url}]
+       Variant:
+         default    封面 + 信息卡(3 列)
+         syllabus   课表式(展开课程,适合体系课) */ -}}
+{{- $title := prop .Props "title" "全部课程" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-courses g-courses--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-courses__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-courses__list">
+      {{- range propList .Props "courses" }}
+      {{- if . }}
+      {{- $it := . -}}
+      {{- $url := index . "cta_url" -}}
+      {{ if $url }}<a href="{{ siteLink (printf "%v" $url) $.RouteBase }}" class="g-courses__item">{{ else }}<div class="g-courses__item">{{ end }}
+        {{- with index . "image" }}<div class="g-courses__cover"><img src="{{ . }}" alt="{{ index $it "name" }}" loading="lazy" decoding="async"></div>{{ end }}
+        <div class="g-courses__body">
+          {{- with index . "level" }}<div class="g-courses__level">{{ . }}</div>{{ end }}
+          <h3 class="g-courses__name">{{ index . "name" }}</h3>
+          <div class="g-courses__meta">
+            {{- with index . "duration" }}<span class="g-courses__chip">⏱ {{ . }}</span>{{ end }}
+            {{- with index . "price" }}<span class="g-courses__price">{{ . }}</span>{{ end }}
+          </div>
+          {{- with index . "desc" }}<p class="g-courses__desc">{{ truncate . 100 }}</p>{{ end }}
+        </div>
+      {{ if $url }}</a>{{ else }}</div>{{ end }}
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-courses { padding: 80px 0; }
+.g-courses__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-courses__head h2 { margin: 0 0 12px 0; }
+.g-courses__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-courses__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+.g-courses__item { background: var(--g-site-bg); border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius-lg); overflow: hidden; transition: all .2s; color: var(--g-site-text); display: flex; flex-direction: column; }
+.g-courses__item:hover { transform: translateY(-3px); box-shadow: var(--g-site-shadow); border-color: var(--g-site-primary); }
+.g-courses__cover { aspect-ratio: 16/9; background: var(--g-site-bg-subtle); overflow: hidden; }
+.g-courses__cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g-courses__body { padding: 18px 20px 20px; flex: 1; }
+.g-courses__level { display: inline-block; font-size: 11px; padding: 2px 8px; background: color-mix(in srgb, var(--g-site-primary) 12%, transparent); color: var(--g-site-primary); border-radius: 999px; margin-bottom: 8px; font-weight: 600; letter-spacing: 0.04em; }
+.g-courses__name { margin: 0 0 8px 0; font-size: 17px; }
+.g-courses__meta { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.g-courses__chip { font-size: 12px; color: var(--g-site-text-muted); }
+.g-courses__price { font-size: 18px; font-weight: 700; color: var(--g-site-primary); margin-left: auto; }
+.g-courses__desc { margin: 0; font-size: 13px; color: var(--g-site-text-muted); line-height: 1.65; }
+
+/* variant: syllabus — 横向大卡,封面在左 */
+.g-courses--syllabus .g-courses__list { grid-template-columns: 1fr; }
+.g-courses--syllabus .g-courses__item { flex-direction: row; align-items: stretch; }
+.g-courses--syllabus .g-courses__cover { width: 280px; flex: 0 0 280px; aspect-ratio: auto; }
+.g-courses--syllabus .g-courses__body { padding: 24px 28px; }
+
+@media (max-width: 768px) {
+  .g-courses { padding: 56px 0; }
+  .g-courses--syllabus .g-courses__item { flex-direction: column; }
+  .g-courses--syllabus .g-courses__cover { width: 100%; aspect-ratio: 16/9; }
+}
+</style>

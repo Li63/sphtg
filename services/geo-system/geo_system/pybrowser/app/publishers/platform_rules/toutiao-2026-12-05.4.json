@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "platform": "toutiao",
+  "rules_version": "2026-12-05.4",
+  "status": "candidate",
+  "routes": {
+    "editor_path": "/profile_v4/graphic/publish"
+  },
+  "identity": {
+    "account_link_css": "a[href*='/c/user/']",
+    "evidence": "current_editor_ax_and_dom",
+    "readback": "unique_official_subject_hash_before_each_write"
+  },
+  "fields": {
+    "title": {
+      "locator": "textarea[placeholder*='标题']:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "exact_value"
+    },
+    "body": {
+      "locator": ".ProseMirror[contenteditable='true']:visible",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "ordered_text_images_nonheading_table_cell_kind"
+    },
+    "image_toolbar": {
+      "scope": "current_body_editor",
+      "svg_path_prefix": "M1 12.5l7.921",
+      "overlay_locator": ".byte-drawer:visible",
+      "file_input_locator": ".byte-drawer:visible .btn-upload-handle.upload-handler input[type='file'][accept*='image']",
+      "file_input_evidence": "current_editor_dom",
+      "locator_evidence": "current_editor_dom",
+      "count": 1,
+      "readback": "ordered_committed_body_images"
+    },
+    "cover": {
+      "group_locator": ".article-cover-radio-group",
+      "overlay_locator": ".byte-drawer:visible",
+      "file_input_locator": ".byte-drawer:visible .btn-upload-handle.upload-handler input[type='file'][accept*='image']",
+      "file_input_evidence": "current_editor_dom",
+      "locator_evidence": "current_editor_dom",
+      "visible_labels": [
+        "单图",
+        "三图",
+        "无封面"
+      ],
+      "label_evidence": "current_page_ax",
+      "readback": "selected_radio_and_cover_thumbnail"
+    },
+    "declarations": {
+      "personal_opinion_label": "个人观点，仅供参考",
+      "ai_label": "引用AI",
+      "label_evidence": "current_page_ax",
+      "readback": "checked_input_or_aria_or_component_state"
+    }
+  },
+  "submit_boundary": {
+    "role": "button",
+    "label": "预览并发布",
+    "name_match": "exact",
+    "label_evidence": "current_page_ax",
+    "kind": "potential_final_submit",
+    "count": 1,
+    "coordinate_allowed": false
+  },
+  "confirmation_boundary": {
+    "context_css": ".publish-footer.inline-editor",
+    "context_evidence": "observed_inline_footer_variants",
+    "confirm_labels": [
+      "确认发布",
+      "立即发布"
+    ],
+    "back_label": "返回编辑",
+    "preview_label": "预览",
+    "preview_button_css": "button.publish-btn.publish-btn-last",
+    "unverified_generic_ok": "disallowed",
+    "count": 1
+  },
+  "post_submit_observation": {
+    "timeout_seconds": 150,
+    "evidence": "loaded_destination_after_final_click"
+  }
+}

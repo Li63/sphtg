@@ -1,0 +1,25 @@
+# rsync patterns relative to geo_system/. These paths contain local runtime
+# state, credentials, dependencies, or generated release artifacts.
+.git/
+.env
+.env.local
+.env.production.local
+admin-web/node_modules/
+admin-web/dist/
+agent-web/node_modules/
+agent-web/dist/
+portal-web/node_modules/
+portal-web/dist/
+server/bin/
+server/release/
+server/storage/
+server/dbg-shots/
+server/shotdbg-profile/
+server/_dbg/
+server/configs/install.lock
+server/configs/config.yaml
+server/configs/config-py.yaml
+storage/
+*.log
+*.tmp
+.DS_Store

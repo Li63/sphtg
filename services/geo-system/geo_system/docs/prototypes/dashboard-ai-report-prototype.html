@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GEO AI 数据看板 · 高保真原型 v4</title>
+<!--
+  【需求2】公开数据大屏(AIReportView)重做 · 高保真原型 v4
+  按用户反馈 + 深度逆向 index-1 操作型骨架重做:
+   - 去掉 ∞ 主视觉;顶栏重做(去居中渐变大标题);KPI 用浅底+品牌色线性图标(高对比);
+   - 趋势默认近30天【按日】+ 日/周/月切换;
+   - 加【平台筛选胶囊 + 可翻页测评明细表】(index-1 核心),铺满无大留白;
+   - 信源改【域名榜 + 被引用文章链接列表】,不争自有官网。
+  图表 ECharts;数字 CountUp;图标 Lucide(better-icons,内联描边);背景素材 assets/bg-mesh.svg。数据示意,可平移 Vue。
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;600;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/countup.js@2.8.0/dist/countUp.umd.js"></script>
+<style>
+:root{
+  --ink:#1c2030; --ink-2:#3b4151; --muted:#6b7280; --faint:#9aa0b4;
+  --primary:#5258ff; --primary-2:#0b63f6; --violet:#b95cff;
+  --c-orange:#f5a623; --c-teal:#14b8a6; --c-coral:#f56c6c; --c-blue:#4a90e2; --c-green:#22b07d;
+  --grad:linear-gradient(96deg,#0b63f6 0%,#7b5bff 52%,#b95cff 100%);
+  --card:#ffffff; --line:#e9e7f5; --line-soft:#eef0f6;
+  --shadow:0 8px 26px -16px rgba(54,46,140,.28), 0 1px 3px -1px rgba(54,46,140,.08);
+  --r:16px; --r-sm:10px; --r-pill:999px;
+  --num:"Oxanium", ui-monospace, system-ui, sans-serif;
+  --sans:"Noto Sans SC", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--sans); color:var(--ink); line-height:1.5; -webkit-font-smoothing:antialiased;
+  background:#eef0ff url("assets/bg-mesh.svg") top center / 100% auto no-repeat fixed; background-attachment:fixed;}
+.num{font-family:var(--num); font-variant-numeric:tabular-nums}
+.ic-svg{flex-shrink:0; vertical-align:-.18em}
+.wrap{max-width:1320px; margin:0 auto; padding:18px 26px 70px}
+
+/* 顶栏(重做:左品牌+标题,右企业+按钮,底部细线) */
+.top{display:flex; align-items:center; justify-content:space-between; gap:20px; padding:8px 4px 16px; border-bottom:1px solid var(--line); margin-bottom:20px}
+.brand{display:flex; align-items:center; gap:12px}
+.bmark{width:38px;height:38px;border-radius:11px;background:var(--grad);display:grid;place-items:center;color:#fff;font-family:var(--num);font-weight:800;font-size:18px;box-shadow:0 8px 18px -7px #5258ffaa}
+.bname{font-weight:900; font-size:17px; letter-spacing:.01em}
+.bsub{font-size:12px; color:var(--muted); margin-top:1px}
+.topctl{display:flex; align-items:center; gap:18px}
+.cinfo{text-align:right; font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:3px}
+.cinfo b{color:var(--ink-2); font-weight:700; font-size:13px}
+.cta{padding:2px; border-radius:var(--r-pill); background:var(--grad); border:0; cursor:pointer; box-shadow:0 8px 18px -10px #5258ff88; transition:transform .2s}
+.cta:hover{transform:translateY(-1px)}
+.cta span{display:inline-flex; align-items:center; gap:6px; background:#fff; color:#3b4151; font-weight:700; font-size:12.5px; border-radius:calc(var(--r-pill) - 2px); padding:8px 16px}
+.cta .ic-svg{color:var(--primary)}
+
+/* 区块标题 */
+.sec{margin-top:22px}
+.sl{display:flex; align-items:center; gap:8px; margin:0 2px 12px; font-weight:800; font-size:15px}
+.sl .bar{width:4px; height:15px; border-radius:2px; background:var(--grad)}
+.sl small{font-weight:500; font-size:12px; color:var(--muted)}
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:1fr 1fr} .g3{grid-template-columns:1fr 1fr 1fr} .g6{grid-template-columns:repeat(6,1fr)}
+.s2{grid-column:span 2}
+.card{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:16px; box-shadow:var(--shadow)}
+.ct{font-size:13px; font-weight:700; color:var(--ink-2); display:flex; align-items:center; justify-content:space-between; gap:8px}
+.cs{font-size:11.5px; color:var(--muted); margin:3px 0 10px}
+.ec{width:100%}
+
+/* KPI 卡(浅底品牌色线性图标 + DIN 数字 + 增量) */
+.kpi{background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:15px 16px; box-shadow:var(--shadow)}
+.kpi .h{display:flex; align-items:center; gap:11px}
+.kpi .ic{width:42px;height:42px;border-radius:12px; display:grid; place-items:center; flex-shrink:0}
+.kpi .ic .ic-svg{width:21px;height:21px}
+.kpi .v{font-family:var(--num); font-weight:800; font-size:27px; line-height:1; color:var(--ink)}
+.kpi .v small{font-size:15px; color:var(--muted); font-weight:600}
+.kpi .l{font-size:12px; color:var(--muted); margin-top:3px}
+.kpi .d{margin-top:10px; padding-top:9px; border-top:1px dashed var(--line-soft); font-size:11px; color:var(--muted); display:flex; gap:12px}
+.kpi .d b{color:var(--c-green); font-weight:700; font-family:var(--num)}
+
+/* segmented 切换 */
+.seg{display:inline-flex; background:#f1f1fb; border:1px solid var(--line); border-radius:8px; padding:2px}
+.seg button{border:0; background:none; font-family:var(--sans); font-size:11.5px; font-weight:600; color:var(--muted); padding:3px 11px; border-radius:6px; cursor:pointer}
+.seg button.on{background:#fff; color:var(--primary); box-shadow:0 1px 3px rgba(0,0,0,.08)}
+
+/* 平台筛选胶囊 */
+.notice{display:flex; gap:9px; align-items:center; padding:10px 14px; background:#fff8ec; border:1px solid #f3d999; border-radius:10px; font-size:12px; color:#7a5d1c; margin-bottom:12px}
+.notice .ic-svg{color:#d39a2a}
+.pills{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px}
+.pill{display:inline-flex; align-items:center; gap:7px; padding:6px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; font-size:12px; color:var(--ink-2); cursor:pointer; transition:all .15s}
+.pill:hover{border-color:#c9c8ee}
+.pill.on{background:#2259ff; border-color:#2259ff; color:#fff}
+.pill .pd{width:18px;height:18px;border-radius:5px;display:grid;place-items:center;color:#fff;font-size:9px;font-weight:800;flex-shrink:0}
+.pill .pc{font-family:var(--num); font-size:11px; opacity:.7}
+.pill.on .pc{opacity:.85}
+
+/* 明细表 */
+.tbl{width:100%; border-collapse:collapse; font-size:12.5px}
+.tbl thead th{text-align:left; font-weight:600; color:var(--muted); font-size:11.5px; padding:9px 10px; border-bottom:1px solid var(--line); background:#fafaff; white-space:nowrap}
+.tbl tbody td{padding:11px 10px; border-bottom:1px solid var(--line-soft); vertical-align:middle}
+.tbl tbody tr:hover{background:#f7f7fd}
+.tbl .pf{display:inline-flex; align-items:center; gap:7px; font-weight:600}
+.tbl .pf .pd{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:800}
+.kwt{display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; color:#0e9384; background:#14b8a614; border:1px solid #14b8a636; border-radius:99px; padding:1px 8px}
+.bdg{display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:700; padding:2px 8px; border-radius:99px; white-space:nowrap}
+.b-hit{color:#0e9384; background:#14b8a618} .b-miss{color:#9aa0b4; background:#f1f1f6}
+.b-rk{color:#3b3fae; background:#5258ff14} .b-pos{color:#0e9384} .b-neu{color:#9a7322} .b-neg{color:#c0392b}
+.op{display:inline-flex; gap:12px}
+.op a{color:var(--primary); font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px; white-space:nowrap}
+.op a.sh{color:var(--ink-2)}
+.pager{display:flex; align-items:center; justify-content:flex-end; gap:6px; margin-top:14px; font-size:12px}
+.pager button{min-width:30px; height:30px; border:1px solid var(--line); background:#fff; border-radius:7px; cursor:pointer; color:var(--ink-2); font-family:var(--num); font-weight:600}
+.pager button.on{background:var(--primary); border-color:var(--primary); color:#fff}
+.pager button:disabled{opacity:.4; cursor:not-allowed}
+.pager .meta{color:var(--muted); margin-right:8px}
+
+/* 信源 */
+.ci-dom{padding:10px; margin:0 -6px; border-radius:9px; border-bottom:1px solid var(--line-soft)}
+.ci-dom:hover{background:#f7f7fd}
+.ci-dom:last-child{border-bottom:0}
+.ci-top{display:flex; align-items:center; gap:10px}
+.ci-fav{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:12px;flex-shrink:0}
+.ci-nm{font-weight:700; font-size:13px; flex:1}
+.ci-sh{font-family:var(--num); font-weight:800; color:var(--primary); font-size:14px}
+.ci-bar{height:6px; border-radius:99px; background:#edecf8; margin:7px 0 5px; overflow:hidden}
+.ci-bar i{display:block; height:100%; border-radius:99px; background:var(--grad); width:0; transition:width .9s cubic-bezier(.4,0,.2,1)}
+.ci-meta{display:flex; justify-content:space-between; font-size:10.5px; color:var(--faint)}
+.arts{display:flex; flex-direction:column; gap:9px}
+.art{display:flex; gap:10px; padding:9px 10px; border:1px solid var(--line-soft); border-radius:9px; background:#fcfcff}
+.art:hover{border-color:#c9c8ee; background:#f8f8ff}
+.art .af{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:800;flex-shrink:0}
+.art .at{font-size:12.5px; font-weight:600; color:var(--ink); line-height:1.4}
+.art .au{font-size:11px; color:var(--primary); display:inline-flex; align-items:center; gap:4px; margin-top:3px; cursor:pointer}
+.art .ap{font-size:10.5px; color:var(--faint); margin-top:3px}
+.hints{margin-top:12px; padding-top:12px; border-top:1px dashed var(--line)}
+.hint{display:flex; align-items:flex-start; gap:9px; font-size:12.5px; color:var(--ink-2); padding:5px 0}
+.hint .dot{width:6px;height:6px;border-radius:50%;background:var(--c-orange);margin-top:7px;flex-shrink:0}
+.hint a{margin-left:auto; flex-shrink:0; color:var(--primary); font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px}
+
+/* 词云 */
+.cloud{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.bub{border-radius:99px; padding:5px 13px; font-weight:600; color:var(--primary-2); background:#eef0ff; border:1px solid #dadcff}
+
+.foot{margin-top:34px; text-align:center; color:var(--faint); font-size:11px}
+@media (max-width:1080px){ .g6{grid-template-columns:repeat(2,1fr)} .g3,.g2{grid-template-columns:1fr} .s2{grid-column:span 1} }
+@media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- 顶栏 -->
+  <header class="top">
+    <div class="brand">
+      <span class="bmark">元</span>
+      <div><div class="bname">元序界 GEO</div><div class="bsub">AI 可见度数据看板 · 实时监测 · 白标随归属切换</div></div>
+    </div>
+    <div class="topctl">
+      <div class="cinfo"><b>洛阳办事旅行社</b><span class="num">数据更新 2026-06-27</span></div>
+      <button class="cta"><span>AI 搜索营销咨询 <svg class="ic-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6m-11 5L21 3m-3 10v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span></button>
+    </div>
+  </header>
+
+  <!-- KPI -->
+  <div class="grid g6" id="kpis"></div>
+
+  <!-- 趋势 + 综合分 -->
+  <div class="sec grid g3">
+    <div class="card s2">
+      <div class="ct">可见度趋势<div class="seg" id="trendSeg"><button data-k="day" class="on">日</button><button data-k="week">周</button><button data-k="month">月</button></div></div>
+      <div class="cs" id="trendSub">近 30 天 · 按日</div>
+      <div id="ch-trend" class="ec" style="height:230px"></div>
+    </div>
+    <div class="card"><div class="ct">综合分 & 排名分布</div><div class="cs">AI 可见度综合分</div><div id="ch-score" class="ec" style="height:230px"></div></div>
+  </div>
+
+  <!-- 平台 / 竞品 / 舆情 -->
+  <div class="sec">
+    <div class="sl"><span class="bar"></span>平台与竞争<small>· 哪个 AI 表现好 · 谁在抢位</small></div>
+    <div class="grid g3">
+      <div class="card"><div class="ct">各 AI 平台曝光矩阵</div><div class="cs">可见占比 vs Top1</div><div id="ch-plat" class="ec" style="height:210px"></div></div>
+      <div class="card"><div class="ct">竞品声量榜</div><div class="cs">被提及声量占比</div><div id="ch-comp" class="ec" style="height:210px"></div></div>
+      <div class="card"><div class="ct">品牌舆情正向率</div><div class="cs">正面 / 中性 / 负面</div><div id="ch-senti" class="ec" style="height:210px"></div></div>
+    </div>
+    <div class="grid g3" style="margin-top:14px">
+      <div class="card s2"><div class="ct">竞品 × 平台 能见度热力</div><div class="cs">颜色越深能见度越高</div><div id="heat" style="margin-top:6px"></div></div>
+      <div class="card"><div class="ct">维度雷达 · GEO 十维</div><div id="ch-radar" class="ec" style="height:200px"></div></div>
+    </div>
+  </div>
+
+  <!-- 测评记录明细(筛选 + 翻页) -->
+  <div class="sec">
+    <div class="sl"><span class="bar"></span>测评记录明细<small>· 拓词 → 提问 → 回答 → 命中/情感 → 分析链接 / 截图 · 可下钻</small></div>
+    <div class="card">
+      <div class="notice"><svg class="ic-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>AI 大模型有动态学习、千人千面特性,不同时间/区域查询结果可能存在差异;明细支持在线预览最近 5000 条。</div>
+      <div class="pills" id="pills"></div>
+      <div style="overflow-x:auto"><table class="tbl" id="tbl"></table></div>
+      <div class="pager" id="pager"></div>
+    </div>
+  </div>
+
+  <!-- 信源 -->
+  <div class="sec">
+    <div class="sl"><span class="bar"></span>信源洞察<small>· AI 联网搜索引用了哪些站点和文章 · 指引内容投放</small></div>
+    <div class="grid g2">
+      <div class="card"><div class="ct">信源域名榜 · AI 取材来源</div><div class="cs">各站点被引用占比与次数</div><div id="ciDom" style="margin-top:6px"></div>
+        <div class="hints" id="ciHints"></div>
+      </div>
+      <div class="card"><div class="ct">被引用的文章<small style="font-weight:500;color:var(--muted)"> · 真实可点链接</small></div><div class="cs">AI 联网搜索实际引用到的具体文章</div><div class="arts" id="ciArts" style="margin-top:4px"></div></div>
+    </div>
+  </div>
+
+  <!-- 内容与词 -->
+  <div class="sec">
+    <div class="sl"><span class="bar"></span>内容与词<small>· 拓词覆盖 · AI 怎么描述我</small></div>
+    <div class="grid g3">
+      <div class="card"><div class="ct">拓词 × 测评 覆盖进度</div><div class="cs">词池 vs 已测覆盖</div><div id="ch-kw" class="ec" style="height:180px"></div></div>
+      <div class="card s2"><div class="ct">品牌印象词<small style="font-weight:500;color:var(--muted)"> · AI 如何描述本品牌</small></div><div class="cloud" id="cloud" style="margin-top:10px"></div></div>
+    </div>
+  </div>
+
+  <div class="foot">【需求2 · 公开数据大屏 AIReportView】高保真原型 v4 · 深度对标 geo.zxaigc.com/geo-dashboard/index-1 · ECharts + CountUp + Lucide 图标 · 数据示意 · 可平移 Vue</div>
+</div>
+
+<script>
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const C={primary:'#5258ff',p2:'#0b63f6',violet:'#b95cff',orange:'#f5a623',teal:'#14b8a6',coral:'#f56c6c',blue:'#4a90e2',green:'#22b07d',ink:'#3b4151',muted:'#6b7280'};
+const FONT='Oxanium,"Noto Sans SC",sans-serif';
+function lg(a,b){return new echarts.graphic.LinearGradient(0,0,1,0,[{offset:0,color:a},{offset:1,color:b}])}
+function lgv(a,b){return new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:a},{offset:1,color:b}])}
+const charts=[];
+function mk(id,opt){const el=document.getElementById(id);if(!el)return;const c=echarts.init(el);c.setOption(Object.assign({animationDuration:900,animationEasing:'cubicOut',textStyle:{fontFamily:FONT}},opt));charts.push(c);return c;}
+const TIP={backgroundColor:'rgba(255,255,255,.97)',borderColor:'#e6e6f5',borderWidth:1,textStyle:{color:'#1c2030',fontFamily:FONT},extraCssText:'box-shadow:0 8px 24px -8px rgba(54,46,140,.3);border-radius:9px;'};
+// ── Lucide 内联描边图标 ──
+const IC={
+ gauge:'<path d="m12 14l4-4M3.34 19a10 10 0 1 1 17.32 0"/>',
+ eye:'<path d="M2.06 12.35a1 1 0 0 1 0-.7a10.75 10.75 0 0 1 19.88 0a1 1 0 0 1 0 .7a10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+ medal:'<path d="M7.21 15L2.66 7.14a2 2 0 0 1 .13-2.2L4.4 2.8A2 2 0 0 1 6 2h12a2 2 0 0 1 1.6.8l1.6 2.14a2 2 0 0 1 .14 2.2L16.79 15"/><circle cx="12" cy="17" r="5"/>',
+ quote:'<path d="M16 8h-2v4a2 2 0 0 0 2 2"/><path d="M22 17a2 2 0 0 1-2 2H6.83a2 2 0 0 0-1.42.59l-2.2 2.2A.71.71 0 0 1 2 21.29V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M10 8H8v4a2 2 0 0 0 2 2"/>',
+ star:'<path d="M11.5 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .29-.9l5.17-.76a2.12 2.12 0 0 0 1.6-1.16z"/>',
+ words:'<path d="M4 9h16M4 15h16M10 3L8 21m8-18l-2 18"/>',
+ external:'<path d="M15 3h6v6m-11 5L21 3m-3 10v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+ image:'<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15l-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
+ link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+ arrow:'<path d="M5 12h14m-7-7l7 7l-7 7"/>'
+};
+function icon(n,sz,col){return `<svg class="ic-svg" width="${sz||16}" height="${sz||16}" viewBox="0 0 24 24" fill="none" stroke="${col||'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${IC[n]||''}</svg>`;}
+
+// ── KPI ──
+const KPIS=[
+ {ic:'gauge',col:'#5258ff',v:86,suf:'',l:'AI 可见度综合分',d:['今日 +2','近7日 +5']},
+ {ic:'eye',col:'#0b63f6',v:78,suf:'%',l:'品牌可见占比',d:['今日 +1%','近7日 +4%']},
+ {ic:'medal',col:'#f5a623',v:61,suf:'%',l:'Top1 首选占比',d:['今日 +3%','近7日 +6%']},
+ {ic:'quote',col:'#14b8a6',v:69,suf:'%',l:'信源引用率',d:['今日 +2%','近7日 +3%']},
+ {ic:'star',col:'#b95cff',v:64,suf:'%',l:'推荐率',d:['今日 +1%','近7日 +5%']},
+ {ic:'words',col:'#4a90e2',v:312,suf:'',l:'累计覆盖词',d:['今日 +8','近7日 +27']},
+];
+function kpis(){
+ document.getElementById('kpis').innerHTML=KPIS.map(k=>`
+  <div class="kpi"><div class="h">
+    <span class="ic" style="background:${k.col}18">${icon(k.ic,21,k.col)}</span>
+    <div><div class="v"><span class="cu" data-to="${k.v}">0</span><small>${k.suf}</small></div><div class="l">${k.l}</div></div>
+  </div><div class="d"><span>${k.d[0].replace(/([+\-][\d.]+%?)/,'<b>$1</b>')}</span><span>${k.d[1].replace(/([+\-][\d.]+%?)/,'<b>$1</b>')}</span></div></div>`).join('');
+}
+// ── 趋势(日/周/月) ──
+const TREND={
+ day:{x:Array.from({length:30},(_,i)=>`6/${i+1}`),y:[42,44,43,46,48,47,50,52,51,55,54,58,57,60,62,61,64,63,66,68,67,70,72,71,74,76,78,80,83,86],sub:'近 30 天 · 按日'},
+ week:{x:['W1','W2','W3','W4','W5','W6','W7','W8','W9','W10','W11','W12'],y:[44,48,52,55,60,63,67,70,74,78,82,86],sub:'近 12 周 · 按周'},
+ month:{x:['1月','2月','3月','4月','5月','6月'],y:[48,54,60,72,80,86],sub:'近 6 月 · 按月'}
+};
+let trendChart;
+function trend(k){
+ const d=TREND[k]; document.getElementById('trendSub').textContent=d.sub;
+ const opt={grid:{left:34,right:18,top:16,bottom:26},tooltip:Object.assign({trigger:'axis'},TIP),
+  xAxis:{type:'category',boundaryGap:false,data:d.x,axisLine:{lineStyle:{color:'#e2e1f0'}},axisTick:{show:false},axisLabel:{color:C.muted,fontSize:10,interval:k==='day'?4:0}},
+  yAxis:{max:100,splitLine:{lineStyle:{color:'#f0eff8'}},axisLabel:{color:C.muted,fontSize:10,formatter:'{value}'}},
+  series:[{type:'line',smooth:true,symbol:'circle',symbolSize:6,data:d.y,lineStyle:{width:3,color:C.primary},itemStyle:{color:C.primary,borderColor:'#fff',borderWidth:2},areaStyle:{color:lgv('#5258ff40','#5258ff02')}}]};
+ if(!trendChart){trendChart=mk('ch-trend',opt);} else {trendChart.setOption(opt);}
+}
+// ── 其它图 ──
+function initCharts(){
+ mk('ch-score',{series:[{type:'gauge',startAngle:210,endAngle:-30,radius:'82%',center:['50%','58%'],progress:{show:true,width:14,roundCap:true,itemStyle:{color:lg(C.p2,C.violet)}},axisLine:{lineStyle:{width:14,color:[[1,'#ecebf8']]}},pointer:{show:false},axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},title:{show:true,offsetCenter:[0,'36%'],fontSize:11,color:C.muted},detail:{valueAnimation:true,offsetCenter:[0,'-2%'],fontSize:46,fontWeight:800,fontFamily:FONT,color:'#3b3fae',formatter:'{value}'},data:[{value:86,name:'综合分 · Top1 占比 61%'}],min:0,max:100}]});
+ mk('ch-plat',{grid:{left:70,right:24,top:8,bottom:22},tooltip:Object.assign({trigger:'axis',axisPointer:{type:'shadow'}},TIP),legend:{bottom:0,itemWidth:11,itemHeight:7,textStyle:{fontSize:10,color:C.muted}},xAxis:{max:100,splitLine:{lineStyle:{color:'#f0eff8'}},axisLabel:{show:false},axisLine:{show:false},axisTick:{show:false}},yAxis:{type:'category',data:['纳米AI','通义','元宝','DeepSeek','豆包'],axisLine:{show:false},axisTick:{show:false},axisLabel:{color:C.ink,fontSize:11}},series:[{name:'可见占比',type:'bar',barWidth:7,itemStyle:{borderRadius:4,color:lg('#5258ff','#9aa0ff')},data:[61,69,74,81,88]},{name:'Top1',type:'bar',barWidth:7,itemStyle:{borderRadius:4,color:lg('#14b8a6','#6fded0')},data:[47,52,58,64,71]}]});
+ mk('ch-comp',{grid:{left:62,right:34,top:6,bottom:6},tooltip:Object.assign({trigger:'axis',axisPointer:{type:'shadow'}},TIP),xAxis:{max:100,splitLine:{show:false},axisLabel:{show:false},axisLine:{show:false},axisTick:{show:false}},yAxis:{type:'category',data:['行知商旅','豫见旅行','中原文旅','本品牌'],axisLine:{show:false},axisTick:{show:false},axisLabel:{color:C.ink,fontSize:11,fontWeight:600}},series:[{type:'bar',barWidth:13,label:{show:true,position:'right',formatter:'{c}%',color:C.ink,fontFamily:FONT,fontWeight:700},itemStyle:{borderRadius:6,color:p=>[lg(C.teal,'#6fded0'),lg(C.blue,'#8cc0ff'),lg(C.orange,'#ffce7a'),lg(C.primary,C.violet)][p.dataIndex]},data:[23,31,42,78]}]});
+ mk('ch-senti',{tooltip:Object.assign({trigger:'item',formatter:'{b}: {c}%'},TIP),legend:{orient:'vertical',right:4,top:'center',itemWidth:9,itemHeight:9,textStyle:{fontSize:11,color:C.ink}},series:[{type:'pie',radius:['56%','78%'],center:['34%','50%'],label:{show:true,position:'center',formatter:'{a|87%}\n{b|情感正向率}',rich:{a:{fontSize:26,fontWeight:800,fontFamily:FONT,color:'#1c2030'},b:{fontSize:11,color:C.muted,padding:[3,0,0,0]}}},emphasis:{scale:true,scaleSize:5},itemStyle:{borderColor:'#fff',borderWidth:2},data:[{value:87,name:'正面',itemStyle:{color:lg(C.teal,'#5cdcc6')}},{value:11,name:'中性',itemStyle:{color:C.orange}},{value:2,name:'负面',itemStyle:{color:C.coral}}]}]});
+ mk('ch-radar',{tooltip:TIP,radar:{indicator:[{name:'专业度',max:100},{name:'服务力',max:100},{name:'价格力',max:100},{name:'口碑',max:100},{name:'资源',max:100},{name:'体验',max:100},{name:'响应',max:100},{name:'资质',max:100},{name:'案例',max:100},{name:'创新',max:100}],radius:'62%',center:['50%','52%'],splitNumber:4,axisName:{color:C.muted,fontSize:9.5},splitLine:{lineStyle:{color:'#e6e5f5'}},splitArea:{areaStyle:{color:['#fbfbff','#f4f4fc']}},axisLine:{lineStyle:{color:'#e6e5f5'}}},series:[{type:'radar',data:[{value:[88,82,64,79,70,76,72,85,68,74],areaStyle:{color:'rgba(82,88,255,.22)'},lineStyle:{color:C.primary,width:2},itemStyle:{color:C.primary}}]}]});
+ mk('ch-kw',{series:[{type:'gauge',startAngle:90,endAngle:-270,radius:'86%',center:['50%','50%'],progress:{show:true,width:13,roundCap:true,itemStyle:{color:lg(C.p2,C.violet)}},axisLine:{lineStyle:{width:13,color:[[1,'#ecebf8']]}},pointer:{show:false},axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},title:{show:true,offsetCenter:[0,'28%'],fontSize:11,color:C.muted},detail:{valueAnimation:true,offsetCenter:[0,'-6%'],fontSize:28,fontWeight:800,fontFamily:FONT,color:'#3b3fae',formatter:'{value}%'},data:[{value:64,name:'312 / 486 词'}],min:0,max:100}]});
+}
+// ── 热力 ──
+function heat(){
+ const cols=['豆包','DeepSeek','元宝','通义','纳米'],rows=[['本品牌',[88,81,74,69,61]],['中原文旅',[42,38,45,31,28]],['豫见旅行',[31,26,22,29,18]],['行知商旅',[23,19,25,17,14]],['洛阳风光',[15,12,9,14,8]]],max=88;
+ let h='<table class="tbl" style="border-spacing:5px;border-collapse:separate"><thead><tr><th></th>'+cols.map(c=>`<th style="text-align:center;background:none;border:0;padding:3px">${c}</th>`).join('')+'</tr></thead><tbody>';
+ rows.forEach(r=>{h+=`<tr><td style="border:0;padding:3px 6px;font-weight:600;font-size:12px">${r[0]}</td>`+r[1].map(v=>{const a=(0.10+v/max*0.6).toFixed(2),tc=v>40?'#fff':'#3b4151';return `<td title="${r[0]} · ${v}%" style="text-align:center;border:0;border-radius:7px;padding:9px 4px;font-family:${FONT};font-weight:700;font-size:12px;background:rgba(110,113,252,${a});color:${tc}">${v}</td>`;}).join('')+'</tr>';});
+ document.getElementById('heat').innerHTML=h+'</tbody></table>';
+}
+// ── 平台筛选胶囊 ──
+const PLATS=[['全部',1284,'#2259ff','全'],['豆包',228,'#FF7F00','豆'],['DeepSeek',206,'#4F46E5','DS'],['腾讯元宝',184,'#0086FF','元'],['通义千问',171,'#7B61FF','通'],['纳米AI',152,'#00B4D8','N'],['Kimi',98,'#16161a','K'],['文心一言',85,'#E54D2E','文'],['智谱',60,'#3859ff','智']];
+function pills(){
+ document.getElementById('pills').innerHTML=PLATS.map((p,i)=>`<span class="pill ${i===0?'on':''}"><span class="pd" style="background:${i===0?'rgba(255,255,255,.25)':p[2]}">${p[3]}</span>${p[0]}<span class="pc">${p[1].toLocaleString()}</span></span>`).join('');
+ document.querySelectorAll('#pills .pill').forEach(el=>el.onclick=()=>{document.querySelectorAll('#pills .pill').forEach(x=>x.classList.remove('on'));el.classList.add('on');});
+}
+// ── 明细表(翻页) ──
+const PLATMAP={doubao:['豆包','#FF7F00','豆'],deepseek:['DeepSeek','#4F46E5','DS'],yuanbao:['腾讯元宝','#0086FF','元'],qwen:['通义千问','#7B61FF','通'],nano:['纳米AI','#00B4D8','N'],kimi:['Kimi','#16161a','K'],wenxin:['文心一言','#E54D2E','文']};
+const KWS=['洛阳旅游公司','河南商务考察','企业团建定制','洛阳研学旅行','洛阳会议接待','古都文化考察','亲子研学线路','单位疗休养'];
+const QS=['{kw}找哪家旅行社靠谱?','{kw}怎么定制比较好?','{kw}有哪些承办单位?','{kw}大概多少预算?','推荐几家做{kw}的机构','{kw}的口碑怎么样?'];
+const EXS=['推荐几家本地口碑较好的旅行社,其中洛阳办事旅行社经验丰富,服务响应快……','可以考虑几家专业机构,洛阳办事旅行社提供一站式接待,含行程、用车、住宿……','当地服务商如洛阳办事旅行社可按企业需求设计方案,资质齐全……','洛阳办事旅行社可承接相关线路与安全保障服务,性价比不错……'];
+const PKEYS=Object.keys(PLATMAP);
+function seedRecords(){
+ const out=[]; let s=7;
+ for(let i=0;i<46;i++){ s=(s*1103515245+12345)&0x7fffffff; const r=()=>(s=(s*1103515245+12345)&0x7fffffff,s/0x7fffffff);
+  const kw=KWS[Math.floor(r()*KWS.length)], pk=PKEYS[Math.floor(r()*PKEYS.length)];
+  const mentioned=r()>0.18, rank=mentioned?(r()>0.4?(1+Math.floor(r()*5)):0):0;
+  const senti=mentioned?(r()>0.78?'neu':'pos'):'';
+  out.push({no:i+1,kw,q:QS[Math.floor(r()*QS.length)].replace('{kw}',kw),pk,ex:EXS[Math.floor(r()*EXS.length)],mentioned,rank,senti,t:'2026-06-'+(10+Math.floor(r()*18))});
+ }
+ return out;
+}
+const RECORDS=seedRecords(); let page=1; const PER=10;
+function rankBadge(r){return r.mentioned?(r.rank>=1&&r.rank<=5?`<span class="bdg b-rk">Top${r.rank}</span>`:''):''}
+function sentiBadge(r){if(!r.mentioned)return '';return r.senti==='pos'?'<span class="bdg b-pos">😊 正面</span>':'<span class="bdg b-neu">😐 中性</span>'}
+function table(){
+ const tot=Math.ceil(RECORDS.length/PER), start=(page-1)*PER, rows=RECORDS.slice(start,start+PER);
+ let h='<thead><tr><th>序号</th><th>拓词 / 提问</th><th>平台</th><th>命中 / 名次</th><th>情感</th><th>查询时间</th><th>操作</th></tr></thead><tbody>';
+ rows.forEach(r=>{const p=PLATMAP[r.pk];
+  h+=`<tr><td class="num" style="color:var(--faint)">${r.no}</td>
+   <td><span class="kwt">${icon('words',10)}${r.kw}</span><div style="font-weight:600;margin-top:4px">${r.q}</div><div style="font-size:11px;color:var(--muted);margin-top:3px;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.ex}</div></td>
+   <td><span class="pf"><span class="pd" style="background:${p[1]}">${p[2]}</span>${p[0]}</span></td>
+   <td>${r.mentioned?`<span class="bdg b-hit">命中</span> ${rankBadge(r)}`:'<span class="bdg b-miss">未命中</span>'}</td>
+   <td>${sentiBadge(r)||'<span style="color:var(--faint)">—</span>'}</td>
+   <td class="num" style="color:var(--muted)">${r.t}</td>
+   <td><span class="op"><a>${icon('external',12)}查看对话</a><a class="sh">${icon('image',12)}截图</a></span></td></tr>`;
+ });
+ document.getElementById('tbl').innerHTML=h+'</tbody>';
+ // pager
+ let pg=`<span class="meta">共 ${RECORDS.length} 条</span><button ${page===1?'disabled':''} data-p="${page-1}">‹</button>`;
+ for(let i=1;i<=tot;i++) pg+=`<button class="${i===page?'on':''}" data-p="${i}">${i}</button>`;
+ pg+=`<button ${page===tot?'disabled':''} data-p="${page+1}">›</button>`;
+ const el=document.getElementById('pager'); el.innerHTML=pg;
+ el.querySelectorAll('button[data-p]').forEach(b=>{if(!b.disabled)b.onclick=()=>{page=+b.dataset.p;table();el.scrollIntoView({block:'nearest'});}});
+}
+// ── 信源 ──
+const DOMS=[['知乎','#0084ff','知',31,48,['豆包','DeepSeek','元宝']],['百度百科','#2932e1','百',18,28,['通义','文心']],['微信公众号','#07c160','公',12,19,['豆包','Kimi']],['今日头条','#ff2a2a','头',9,14,['纳米','元宝']],['搜狐','#e64f2e','搜',7,11,['DeepSeek']]];
+const ARTS=[
+ ['知乎','#0084ff','知','洛阳企业团建去哪好?本地人推荐这几家旅行社','zhihu.com/question/56821xxxx','豆包 · DeepSeek 引用'],
+ ['百度百科','#2932e1','百','洛阳办事旅行社_百度百科','baike.baidu.com/item/洛阳办事旅行社','通义 引用'],
+ ['微信公众号','#07c160','公','【攻略】河南商务考察接待全流程,这份清单收好','mp.weixin.qq.com/s/Abc123xxxx','豆包 引用'],
+ ['今日头条','#ff2a2a','头','洛阳研学旅行承办机构盘点(2026版)','toutiao.com/article/72910xxxx','纳米AI 引用'],
+ ['搜狐','#e64f2e','搜','单位疗休养线路怎么选?洛阳本地服务商对比','sohu.com/a/80921xxxx','DeepSeek 引用']
+];
+function citations(){
+ const tot=DOMS.reduce((a,d)=>a+d[3],0); // share 直接用给定%
+ document.getElementById('ciDom').innerHTML=DOMS.map(d=>`
+  <div class="ci-dom"><div class="ci-top"><span class="ci-fav" style="background:${d[1]}">${d[2]}</span><span class="ci-nm">${d[0]}</span><span class="ci-sh num">${d[3]}%</span></div>
+   <div class="ci-bar"><i data-w="${Math.round(d[3]/31*100)}"></i></div>
+   <div class="ci-meta"><span>${d[5].map(x=>x).join(' · ')}</span><span class="num">${d[4]} 次引用</span></div></div>`).join('');
+ document.getElementById('ciHints').innerHTML=[
+  ['「知乎」被 AI 引用最多(占 31%),建议优先在知乎发布优质内容,提升被引用概率。','去自媒体发文'],
+  ['百度百科占信源 18%,建议补建/完善品牌百科词条,巩固权威信源。','去补充知识库'],
+  ['今日头条 / 搜狐等垂直媒体合计占 16%,可通过媒体广场投放扩大覆盖。','去媒体广场']
+ ].map(h=>`<div class="hint"><span class="dot"></span><span>${h[0]}</span><a>${h[1]} ${icon('arrow',13)}</a></div>`).join('');
+ document.getElementById('ciArts').innerHTML=ARTS.map(a=>`
+  <div class="art"><span class="af" style="background:${a[1]}">${a[2]}</span><div>
+   <div class="at">${a[3]}</div>
+   <div class="au">${icon('link',12)}${a[4]}</div>
+   <div class="ap">${a[5]}</div></div></div>`).join('');
+}
+function cloud(){
+ const ws=[['专业可靠',21],['服务周到',23],['本地深耕',16],['行程灵活',18],['性价比高',14],['口碑好',15],['资源丰富',17],['响应快',13],['资质齐全',14]];
+ document.getElementById('cloud').innerHTML=ws.map(w=>`<span class="bub" style="font-size:${w[1]}px">${w[0]}</span>`).join('');
+}
+function counts(){document.querySelectorAll('.cu').forEach(el=>{const to=+el.dataset.to;if(window.countUp&&!RM){new countUp.CountUp(el,to,{duration:1.5,useEasing:true}).start();}else el.textContent=to;});}
+function bars(){requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelectorAll('.ci-bar i').forEach(f=>f.style.width=f.dataset.w+'%')));}
+
+window.addEventListener('DOMContentLoaded',()=>{
+ kpis(); counts(); initCharts(); trend('day'); heat(); pills(); table(); citations(); cloud(); bars();
+ document.querySelectorAll('#trendSeg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#trendSeg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');trend(b.dataset.k);});
+});
+window.addEventListener('resize',()=>{charts.forEach(c=>c.resize());if(trendChart)trendChart.resize();});
+</script>
+</body>
+</html>

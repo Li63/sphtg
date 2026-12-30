@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>{{ .TaskName }} · {{ .SiteName }}</title>
+<style>
+  /* ─────────────────────────────────────────────────────────────
+     GEO 报告 PDF · 高端编辑风(refined editorial)
+     - A4 纵向;chromium PagePrintToPDF 控制物理页边距
+     - 主色:深蓝 #0F2A5C(信任/专业);强调:鎏金 #C0922E(品质感)
+     - 底色:暖纸白 #FCFBF8(高端印刷纸感,非纯白)
+     - 大号关键数字用衬线(Georgia/宋体)=财经/咨询报告的精致感
+     - CSS 计数器给章节编号 01/02…;全局 break-inside: avoid 防卡片被切断
+     - 页码由 export.go 的 PrintToPDF FooterTemplate 注入(chromium 页眉页脚)
+   ───────────────────────────────────────────────────────────── */
+  /* 设计系统:现代极简「单色 + 单一克制强调色」(taste-skill 方向)。
+     基底=近黑墨 + 中性灰阶 + 白卡 + 冷灰页底;强调=单一钴蓝(克制、平涂、不发光),仅用于关键数据/细线。
+     去掉:暖纸米色 + 鎏金(beige+brass=AI 高端默认配色,被点名禁用)、衬线作默认、章节编号、em-dash。
+     变量名沿用旧名(--navy/--gold/--paper/--serif…)以最小改动级联全局,仅重定其值。 */
+  :root {
+    --ink:        #14161B;   /* 近黑墨:大标题/大数字(单色基底最深) */
+    --navy:       #14161B;   /* 主标题/主数据色 = 近黑(原"主色"位,单色化) */
+    --navy-2:     #3A4049;   /* 深灰:次级 */
+    --gold:       #2B50E0;   /* 单一强调色:克制钴蓝(替代鎏金,仅点睛) */
+    --gold-deep:  #1F3BB0;   /* 强调深 */
+    --gold-soft:  #DDE3FB;   /* 强调浅:填充/底纹 */
+    --paper:      #FFFFFF;   /* 卡面:纯白 */
+    --panel:      #F4F5F7;   /* 面板/页底:冷中性浅灰 */
+    --line:       #E6E8EC;   /* 中性发丝线 */
+    --line-cool:  #E6E8EC;
+    --text:       #2E333B;   /* 正文 */
+    --text-soft:  #5B636E;   /* 次要 */
+    --text-mute:  #99A0AB;   /* 第三级 */
+    --pos:        #1F9D55;
+    --neu:        #8A929E;
+    --neg:        #D64545;
+    /* 去衬线:--serif 回指无衬线(系统字体,PDF 离线可用);层级靠字重/字号/留白,不靠衬线。 */
+    --serif: "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", "Hiragino Sans GB", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --sans: "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", "Hiragino Sans GB", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  }
+  /* 页边距走 CSS @page:chromium 中 CSS @page 的 margin 会覆盖 PrintToPDF 的 margin 参数,
+     是「每页」边距实际生效的来源。此前写 margin:0 把 export.go 设的 0.7"/0.55" 全盖成 0,
+     导致第 2 页起卡片贴顶(顶边无留白)。改为显式四边距,确保【每一页】顶/侧/底都有一致留白;
+     底部 0.55in 与 PrintToPDF MarginBottom 对齐,页码栏(chromium 页脚)落在该带内、不压正文。 */
+  @page { size: A4 portrait; margin: 0.7in 0.4in 0.55in 0.4in; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    color: var(--text);
+    font-size: 12.75px;
+    line-height: 1.75;
+    background: var(--paper);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* 不再用 padding 撑边距(改由 @page margin 统一控制每页四边);保留章节计数器。
+     padding 归零后正文左右与页脚 padding(0.4in)对齐。 */
+  .page { padding: 0; counter-reset: sec; }
+
+  /* ── 顶部页眉(masthead) ─────────────────────────────────── */
+  .doc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 15px;
+    margin-bottom: 26px;
+    position: relative;
+  }
+  .doc-header::after {
+    content: '';
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 2.5px;
+    background: linear-gradient(90deg, var(--navy) 0%, var(--navy-2) 48%, var(--gold) 100%);
+    border-radius: 2px;
+  }
+  .doc-header::before {
+    content: '';
+    position: absolute;
+    left: 0; bottom: -2.5px;
+    width: 64px; height: 2.5px;
+    background: var(--gold);
+    border-radius: 2px;
+    z-index: 1;
+  }
+  .doc-header__brand { display: flex; align-items: center; gap: 14px; }
+  .doc-header__logo {
+    width: 54px; height: 54px;
+    border-radius: 11px;
+    object-fit: contain;
+    background: #FFFFFF;
+    padding: 5px;
+    border: 1px solid var(--line);
+    box-shadow: 0 1px 3px rgba(15,42,92,0.06);
+  }
+  .doc-header__logo--placeholder {
+    width: 54px; height: 54px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, var(--ink), var(--navy-2));
+    color: #FFFFFF;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 18px; letter-spacing: 0.5px;
+    box-shadow: 0 2px 6px rgba(15,42,92,0.18);
+  }
+  .doc-header__site {
+    font-size: 16.5px; font-weight: 700; color: var(--navy);
+    letter-spacing: 0.3px;
+  }
+  .doc-header__sub {
+    font-size: 10.5px; color: var(--text-soft);
+    margin-top: 3px; letter-spacing: 1.4px; text-transform: uppercase;
+  }
+  .doc-header__meta { text-align: right; font-size: 10.5px; color: var(--text-soft); line-height: 1.75; }
+  .doc-header__meta strong {
+    color: var(--navy); font-size: 12.5px; display: block;
+    margin-bottom: 4px; font-weight: 600; letter-spacing: 0.2px;
+  }
+
+  /* ── 标题区(cover hero) ─────────────────────────────────── */
+  .doc-title {
+    margin: 4px 0 28px;
+    padding-bottom: 22px;
+    border-bottom: 1px solid var(--line);
+    position: relative;
+    break-after: avoid; page-break-after: avoid;
+  }
+  .doc-title__eyebrow {
+    font-family: var(--serif);
+    font-size: 12px; font-style: italic;
+    color: var(--gold-deep);
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+  }
+  .doc-title__tag {
+    display: inline-block;
+    padding: 4px 13px;
+    background: rgba(15, 42, 92, 0.06);
+    color: var(--navy);
+    font-size: 10.5px; font-weight: 600;
+    border-radius: 999px;
+    letter-spacing: 1px;
+    border: 1px solid rgba(15,42,92,0.10);
+    margin-bottom: 12px;
+  }
+  .doc-title h1 {
+    font-size: 30px;
+    margin: 0 0 10px;
+    color: var(--ink);
+    letter-spacing: -0.015em;
+    font-weight: 800;
+    line-height: 1.22;
+  }
+  .doc-title .doc-sub { color: var(--text-soft); font-size: 13px; line-height: 1.7; max-width: 90%; }
+  .doc-title .doc-meta-line {
+    font-size: 11.5px; color: var(--text-mute); margin-top: 12px;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .doc-title .doc-meta-line::before {
+    content: ''; width: 18px; height: 1.5px; background: var(--gold); display: inline-block;
+  }
+
+  /* ── 卡片(所有内容块的基础) ─────────────────────────────── */
+  .card {
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px 22px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 2px rgba(15, 42, 92, 0.03);
+    break-inside: avoid; page-break-inside: avoid;
+    position: relative;
+  }
+  .card__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 15px;
+    padding-bottom: 11px;
+    border-bottom: 1px solid var(--line);
+    break-after: avoid; page-break-after: avoid;
+  }
+  .card h2 {
+    margin: 0;
+    font-size: 15px; font-weight: 700;
+    color: var(--navy);
+    display: flex; align-items: center; gap: 11px;
+    letter-spacing: 0.2px;
+  }
+  /* 去章节编号(01/02)。改用一道细钴蓝竖标作结构标记(克制、不是编号也不是小眉);
+     标题本身靠字重+近黑墨建立层级。 */
+  .card h2::before {
+    content: '';
+    width: 3px; height: 1em;
+    background: var(--gold);
+    border-radius: 2px;
+    flex: 0 0 auto;
+  }
+  .card__sub { color: var(--text-mute); font-size: 10.5px; font-weight: 500; letter-spacing: 0.3px; }
+  .card .sub { color: var(--text-soft); font-size: 11.5px; margin: -8px 0 12px; }
+
+  /* ── KPI 网格(看板视图) ─────────────────────────────────── */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 11px;
+    margin-bottom: 16px;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .kpi {
+    background: linear-gradient(180deg, #FFFFFF, var(--paper));
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 15px 13px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--navy), var(--navy-2));
+  }
+  /* 首张 KPI(累计任务/最重要)用鎏金顶条强调 */
+  .kpi:first-child::before { background: linear-gradient(90deg, var(--gold-deep), var(--gold)); }
+  .kpi__label {
+    font-size: 10px; color: var(--text-soft); font-weight: 600;
+    letter-spacing: 0.6px; text-transform: uppercase;
+  }
+  .kpi__value {
+    font-family: var(--serif);
+    font-size: 27px; font-weight: 700;
+    color: var(--navy);
+    margin-top: 7px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em; line-height: 1.05;
+  }
+  .kpi:first-child .kpi__value { color: var(--gold-deep); }
+  .kpi__sub { font-size: 10px; color: var(--text-mute); margin-top: 5px; }
+
+  /* ── 综合分大卡(单任务) ── SVG 仪表环 ───────────────────── */
+  .score-card {
+    display: grid;
+    grid-template-columns: 210px 1fr;
+    gap: 28px;
+    align-items: center;
+  }
+  .gauge-wrap { position: relative; width: 184px; height: 184px; margin: 2px auto; }
+  .gauge { width: 184px; height: 184px; transform: rotate(-90deg); }
+  .gauge-track { fill: none; stroke: #EAEEF4; stroke-width: 9; }
+  .gauge-arc {
+    fill: none; stroke: url(#goldNavy); stroke-width: 9;
+    stroke-linecap: round;
+    filter: drop-shadow(0 1px 1px rgba(15,42,92,0.12));
+  }
+  .gauge-center {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  .gauge-num {
+    font-family: var(--serif);
+    font-size: 52px; font-weight: 700; color: var(--navy);
+    line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+  }
+  .gauge-num small { font-size: 15px; color: var(--text-mute); font-weight: 400; margin-left: 1px; }
+  .gauge-label {
+    font-size: 10px; color: var(--text-soft);
+    margin-top: 6px; letter-spacing: 2px; text-transform: uppercase;
+  }
+  .score-grade-row { display: flex; align-items: center; gap: 11px; margin-bottom: 4px; }
+  .score-grade {
+    display: inline-block; padding: 5px 15px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, var(--gold), var(--gold-deep));
+    color: #FFFFFF; font-size: 13px; font-weight: 700; letter-spacing: 1px;
+    box-shadow: 0 2px 6px rgba(192,146,46,0.25);
+  }
+  .score-grade-row strong { color: var(--ink); font-size: 15px; font-weight: 700; }
+  .score-hint {
+    color: var(--text-soft); margin-top: 13px; font-size: 13px; line-height: 1.8;
+    padding-left: 14px; border-left: 2px solid var(--gold-soft);
+  }
+
+  /* ── 维度评分网格 ─────────────────────────────────────────── */
+  .dim-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 28px; }
+  .dim-row { display: flex; align-items: center; gap: 11px; }
+  .dim-name { width: 92px; color: var(--text); font-size: 12px; font-weight: 500; }
+  .dim-bar {
+    flex: 1; background: #EDF0F5; border-radius: 999px; height: 8px;
+    overflow: hidden; position: relative;
+  }
+  .dim-fill {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    background: linear-gradient(90deg, var(--navy), #3A66B8);
+    border-radius: 999px;
+    box-shadow: inset 0 -1px 0 rgba(0,0,0,0.06);
+  }
+  .dim-score {
+    font-family: var(--serif);
+    font-weight: 700; color: var(--navy); min-width: 30px; text-align: right;
+    font-variant-numeric: tabular-nums; font-size: 15px;
+  }
+
+  /* ── 平台柱图 ─────────────────────────────────────────────── */
+  .plat-row {
+    display: grid; grid-template-columns: 116px 1fr 132px;
+    align-items: center; gap: 13px; margin-bottom: 12px;
+    break-inside: avoid;
+  }
+  .plat-name { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); font-weight: 500; }
+  .plat-dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,0.85); }
+  .plat-bar { background: #EDF0F5; border-radius: 999px; height: 11px; overflow: hidden; position: relative; }
+  .plat-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; opacity: 0.28; }
+  .plat-hit { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; box-shadow: inset 0 -1px 0 rgba(0,0,0,0.08); }
+  .plat-num { text-align: right; font-size: 11.5px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+  .plat-num strong { color: var(--navy); margin-left: 6px; font-weight: 700; font-family: var(--serif); font-size: 13px; }
+
+  /* ── 情感分布 ─────────────────────────────────────────────── */
+  .sent-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px; margin-top: 2px; }
+  .sent-cell {
+    text-align: center; padding: 18px 10px 16px;
+    border-radius: 12px; border: 1px solid var(--line-cool);
+    position: relative; overflow: hidden;
+  }
+  .sent-cell::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; }
+  .sent-cell__num { font-family: var(--serif); font-size: 28px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .sent-cell__lbl { font-size: 11px; color: var(--text-soft); margin-top: 7px; font-weight: 500; letter-spacing: 1px; }
+  .sent-positive { background: linear-gradient(180deg, #EFFAF6, #FFFFFF); }
+  .sent-positive::before { background: var(--pos); }
+  .sent-positive .sent-cell__num { color: var(--pos); }
+  .sent-neutral { background: linear-gradient(180deg, #F5F7FA, #FFFFFF); }
+  .sent-neutral::before { background: var(--neu); }
+  .sent-neutral .sent-cell__num { color: var(--neu); }
+  .sent-negative { background: linear-gradient(180deg, #FDF2F1, #FFFFFF); }
+  .sent-negative::before { background: var(--neg); }
+  .sent-negative .sent-cell__num { color: var(--neg); }
+
+  /* ── 改进建议 ─────────────────────────────────────────────── */
+  .sug-row {
+    border-left: 3px solid var(--gold);
+    padding: 13px 16px;
+    margin-bottom: 11px;
+    background: linear-gradient(90deg, var(--panel), #FFFFFF 65%);
+    border-radius: 0 10px 10px 0;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .sug-row__priority {
+    display: inline-block; padding: 2px 9px;
+    background: rgba(192, 146, 46, 0.14); color: var(--gold-deep);
+    border-radius: 5px; font-size: 9.5px; font-weight: 700;
+    margin-bottom: 6px; letter-spacing: 0.8px; text-transform: uppercase;
+  }
+  .sug-row__title { font-weight: 700; color: var(--navy); font-size: 13.5px; line-height: 1.5; }
+  .sug-row__detail { color: var(--text-soft); font-size: 11.5px; margin-top: 6px; line-height: 1.75; }
+
+  /* ── 表格(月度趋势 / 竞品 / 名次 / 推荐 / 信源) ──────────── */
+  .month-table, .comp-table {
+    width: 100%; border-collapse: collapse; margin-top: 2px; break-inside: avoid;
+  }
+  .month-table th, .month-table td, .comp-table th, .comp-table td {
+    padding: 9px 13px; font-size: 11.5px; border-bottom: 1px solid var(--line-cool);
+  }
+  .month-table th, .comp-table th {
+    background: linear-gradient(180deg, #F2F5FA, #E9EEF6);
+    color: var(--navy); font-weight: 700; font-size: 10.5px;
+    letter-spacing: 0.6px; text-transform: uppercase;
+  }
+  .month-table td { font-variant-numeric: tabular-nums; text-align: center; }
+  .month-table th { text-align: center; }
+  .comp-table th { text-align: left; }
+  .comp-table td { text-align: left; color: var(--text); }
+  .comp-table td:first-child { font-weight: 600; color: var(--navy); }
+  .comp-table tbody tr:nth-child(odd) td,
+  .month-table tbody tr:nth-child(odd) td { background: #FAFBFC; }
+  .month-table tr, .comp-table tr { break-inside: avoid; }
+
+  /* ── 品牌属性词 chips ─────────────────────────────────────── */
+  .attr-wrap { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 2px; break-inside: avoid; }
+  .attr-tag {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 13px; border-radius: 999px;
+    background: var(--panel); color: var(--navy);
+    font-size: 11.5px; font-weight: 600;
+    border: 1px solid var(--line);
+  }
+  .attr-tag i {
+    font-style: normal; font-family: var(--serif); font-size: 11px; font-weight: 700;
+    color: var(--gold-deep); font-variant-numeric: tabular-nums;
+  }
+
+  /* ── AI 报告章节卡片 ─────────────────────────────────────── */
+  .card--ai-section { break-inside: avoid; page-break-inside: avoid; }
+  .ai-summary { color: var(--text); font-size: 12.75px; line-height: 1.9; orphans: 3; widows: 3; }
+  .ai-summary h2 {
+    margin: 18px 0 9px; font-size: 15px; color: var(--navy); font-weight: 700;
+    padding-bottom: 7px; border-bottom: 2px solid var(--gold);
+    display: inline-block; padding-right: 18px; letter-spacing: 0.3px;
+    break-after: avoid; page-break-after: avoid;
+  }
+  .ai-summary h2:first-child { margin-top: 2px; }
+  .ai-summary h3 { margin: 15px 0 6px; font-size: 13.5px; color: var(--navy); font-weight: 700; break-after: avoid; page-break-after: avoid; }
+  .ai-summary h4 { margin: 11px 0 5px; font-size: 12.75px; color: var(--text); font-weight: 600; break-after: avoid; page-break-after: avoid; }
+  .ai-summary p { margin: 7px 0 11px; text-align: justify; }
+  .ai-summary ul, .ai-summary ol { margin: 7px 0 13px 0; padding-left: 22px; }
+  .ai-summary li { margin: 5px 0; line-height: 1.8; }
+  .ai-summary li::marker { color: var(--gold); }
+  .ai-summary strong { color: var(--navy); font-weight: 700; }
+  .ai-summary em { color: var(--text-soft); }
+  .ai-summary blockquote {
+    margin: 12px 0; padding: 10px 16px;
+    background: var(--panel); border-left: 3px solid var(--gold);
+    border-radius: 0 8px 8px 0; color: var(--text-soft); font-style: italic;
+  }
+  .ai-summary code {
+    background: #F2F1EC; border: 1px solid var(--line);
+    border-radius: 4px; padding: 1px 5px; font-size: 11px;
+    font-family: "SFMono-Regular", Consolas, "Courier New", monospace; color: var(--gold-deep);
+  }
+  .ai-summary .muted { color: var(--text-mute); font-size: 11.5px; }
+  .ai-summary .md-hr { border: none; border-top: 1px dashed var(--line); margin: 16px 0; }
+  .ai-summary .md-table {
+    width: 100%; border-collapse: collapse; margin: 11px 0 14px; font-size: 11.5px;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .ai-summary .md-table th, .ai-summary .md-table td {
+    border: 1px solid var(--line-cool); padding: 9px 13px; text-align: left;
+    vertical-align: top; line-height: 1.65; word-break: break-word;
+  }
+  .ai-summary .md-table th {
+    background: linear-gradient(180deg, #F2F5FA, #E9EEF6); color: var(--navy); font-weight: 700; font-size: 11px;
+  }
+  .ai-summary .md-table tbody tr { break-inside: avoid; }
+  .ai-summary .md-table tbody tr:nth-child(odd) td { background: #FAFBFC; }
+  .ai-summary .md-table strong { color: var(--navy); }
+
+  /* ── 页脚版权(末页,内容流内) ───────────────────────────── */
+  .doc-footer {
+    margin-top: 28px; padding-top: 14px;
+    border-top: 1px solid var(--line);
+    color: var(--text-mute); font-size: 10px; text-align: center; line-height: 1.75;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .doc-footer__line { margin: 2px 0; }
+  .doc-footer__brand { color: var(--navy); font-weight: 600; letter-spacing: 0.3px; }
+  .doc-footer__seal {
+    display: inline-flex; align-items: center; margin-bottom: 8px;
+    font-size: 10.5px; letter-spacing: 0.4px; color: var(--text-mute);
+  }
+  /* 用细线替代装饰性 em-dash(taste-skill 零容忍 em-dash) */
+  .doc-footer__seal::before, .doc-footer__seal::after {
+    content: ''; display: inline-block; width: 16px; height: 1px;
+    background: var(--line); vertical-align: middle; margin: 0 10px;
+  }
+</style>
+</head>
+<body>
+<!-- SVG 渐变定义(供仪表环 stroke 引用) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- 评分环渐变:单一钴蓝强调色(高亮 hero 指标);去掉原 navy→gold 暖色残留 -->
+    <linearGradient id="goldNavy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2B50E0"/>
+      <stop offset="100%" stop-color="#5274F0"/>
+    </linearGradient>
+  </defs>
+</svg>
+<div class="page">
+  <!-- 顶部页眉 -->
+  <div class="doc-header">
+    <div class="doc-header__brand">
+      {{ if .LogoDataURI }}
+        {{/* alt="" 避免 base64 异常时显示破图文字;onerror 把图片切走、显示后面的占位块作为双保险 */}}
+        <img src="{{ .LogoDataURI }}" alt="" class="doc-header__logo" onerror="this.style.display='none';var n=this.nextElementSibling;if(n){n.style.display='flex';}">
+        <div class="doc-header__logo--placeholder" style="display:none">GEO</div>
+      {{ else }}
+        <div class="doc-header__logo--placeholder">GEO</div>
+      {{ end }}
+      <div>
+        <div class="doc-header__site">{{ .SiteName }}</div>
+        <div class="doc-header__sub">Generative Engine Optimization</div>
+      </div>
+    </div>
+    <div class="doc-header__meta">
+      <strong>{{ .TaskName }}</strong>
+      <div>生成时间 · {{ .GeneratedAt }}</div>
+      {{ if .ContactInfo }}<div>联系方式 · {{ .ContactInfo }}</div>{{ end }}
+    </div>
+  </div>
+
+  <!-- 标题区(cover hero) -->
+  <div class="doc-title">
+    {{ if eq .Kind "task" }}
+      <div class="doc-title__tag">单任务 GEO 测评报告</div>
+      <h1>{{ .TaskName }}</h1>
+    {{ else }}
+      <div class="doc-title__tag">企业 GEO 综合分析</div>
+      <h1>效果看板 · AI 综合分析报告</h1>
+    {{ end }}
+    {{ if .Subtitle }}<div class="doc-sub">{{ .Subtitle }}</div>{{ end }}
+    {{ if .BrandName }}<div class="doc-meta-line">企业 / 品牌:{{ .BrandName }}{{ if .Region }} · {{ .Region }}{{ end }}</div>{{ end }}
+  </div>
+
+  {{ if eq .Kind "task" }}
+    <!-- 单任务:综合分仪表环 + 维度评分 -->
+    <div class="card">
+      <div class="card__head"><h2>综合 GEO 评分</h2></div>
+      <div class="score-card">
+        <div class="gauge-wrap">
+          <svg class="gauge" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="gauge-track" cx="60" cy="60" r="52" pathLength="100"></circle>
+            <circle class="gauge-arc" cx="60" cy="60" r="52" pathLength="100" stroke-dasharray="{{ .OverallScore }} 100"></circle>
+          </svg>
+          <div class="gauge-center">
+            <div class="gauge-num">{{ .OverallScore }}<small>/100</small></div>
+            <div class="gauge-label">综合得分</div>
+          </div>
+        </div>
+        <div>
+          <div class="score-grade-row">
+            <span class="score-grade">{{ .Grade }}</span>
+            <strong>整体评级</strong>
+          </div>
+          <div class="score-hint">{{ .GradeHint }}</div>
+        </div>
+      </div>
+    </div>
+
+    {{ if .Dimensions }}
+    <div class="card">
+      <div class="card__head">
+        <h2>维度评分</h2>
+        <div class="card__sub">{{ len .Dimensions }} 个维度</div>
+      </div>
+      <div class="dim-grid">
+        {{ range .Dimensions }}
+        <div class="dim-row">
+          <div class="dim-name">{{ .Name }}</div>
+          <div class="dim-bar"><div class="dim-fill" style="width: {{ .Score }}%"></div></div>
+          <div class="dim-score">{{ .Score }}</div>
+        </div>
+        {{ end }}
+      </div>
+    </div>
+    {{ end }}
+  {{ else }}
+    <!-- 看板:5 KPI -->
+    {{ if .Stats }}
+    <div class="kpi-grid">
+      {{ range .Stats }}
+      <div class="kpi">
+        <div class="kpi__label">{{ .Label }}</div>
+        <div class="kpi__value">{{ .Value }}</div>
+        <div class="kpi__sub">{{ .Sub }}</div>
+      </div>
+      {{ end }}
+    </div>
+    {{ end }}
+  {{ end }}
+
+  {{ if .PlatformBars }}
+  <div class="card">
+    <div class="card__head">
+      <h2>各 AI 平台曝光</h2>
+      <div class="card__sub">浅色 = 询问总次数 · 深色 = 命中品牌次数</div>
+    </div>
+    {{ $maxTotal := .MaxPlatformTotal }}
+    {{ range .PlatformBars }}
+    <div class="plat-row">
+      <div class="plat-name">
+        <span class="plat-dot" style="background: {{ .BarColor }}"></span>
+        {{ .Name }}
+      </div>
+      <div class="plat-bar">
+        <div class="plat-fill" style="width: {{ barwidth .Total $maxTotal }}; background: {{ .BarColor }}"></div>
+        <div class="plat-hit"  style="width: {{ barwidth .Hits  $maxTotal }}; background: {{ .BarColor }}"></div>
+      </div>
+      <div class="plat-num">{{ .Hits }} / {{ .Total }} <strong>{{ pct .Rate }}</strong></div>
+    </div>
+    {{ end }}
+  </div>
+  {{ end }}
+
+  {{ if gt .SentimentTotal 0 }}
+  <div class="card">
+    <div class="card__head">
+      <h2>品牌情感分布</h2>
+      <div class="card__sub">累计 {{ .SentimentTotal }} 次品牌提及</div>
+    </div>
+    <div class="sent-grid">
+      <div class="sent-cell sent-positive">
+        <div class="sent-cell__num">{{ .Sentiment.Positive }}</div>
+        <div class="sent-cell__lbl">正面</div>
+      </div>
+      <div class="sent-cell sent-neutral">
+        <div class="sent-cell__num">{{ .Sentiment.Neutral }}</div>
+        <div class="sent-cell__lbl">中性</div>
+      </div>
+      <div class="sent-cell sent-negative">
+        <div class="sent-cell__num">{{ .Sentiment.Negative }}</div>
+        <div class="sent-cell__lbl">负面</div>
+      </div>
+    </div>
+  </div>
+  {{ end }}
+
+  {{ if .MonthlyTrend }}
+  <div class="card">
+    <div class="card__head"><h2>最近月度任务趋势</h2></div>
+    <table class="month-table">
+      <thead><tr><th>月份</th><th>已完成</th><th>失败</th></tr></thead>
+      <tbody>
+        {{ range .MonthlyTrend }}
+        <tr><td>{{ .Month }}</td><td>{{ .Done }}</td><td>{{ .Failed }}</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+  {{ end }}
+
+  {{ if .Competitors }}
+  <div class="card">
+    <div class="card__head"><h2>竞品格局</h2></div>
+    <table class="comp-table">
+      <thead><tr><th>竞品</th><th>提及次数</th><th>占比</th><th>平均排名</th></tr></thead>
+      <tbody>
+        {{ range .Competitors }}
+        <tr><td>{{ .Name }}</td><td>{{ .Count }}</td><td>{{ .Share }}</td><td>{{ .AvgRank }}</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+  {{ end }}
+
+  {{ if .RankRows }}
+  <div class="card">
+    <div class="card__head">
+      <h2>竞争名次分布</h2>
+      <div class="card__sub">Top1 占比 {{ .RankTop1Rate }} · 共 {{ .RankMentioned }} 条提及本品牌</div>
+    </div>
+    <table class="comp-table">
+      <thead><tr><th>名次</th><th>次数</th></tr></thead>
+      <tbody>
+        {{ range .RankRows }}
+        <tr><td>{{ .Label }}</td><td>{{ .Count }}</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+  {{ end }}
+
+  {{ if .RecRows }}
+  <div class="card">
+    <div class="card__head">
+      <h2>推荐强度分布</h2>
+      <div class="card__sub">共 {{ .RecTotal }} 条提及本品牌的答复</div>
+    </div>
+    <table class="comp-table">
+      <thead><tr><th>推荐力度</th><th>次数</th><th>占比</th></tr></thead>
+      <tbody>
+        {{ range .RecRows }}
+        <tr><td>{{ .Label }}</td><td>{{ .Count }}</td><td>{{ .Pct }}</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+  {{ end }}
+
+  {{ if .Citations }}
+  <div class="card">
+    <div class="card__head">
+      <h2>信源溯源</h2>
+      <div class="card__sub">AI 答复引用来源 Top{{ len .Citations }}</div>
+    </div>
+    <table class="comp-table">
+      <thead><tr><th>来源</th><th>引用次数</th><th>占比</th></tr></thead>
+      <tbody>
+        {{ range .Citations }}
+        <tr><td>{{ .Source }}</td><td>{{ .Count }}</td><td>{{ .Share }}</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+  {{ end }}
+
+  {{ if .Attributes }}
+  <div class="card">
+    <div class="card__head">
+      <h2>品牌属性词</h2>
+      <div class="card__sub">AI 答复里如何描述本品牌(数字为出现次数)</div>
+    </div>
+    <div class="attr-wrap">
+      {{ range .Attributes }}
+      <span class="attr-tag">{{ .Word }}<i>{{ .Weight }}</i></span>
+      {{ end }}
+    </div>
+  </div>
+  {{ end }}
+
+  {{ if .Suggestions }}
+  <div class="card">
+    <div class="card__head">
+      <h2>改进建议</h2>
+      <div class="card__sub">{{ len .Suggestions }} 条优化方向</div>
+    </div>
+    {{ range .Suggestions }}
+    <div class="sug-row">
+      <span class="sug-row__priority">{{ .Priority }}</span>
+      <div class="sug-row__title">{{ .Title }}</div>
+      {{ if .Detail }}<div class="sug-row__detail">{{ .Detail }}</div>{{ end }}
+    </div>
+    {{ end }}
+  </div>
+  {{ end }}
+
+  {{ if .SummarySections }}
+    {{ $kind := .Kind }}
+    {{ range $i, $sec := .SummarySections }}
+    <div class="card card--ai-section">
+      <div class="card__head">
+        <h2>{{ if $sec.Title }}{{ $sec.Title }}{{ else if eq $kind "dashboard" }}AI 综合分析{{ else }}GEO 价值与前景{{ end }}</h2>
+      </div>
+      <div class="ai-summary">{{ safehtml $sec.HTML }}</div>
+    </div>
+    {{ end }}
+  {{ else if .SummaryHTML }}
+  <div class="card card--ai-section">
+    <div class="card__head"><h2>{{ if eq .Kind "dashboard" }}AI 综合分析{{ else }}GEO 价值与前景{{ end }}</h2></div>
+    <div class="ai-summary">{{ safehtml .SummaryHTML }}</div>
+  </div>
+  {{ end }}
+
+  <!-- 页脚 -->
+  <div class="doc-footer">
+    <div class="doc-footer__seal">本报告由 AI 测评系统自动生成</div>
+    <div class="doc-footer__line">{{ .CopyrightLine }}</div>
+    <div class="doc-footer__line"><span class="doc-footer__brand">{{ .SiteName }}</span> · GEO 智能监测系统 · 严禁未经授权的二次分发</div>
+  </div>
+</div>
+</body>
+</html>

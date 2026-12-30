@@ -1,0 +1,35 @@
+{
+  "schema": "geo/desktop-login-platform-cases@1",
+  "selfmedia": [
+    {"code": "baijiahao", "detection": "cookie_any"},
+    {"code": "toutiao", "detection": "cookie_any"},
+    {"code": "zhihu", "detection": "cookie_any"},
+    {"code": "csdn", "detection": "cookie_any"},
+    {"code": "weixin_mp", "detection": "cookie_any"},
+    {"code": "xiaohongshu", "detection": "cookie_any"},
+    {"code": "smzdm", "detection": "cookie_any"},
+    {"code": "qiehao", "detection": "cookie_groups"},
+    {"code": "douyin", "detection": "cookie_any"},
+    {"code": "douyin_article", "detection": "cookie_any"},
+    {"code": "jianshu", "detection": "cookie_any"},
+    {"code": "sohu", "detection": "login_rule"},
+    {"code": "netease", "detection": "login_rule"},
+    {"code": "bilibili", "detection": "cookie_any"},
+    {"code": "taojianghu", "detection": "cookie_groups"},
+    {"code": "eastmoney", "detection": "login_rule"},
+    {"code": "topnews", "detection": "login_rule"},
+    {"code": "lieju", "detection": "cookie_any"},
+    {"code": "yidian", "detection": "login_rule"},
+    {"code": "tonghuashun", "detection": "login_rule"}
+  ],
+  "metric": [
+    {"code": "doubao", "detection": "login_rule"},
+    {"code": "deepseek", "detection": "login_rule"},
+    {"code": "qianwen", "detection": "login_rule"},
+    {"code": "tencent_yuanbao", "detection": "login_rule"},
+    {"code": "kimi", "detection": "login_rule"},
+    {"code": "wenxin", "detection": "login_rule"},
+    {"code": "z_ai", "detection": "login_rule"},
+    {"code": "nano_ai", "detection": "login_rule"}
+  ]
+}

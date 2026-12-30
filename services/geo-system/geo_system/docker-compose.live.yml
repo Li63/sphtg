@@ -1,0 +1,60 @@
+# ─────────────────────────────────────────────────────────────
+# geo_system · 前端开发 Live 模式 override
+#
+# 用法：
+#   docker compose -f docker-compose.yml -f docker-compose.live.yml up -d
+#
+# 日常迭代：
+#   # 首次或新增依赖后
+#   docker compose -f docker-compose.yml -f docker-compose.live.yml run --rm builder sh -c "cd portal-web && npm install && npm run build"
+#
+#   # 仅改代码无新依赖
+#   docker compose -f docker-compose.yml -f docker-compose.live.yml run --rm builder sh -c "cd portal-web && npm run build"
+#
+#   # 刷新浏览器 http://localhost:8200/portal/ 验证
+#
+# 打包上线：
+#   docker compose -f docker-compose.yml -f docker-compose.live.yml run --rm packager bash /pack.sh
+#   → 产物: server/release/geo-system-release.tar.gz
+#
+# 回到生产模式（内嵌 SPA）：
+#   docker compose down
+#   docker compose up -d
+# ─────────────────────────────────────────────────────────────
+
+services:
+  # 前端构建器：Docker 内跑 npm build，产物经 bind mount 落到宿主机
+  builder:
+    image: node:22-bookworm
+    profiles: ["tool"]
+    working_dir: /src
+    command: "true"
+    volumes:
+      - ./admin-web:/src/admin-web
+      - ./portal-web:/src/portal-web
+      - ./agent-web:/src/agent-web
+
+  # 打包器：Docker 内 Go build (CGO=1) + tar.gz → 宿主机 server/release/
+  packager:
+    image: golang:1.25-bookworm
+    profiles: ["tool"]
+    working_dir: /src
+    command: "true"
+    environment:
+      - GOOS=linux
+      - GOARCH=amd64
+      - CGO_ENABLED=1
+    volumes:
+      - ./server:/src
+      - ./deploy:/deploy:ro
+      - ./docs:/docs:ro
+      - ./docker/pack.sh:/pack.sh:ro
+
+  # 后端：从宿主机 dist 目录读 SPA，不走 go:embed
+  geo-server:
+    environment:
+      - GEO_LIVE_SPA=1
+    volumes:
+      - ./admin-web/dist:/live-spa/admin:ro
+      - ./portal-web/dist:/live-spa/portal:ro
+      - ./agent-web/dist:/live-spa/agent:ro

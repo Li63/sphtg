@@ -1,0 +1,316 @@
+name: geo-account-platform
+
+services:
+  edge-nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "127.0.0.1:${ACCOUNT_CONSOLE_PORT:-8090}:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      account-console:
+        condition: service_healthy
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/edge-healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=32m,mode=0755
+      - /var/run:size=1m,mode=0755
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  console-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: account_console
+      POSTGRES_USER: account_console
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD}
+    volumes:
+      - console-postgres-data:/var/lib/postgresql/data
+    networks:
+      - console-data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U account_console -d account_console"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  console-redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - console-redis-data:/data
+    networks:
+      - console-data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  console-minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?请在 .env 中设置 MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请在 .env 中设置 MINIO_ROOT_PASSWORD}
+    volumes:
+      - console-minio-data:/data
+    networks:
+      - console-data
+      - artifact
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  account-console:
+    image: geo-account-platform-account-console:local
+    build:
+      context: ../../account-console
+      dockerfile: Dockerfile
+    environment: &console-environment
+      CONSOLE_DATABASE_URL: postgresql+psycopg://account_console:${POSTGRES_PASSWORD}@console-postgres:5432/account_console
+      CONSOLE_REDIS_URL: redis://console-redis:6379/0
+      CONSOLE_MINIO_ENDPOINT: http://console-minio:9000
+      CONSOLE_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      CONSOLE_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      CONSOLE_MINIO_BUCKET: account-console-private
+      CONSOLE_MINIO_SECURE: "false"
+      CONSOLE_JWT_SECRET: ${CONSOLE_JWT_SECRET:?请在 .env 中设置 CONSOLE_JWT_SECRET}
+      CONSOLE_MASTER_KEY: ${CONSOLE_MASTER_KEY:?请在 .env 中设置 CONSOLE_MASTER_KEY}
+      CONSOLE_BOOTSTRAP_EMAIL: ${CONSOLE_BOOTSTRAP_EMAIL:-admin@example.com}
+      CONSOLE_BOOTSTRAP_PASSWORD: ${CONSOLE_BOOTSTRAP_PASSWORD:?请在 .env 中设置 CONSOLE_BOOTSTRAP_PASSWORD}
+      CONSOLE_COOKIE_SECURE: ${CONSOLE_COOKIE_SECURE:-false}
+      CONSOLE_DEMO_MODE: ${CONSOLE_DEMO_MODE:-false}
+      CONSOLE_START_WORKER: "false"
+      CONSOLE_SELFMEDIA_TOOL_URL: http://selfmedia-tool:8080
+      CONSOLE_METRIC_TOOL_URL: http://metric-tool:8080
+      CONSOLE_SELFMEDIA_JWT_SECRET: ${SELFMEDIA_JWT_SECRET:?请在 .env 中设置 SELFMEDIA_JWT_SECRET}
+      CONSOLE_SELFMEDIA_JWT_AUDIENCE: selfmedia-service
+      CONSOLE_METRIC_JWT_SECRET: ${METRIC_JWT_SECRET:?请在 .env 中设置 METRIC_JWT_SECRET}
+      CONSOLE_METRIC_JWT_AUDIENCE: metric-runner
+      CONSOLE_SELFMEDIA_CALLBACK_SECRET: ${SELFMEDIA_HMAC_SECRET:?请在 .env 中设置 SELFMEDIA_HMAC_SECRET}
+      CONSOLE_METRIC_CALLBACK_SECRET: ${METRIC_HMAC_SECRET:?请在 .env 中设置 METRIC_HMAC_SECRET}
+      CONSOLE_INTERNAL_BASE_URL: http://account-console:8080
+      # 当前控制台使用一次性 grant 本身鉴权；该值为后续服务级鉴权预留。
+      CONSOLE_INTERNAL_SERVICE_TOKEN: ${ACCOUNT_INTERNAL_SERVICE_TOKEN:?请在 .env 中设置 ACCOUNT_INTERNAL_SERVICE_TOKEN}
+    depends_on:
+      console-postgres:
+        condition: service_healthy
+      console-redis:
+        condition: service_healthy
+      console-minio:
+        condition: service_healthy
+    networks:
+      - edge
+      - console-data
+      - tool-control
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  account-worker:
+    image: geo-account-platform-account-console:local
+    command: ["python", "-m", "app.worker_main"]
+    environment: *console-environment
+    depends_on:
+      console-postgres:
+        condition: service_healthy
+      console-redis:
+        condition: service_healthy
+      console-minio:
+        condition: service_healthy
+      account-console:
+        condition: service_healthy
+    networks:
+      - console-data
+      - tool-control
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  selfmedia-redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-ttl"]
+    tmpfs:
+      - /data:size=256m,mode=0700
+    networks:
+      - selfmedia-runtime
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  selfmedia-executor:
+    build:
+      context: ../../selfmedia-service
+      dockerfile: Dockerfile.mock-executor
+    environment:
+      EXECUTOR_TOKEN: ${SELFMEDIA_EXECUTOR_TOKEN:?请在 .env 中设置 SELFMEDIA_EXECUTOR_TOKEN}
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - selfmedia-runtime
+      - executor-egress
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8230/healthz')"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  selfmedia-tool:
+    build:
+      context: ../../selfmedia-service
+      dockerfile: Dockerfile
+    environment:
+      SELFMEDIA_SERVICE_JWT_SECRET: ${SELFMEDIA_JWT_SECRET}
+      SELFMEDIA_SERVICE_JWT_AUDIENCE: selfmedia-service
+      SELFMEDIA_SIGNING_SECRET: ${SELFMEDIA_HMAC_SECRET}
+      SELFMEDIA_REDIS_URL: redis://selfmedia-redis:6379/0
+      SELFMEDIA_EXECUTOR_URL: http://selfmedia-executor:8230
+      SELFMEDIA_EXECUTOR_TOKEN: ${SELFMEDIA_EXECUTOR_TOKEN}
+      SELFMEDIA_GRANT_CONSUME_URL: http://account-console:8080/internal/v1/credential-grants/consume
+      SELFMEDIA_GRANT_CONSUME_TOKEN: ${ACCOUNT_INTERNAL_SERVICE_TOKEN}
+      SELFMEDIA_CALLBACK_ALLOWED_HOSTS: account-console
+      SELFMEDIA_CALLBACK_ALLOW_HTTP: "true"
+      SELFMEDIA_ALLOW_DIRECT_CREDENTIALS: "false"
+      SELFMEDIA_ARTIFACT_ALLOWED_HOSTS: console-minio
+      SELFMEDIA_ARTIFACT_ALLOW_HTTP: "true"
+    depends_on:
+      selfmedia-redis:
+        condition: service_healthy
+      selfmedia-executor:
+        condition: service_healthy
+      account-console:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - tool-control
+      - artifact
+      - selfmedia-runtime
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  metric-redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    tmpfs:
+      - /data:size=128m,mode=0700
+    networks:
+      - metric-runtime
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  metric-executor:
+    build:
+      context: ../../metric-runner/mock-executor
+      dockerfile: Dockerfile
+    environment:
+      PYBROWSER_TOKEN: ${METRIC_EXECUTOR_TOKEN:?请在 .env 中设置 METRIC_EXECUTOR_TOKEN}
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - metric-runtime
+      - executor-egress
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8230/healthz')"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  metric-tool:
+    build:
+      context: ../../metric-runner
+      dockerfile: Dockerfile
+    environment:
+      METRIC_STANDALONE_API_KEY_ENABLED: "false"
+      METRIC_SERVICE_JWT_SECRET: ${METRIC_JWT_SECRET}
+      METRIC_SERVICE_JWT_AUDIENCE: metric-runner
+      METRIC_CALLBACK_HMAC_SECRET: ${METRIC_HMAC_SECRET}
+      METRIC_REDIS_URL: redis://metric-redis:6379/0
+      METRIC_PYBROWSER_URL: http://metric-executor:8230
+      METRIC_PYBROWSER_TOKEN: ${METRIC_EXECUTOR_TOKEN}
+      METRIC_CALLBACK_ALLOWED_HOSTS: account-console
+      METRIC_CALLBACK_ALLOW_PRIVATE: "false"
+      METRIC_CREDENTIAL_ALLOWED_HOSTS: account-console
+      METRIC_ARTIFACT_ALLOWED_HOSTS: console-minio
+      METRIC_ARTIFACT_ALLOW_PRIVATE: "false"
+    depends_on:
+      metric-redis:
+        condition: service_healthy
+      metric-executor:
+        condition: service_healthy
+      account-console:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - tool-control
+      - artifact
+      - metric-runtime
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  console-postgres-data:
+  console-redis-data:
+  console-minio-data:
+
+networks:
+  # 只有控制台在 edge 上并映射到宿主机；工具 API 与数据组件均无宿主机端口。
+  edge:
+  console-data:
+    internal: true
+  tool-control:
+    internal: true
+  artifact:
+    internal: true
+  selfmedia-runtime:
+    internal: true
+  metric-runtime:
+    internal: true
+  # 为将来的真实浏览器执行器预留受控外网出口，当前 mock 执行器不会访问平台。
+  executor-egress:

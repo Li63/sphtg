@@ -1,0 +1,148 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   GEO 报告 · 现代极简设计系统(.geo-report 作用域)—— 与导出 PDF 完全统一
+   ─────────────────────────────────────────────────────────────────────────
+   方向(taste-skill「现代极简·单色+单一强调色」):近黑墨 + 中性灰阶 + 白卡 + 冷灰底,
+   单一克制钴蓝强调(仅评分/关键数据/竖标点睛),系统无衬线靠字重·留白·对比,数据用等宽数字。
+   去掉:暖纸米色 + 鎏金(beige+brass=AI 高端默认配色)、衬线作默认、章节编号、装饰。
+
+   白标:报告专属固定配色,所有代理共用,代理只换 logo+品牌名(见 ReportBrandHeader);不随门户主题色。
+
+   实现:作用域内【重映射】图表/卡片/控件依赖的 --g-* token 到本调色板,自绘 SVG 图表与 SectionCard
+   自动跟随,无需逐个改组件。改报告外观=改这里的 --r-* 与下面的 --g-* 映射(与 PDF export_template.html 的 :root 同值)。
+   ───────────────────────────────────────────────────────────────────────── */
+
+.geo-report {
+  /* ── 调色板(与 PDF export_template.html :root 同值) ── */
+  --r-ink: #14161b;          /* 近黑墨:大标题/大数字(单色基底最深) */
+  --r-navy: #14161b;         /* 主标题/主数据色 = 近黑 */
+  --r-navy-2: #3a4049;       /* 深灰:次级 */
+  --r-gold: #2b50e0;         /* 单一强调色:克制钴蓝(替代鎏金,仅点睛) */
+  --r-gold-deep: #1f3bb0;    /* 强调深 */
+  --r-gold-soft: #dde3fb;    /* 强调浅:填充/底纹 */
+  --r-paper: #f4f5f7;        /* 报告底(冷中性浅灰) */
+  --r-panel: #ffffff;        /* 卡面:纯白 */
+  --r-line: #e6e8ec;         /* 中性发丝线 */
+  --r-line-cool: #e6e8ec;
+  --r-text: #2e333b;         /* 正文 */
+  --r-text-soft: #5b636e;    /* 次要 */
+  --r-text-mute: #99a0ab;    /* 第三级 */
+  --r-pos: #1f9d55;
+  --r-neu: #8a929e;
+  --r-neg: #d64545;
+  /* 去衬线:系统无衬线(层级靠字重/字号/留白) */
+  --r-serif: 'PingFang SC', 'Microsoft YaHei', 'Source Han Sans SC', 'Hiragino Sans GB',
+    'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+
+  /* ── 把全局 token 在作用域内映射到本调色板(图表/卡片/控件自动跟随) ── */
+  --g-primary: var(--r-gold);          /* 主数据/强调 = 钴蓝(单一强调色) */
+  --g-primary-hover: var(--r-gold-deep);
+  --g-primary-active: var(--r-gold-deep);
+  --g-primary-bg: #eef1fd;
+  --g-primary-bg-2: #f5f7fe;
+  --g-primary-border: #c7d2f7;
+  --g-success: var(--r-pos);
+  --g-warning: #c77d11;                /* "fair" 档:暖琥珀(语义"待提升",不与强调钴蓝混) */
+  /* 图表:单色(墨/灰)为主 + 钴蓝高亮关键序列 */
+  --g-chart-1: var(--r-gold);          /* 主序列(本品牌)= 钴蓝高亮 */
+  --g-chart-2: var(--r-ink);           /* 次序列 = 近黑 */
+  --g-chart-3: #5b636e;                /* 中灰 */
+  --g-chart-4: #aeb4bd;                /* 浅灰 */
+  --g-chart-5: #5274f0;                /* 钴蓝亮 */
+  --g-chart-6: #3a4049;                /* 深灰 */
+
+  --g-text-1: var(--r-ink);
+  --g-text-2: var(--r-text);
+  --g-text-3: var(--r-text-soft);
+
+  --g-bg-card: var(--r-panel);
+  --g-border: var(--r-line);
+  --g-border-light: var(--r-line);
+  --g-radius-lg: 10px;
+  --g-radius-md: 8px;
+  --g-shadow-xs: 0 1px 2px rgba(20, 22, 27, 0.04);
+  --g-shadow-sm: 0 1px 2px rgba(20, 22, 27, 0.05);
+  --g-shadow-md: 0 6px 18px -8px rgba(20, 22, 27, 0.12);
+
+  /* ── 报告 sheet:白卡内容块落在冷灰底上(与 PDF 一致),细边+轻投影成"文档" ── */
+  color: var(--r-text);
+  background-color: var(--r-paper);
+  border: 1px solid var(--r-line);
+  border-radius: 14px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 24px 60px -32px rgba(20, 22, 27, 0.16);
+  padding: clamp(20px, 3.2vw, 40px);
+}
+
+/* 报告内各区块统一垂直节奏(包裹进 .geo-report 后 .page-wrap>*+* 失效) */
+.geo-report > * + * {
+  margin-top: var(--g-space-6);
+}
+
+/* 报告内卡片:白卡 + 中性发丝线 + 去重阴影(文档感) */
+.geo-report .g-section-card,
+.geo-report .score-hero {
+  border: 1px solid var(--r-line);
+  box-shadow: none;
+  border-radius: var(--g-radius-lg);
+}
+.geo-report .g-section-card:hover {
+  box-shadow: var(--g-shadow-md);
+}
+
+/* 章节标题:钴蓝竖标 + 近黑无衬线标题 + 发丝底线;副标作小字眉(非斜体,克制) */
+.geo-report .g-section-card__header {
+  padding-bottom: var(--g-space-3);
+  margin-bottom: var(--g-space-1);
+  border-bottom: 1px solid var(--r-line);
+}
+.geo-report .g-section-card__title {
+  font-family: var(--r-serif);
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--r-ink);
+  font-size: 18px;
+  position: relative;
+  padding-left: 14px;
+}
+.geo-report .g-section-card__title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 0.95em;
+  background: var(--r-gold);  /* 钴蓝竖标 */
+  border-radius: 2px;
+}
+.geo-report .g-section-card__subtitle {
+  color: var(--r-text-mute);
+  font-size: var(--g-fs-sm);
+}
+
+/* 钴蓝细分隔线 */
+.geo-report .r-rule {
+  height: 1px;
+  border: 0;
+  background: linear-gradient(90deg, var(--r-gold) 0%, var(--r-gold-soft) 42%, transparent 100%);
+  margin: var(--g-space-5) 0;
+}
+
+/* 数字:无衬线 + 等宽 lining 数字(对齐整齐、大号评分清爽) */
+.geo-report .tabular-nums,
+.geo-report .r-figure {
+  font-family: var(--r-serif);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.geo-report .ant-statistic-content-value,
+.geo-report .stat-value,
+.geo-report .kpi-value {
+  font-variant-numeric: lining-nums tabular-nums !important;
+  letter-spacing: 0 !important;
+}
+
+/* 完整分析报告 markdown 的标题字体在组件 scoped 样式里处理(:deep 仅 SFC 有效);
+   其强调色(--report-gold)由组件改为读 --r-gold(钴蓝),配色随作用域 token 映射自动对齐。 */
+
+@media (prefers-reduced-motion: reduce) {
+  .geo-report { box-shadow: none; }
+}

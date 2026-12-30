@@ -1,0 +1,75 @@
+{{- /* blocks/comparison_table.html — 对比表。
+       Props: title, subtitle, columns [{text}], rows [{feature, values:[{text}]}]
+       Variant:
+         default          均等列
+         highlight_first  第一列(自家)高亮 + 加粗 */ -}}
+{{- $title := prop .Props "title" "为什么选择我们" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+{{- $columns := propList .Props "columns" -}}
+<section class="g-cmp g-cmp--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-cmp__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-cmp__wrap">
+      <table class="g-cmp__table">
+        <thead>
+          <tr>
+            <th class="g-cmp__feat">能力</th>
+            {{- range $i, $c := $columns -}}
+            <th class="g-cmp__col{{ if and (eq $variant "highlight_first") (eq $i 0) }} g-cmp__col--highlight{{ end }}">
+              {{ listItemText $c }}
+            </th>
+            {{- end -}}
+          </tr>
+        </thead>
+        <tbody>
+          {{- range propList .Props "rows" }}
+          {{- if . }}
+          <tr>
+            <td class="g-cmp__feat">{{ index . "feature" }}</td>
+            {{- $values := propList . "values" -}}
+            {{- range $i, $v := $values -}}
+            <td class="g-cmp__val{{ if and (eq $variant "highlight_first") (eq $i 0) }} g-cmp__val--highlight{{ end }}">
+              {{- $text := listItemText $v -}}
+              {{- if eq $text "✓" -}}<span class="g-cmp__yes">✓</span>
+              {{- else if eq $text "✗" -}}<span class="g-cmp__no">✗</span>
+              {{- else -}}{{ $text }}{{- end -}}
+            </td>
+            {{- end -}}
+          </tr>
+          {{- end }}
+          {{- end }}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+<style>
+.g-cmp { padding: 80px 0; }
+.g-cmp__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-cmp__head h2 { margin: 0 0 12px 0; }
+.g-cmp__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-cmp__wrap { overflow-x: auto; }
+.g-cmp__table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 640px; }
+.g-cmp__table th, .g-cmp__table td {
+  padding: 14px 18px; text-align: center;
+  border-bottom: 1px solid var(--g-site-border);
+  font-size: 14px;
+}
+.g-cmp__table th { background: var(--g-site-bg-subtle); font-weight: 600; }
+.g-cmp__feat { text-align: left !important; color: var(--g-site-text-muted); }
+.g-cmp__col--highlight, .g-cmp__val--highlight {
+  background: color-mix(in srgb, var(--g-site-primary) 8%, var(--g-site-bg));
+  font-weight: 600;
+}
+.g-cmp--highlight_first .g-cmp__col--highlight { color: var(--g-site-primary); }
+.g-cmp__yes { color: var(--g-site-primary); font-weight: 700; font-size: 16px; }
+.g-cmp__no { color: var(--g-site-text-muted); opacity: 0.6; font-size: 16px; }
+@media (max-width: 768px) {
+  .g-cmp { padding: 56px 0; }
+  .g-cmp__table th, .g-cmp__table td { padding: 10px 12px; font-size: 13px; }
+}
+</style>

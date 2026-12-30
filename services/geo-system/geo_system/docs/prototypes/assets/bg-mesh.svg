@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1024" preserveAspectRatio="xMidYMin slice">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e3ebff"/>
+      <stop offset="0.5" stop-color="#ebe7fb"/>
+      <stop offset="1" stop-color="#efe2ff"/>
+    </linearGradient>
+    <radialGradient id="b1" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7b8bff" stop-opacity="0.55"/><stop offset="1" stop-color="#7b8bff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#c98bff" stop-opacity="0.5"/><stop offset="1" stop-color="#c98bff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b3" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#79c4ff" stop-opacity="0.42"/><stop offset="1" stop-color="#79c4ff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse">
+      <path d="M46 0H0V46" fill="none" stroke="#5258ff" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="gridfade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset="0.7" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="gm"><rect width="1440" height="1024" fill="url(#gridfade)"/></mask>
+  </defs>
+  <rect width="1440" height="1024" fill="url(#base)"/>
+  <ellipse cx="120" cy="40" rx="320" ry="320" fill="url(#b1)"/>
+  <ellipse cx="1340" cy="80" rx="360" ry="360" fill="url(#b2)"/>
+  <ellipse cx="700" cy="1024" rx="360" ry="320" fill="url(#b3)"/>
+  <rect width="1440" height="1024" fill="url(#grid)" mask="url(#gm)"/>
+  <text x="1500" y="360" font-family="Oxanium, sans-serif" font-size="560" font-weight="800" fill="#5258ff" fill-opacity="0.04" text-anchor="end" letter-spacing="-20">AI</text>
+</svg>

@@ -1,0 +1,31 @@
+# geo-pybrowser 运行依赖。
+# 锁定主版本,避免 Playwright/CDP 行为漂移(指纹/screencast 对版本敏感)。
+
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+# 浏览器驱动(可插拔,见 app/drivers.py)。patchright = 默认(undetected drop-in Playwright,
+# 修协议层泄漏);playwright = 回落。二者 async API 兼容,共用 pool/slot/identity。
+patchright==1.63.0
+playwright==1.63.0
+# drissionpage:可选独立驱动(同步+代理实例级,与 per-context 热换冲突,暂未实现)。
+# 需要评估某平台时再装:  pip install DrissionPage
+pydantic==2.10.4
+websockets==14.1
+httpx==0.28.1
+# ⭐numpy 必须锁 1.26.4(最后的 1.x),绝不让 numpy 2.x 进来:PyInstaller 6.11.1 冻结 numpy 2.x 会漏收
+# numpy._core 子模块,冻结包运行期 `import numpy` 直接 "No module named 'numpy._core._exceptions'" /
+# "cannot load module more than once" → ddddocr/onnxruntime(都 import numpy)全挂 → B站验证码过不了。
+# ddddocr/onnxruntime 均兼容 1.26.4。这是「打包环境别太新」最容易踩的坑,显式钉死。
+numpy==1.26.4
+# B站等字符验证码自动识别(把 captchaocr 的 onnxruntime+CGO 从 Go 卸下,改 Python 原生)
+ddddocr==1.5.6
+# ddddocr 的传递依赖必须显式锁定。OpenCV 4.12+ 在 Python 3.12 上要求
+# NumPy 2.x，会与上方 PyInstaller 已验证的 NumPy 1.26.4 冲突并触发 pip
+# 下载多个 60MB wheel 回溯；下面版本与既有冻结产物一致。
+onnxruntime==1.29.0
+opencv-python-headless==4.11.0.86
+# 图片本地转码/兜底(封面/插图处理,放 run_in_executor 避免阻塞事件循环)
+Pillow==11.1.0
+# 知识库 PDF 导入(需求5):pymupdf 提取电子版 PDF 文字 + 栅格化扫描件页供 ddddocr OCR 兜底。
+# 纯 wheel(自带 MuPDF),PyInstaller 可打包;扫描件 OCR 复用已装的 ddddocr,不引入 tesseract 系统二进制。
+PyMuPDF==1.25.1

@@ -1,0 +1,127 @@
+{{- /* blocks/case_gallery.html — 案例画廊。
+       医美/装修/律所/建筑/设计 常用,展示真实项目。
+       Props:
+         title, subtitle
+         items [{cover, title, category, desc, link}]
+         columns (2/3/4)
+       Variant:
+         default   等高 grid 卡片(默认)
+         masonry   瀑布流(CSS columns),装修/摄影适配高低不一的图
+         magazine  杂志型:第一张大、后续等比小图 */ -}}
+{{- $title := prop .Props "title" "精选案例" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $cols := prop .Props "columns" "3" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-cases g-cases--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-cases__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    {{- if eq $variant "magazine" -}}
+    {{- $items := propList .Props "items" -}}
+    {{- if $items -}}
+    {{- $first := index $items 0 -}}
+    <div class="g-cases__mag">
+      {{- /* magazine 第一张大图占左半,剩余小图右侧 grid */ -}}
+      {{- $link := index $first "link" -}}
+      {{ if $link }}<a href="{{ siteLink (printf "%v" $link) $.RouteBase }}" class="g-case g-case--feature">{{ else }}<div class="g-case g-case--feature">{{ end }}
+        <div class="g-case__cover">
+          {{- with index $first "cover" }}<img src="{{ . }}" alt="{{ index $first "title" }}" loading="lazy" decoding="async">{{ end }}
+          {{- with index $first "category" }}<span class="g-case__cat">{{ . }}</span>{{ end }}
+        </div>
+        <div class="g-case__body">
+          <h3>{{ index $first "title" }}</h3>
+          {{- with index $first "desc" }}<p>{{ truncate . 110 }}</p>{{ end }}
+        </div>
+      {{ if $link }}</a>{{ else }}</div>{{ end }}
+      <div class="g-cases__mag-side">
+        {{- range $i, $it := $items -}}
+        {{- if and $it (gt $i 0) -}}
+        {{- $link2 := index $it "link" -}}
+        {{ if $link2 }}<a href="{{ siteLink (printf "%v" $link2) $.RouteBase }}" class="g-case g-case--mini">{{ else }}<div class="g-case g-case--mini">{{ end }}
+          <div class="g-case__cover">
+            {{- with index $it "cover" }}<img src="{{ . }}" alt="{{ index $it "title" }}" loading="lazy" decoding="async">{{ end }}
+          </div>
+          <div class="g-case__body">
+            <h3>{{ index $it "title" }}</h3>
+            {{- with index $it "category" }}<div class="g-case__cat-text">{{ . }}</div>{{ end }}
+          </div>
+        {{ if $link2 }}</a>{{ else }}</div>{{ end }}
+        {{- end -}}
+        {{- end -}}
+      </div>
+    </div>
+    {{- end -}}
+    {{- else -}}
+    <div class="g-cases__grid g-cases__grid--{{ $cols }}">
+      {{- range propList .Props "items" }}
+      {{- if . }}
+      {{- $it := . -}}
+      {{- $link := index . "link" -}}
+      {{ if $link }}<a href="{{ siteLink (printf "%v" $link) $.RouteBase }}" class="g-case">{{ else }}<div class="g-case">{{ end }}
+        <div class="g-case__cover">
+          {{- with index . "cover" }}<img src="{{ . }}" alt="{{ index $it "title" }}" loading="lazy" decoding="async">{{ end }}
+          {{- with index . "category" }}<span class="g-case__cat">{{ . }}</span>{{ end }}
+        </div>
+        <div class="g-case__body">
+          <h3>{{ index . "title" }}</h3>
+          {{- with index . "desc" }}<p>{{ truncate . 60 }}</p>{{ end }}
+        </div>
+      {{ if $link }}</a>{{ else }}</div>{{ end }}
+      {{- end }}
+      {{- end }}
+    </div>
+    {{- end -}}
+  </div>
+</section>
+<style>
+.g-cases { padding: 80px 0; }
+.g-cases__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-cases__head h2 { margin: 0 0 12px 0; }
+.g-cases__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-cases__grid { display: grid; gap: 20px; }
+.g-cases__grid--2 { grid-template-columns: repeat(2, 1fr); }
+.g-cases__grid--3 { grid-template-columns: repeat(3, 1fr); }
+.g-cases__grid--4 { grid-template-columns: repeat(4, 1fr); }
+.g-case { background: var(--g-site-bg); border-radius: var(--g-site-radius-lg); overflow: hidden; border: 1px solid var(--g-site-border); transition: all .2s ease; color: var(--g-site-text); display: block; }
+.g-case:hover { transform: translateY(-3px); box-shadow: var(--g-site-shadow); border-color: var(--g-site-primary); }
+.g-case__cover { aspect-ratio: 4/3; overflow: hidden; background: var(--g-site-bg-subtle); position: relative; }
+.g-case__cover img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s ease; display: block; }
+.g-case:hover .g-case__cover img { transform: scale(1.04); }
+.g-case__cat { position: absolute; top: 12px; left: 12px; background: rgba(15,23,42,.7); color: #fff; padding: 3px 10px; border-radius: 999px; font-size: 11px; backdrop-filter: blur(4px); }
+.g-case__body { padding: 16px 18px; }
+.g-case__body h3 { margin: 0 0 6px 0; font-size: 16px; }
+.g-case__body p { margin: 0; color: var(--g-site-text-muted); font-size: 13px; line-height: 1.6; }
+
+/* variant: masonry — CSS columns 瀑布流。
+   注:CSS columns 不能跟 grid 同用,这里换成 block + column-count */
+.g-cases--masonry .g-cases__grid { display: block; column-count: 3; column-gap: 20px; grid-template-columns: none !important; }
+.g-cases--masonry .g-case { display: inline-block; width: 100%; margin: 0 0 20px; break-inside: avoid; }
+.g-cases--masonry .g-case__cover { aspect-ratio: auto; }
+.g-cases--masonry .g-case__cover img { aspect-ratio: auto; height: auto; }
+
+/* variant: magazine — 第一张大图 + 右侧小图列表 */
+.g-cases--magazine .g-cases__mag { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; }
+.g-cases--magazine .g-case--feature .g-case__cover { aspect-ratio: 4 / 3.2; }
+.g-cases--magazine .g-case--feature .g-case__body { padding: 20px 24px; }
+.g-cases--magazine .g-case--feature .g-case__body h3 { font-size: 22px; margin-bottom: 8px; }
+.g-cases--magazine .g-cases__mag-side { display: grid; grid-template-rows: repeat(auto-fit, minmax(100px, 1fr)); gap: 20px; }
+.g-cases--magazine .g-case--mini { display: grid; grid-template-columns: 1.1fr 1fr; }
+.g-cases--magazine .g-case--mini .g-case__cover { aspect-ratio: auto; height: 100%; }
+.g-cases--magazine .g-case--mini .g-case__body { padding: 14px 16px; display: flex; flex-direction: column; justify-content: center; }
+.g-case__cat-text { font-size: 11px; color: var(--g-site-primary); font-weight: 600; letter-spacing: 0.04em; margin-top: 4px; }
+
+@media (max-width: 768px) {
+  .g-cases__grid { grid-template-columns: repeat(2, 1fr) !important; }
+  .g-cases { padding: 56px 0; }
+  .g-cases--masonry .g-cases__grid { column-count: 2; }
+  .g-cases--magazine .g-cases__mag { grid-template-columns: 1fr; }
+  .g-cases--magazine .g-case--mini { grid-template-columns: 1fr 1.2fr; }
+}
+@media (max-width: 480px) {
+  .g-cases__grid { grid-template-columns: 1fr !important; }
+  .g-cases--masonry .g-cases__grid { column-count: 1; }
+  .g-cases--magazine .g-case--mini { grid-template-columns: 1fr; }
+}
+</style>

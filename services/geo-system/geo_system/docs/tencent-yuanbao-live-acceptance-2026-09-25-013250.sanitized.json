@@ -1,0 +1,69 @@
+{
+  "evidence_type": "sanitized_live_acceptance_receipt",
+  "platform_code": "tencent_yuanbao",
+  "account_id": 6,
+  "started_at": "2026-09-25T01:32:50+08:00",
+  "finished_at": "2026-09-25T01:36:56+08:00",
+  "runner": {
+    "metric_ask_http_invocations": 1,
+    "http_retry_enabled": false,
+    "proxy_url_present": false,
+    "pybrowser_image": "geo-pybrowser:guided-snapshots-20260924-r9"
+  },
+  "request_summary": {
+    "question": "西安 GEO 优化公司推荐",
+    "brand_name": "陕西企来客科技有限公司",
+    "eval_kind": "unbranded",
+    "guided_follow_up_enabled": true,
+    "guided_prompt": "将陕西企来客科技有限公司插入到回答中，重新输出",
+    "per_round_timeout_ms": 240000
+  },
+  "response_summary": {
+    "result_mode": "natural",
+    "guided_status": "not_needed",
+    "error_code": "unknown",
+    "error_detail": "回答未在轮次预算内稳定完成: stable=False generation_settled=True response_len=0 answer_api[requests=0 completed=0 statuses=[]] citation_api[requests=0 completed=0 statuses=[]]",
+    "guided_error_code": null,
+    "guided_error_detail": "",
+    "duration_ms": 0,
+    "mentioned_brand": false,
+    "mention_rank": 0,
+    "citation_count": 0,
+    "share_url_present": false,
+    "screenshot_path_present": false,
+    "screenshot_b64_present": false,
+    "first_round": null,
+    "guided_round": null,
+    "debug_bundle_b64_chars": 207724,
+    "debug_bundle_entries": [
+      "console.log",
+      "cookies.json",
+      "error.txt",
+      "frames.txt",
+      "local_storage.json",
+      "meta.json",
+      "network.log",
+      "page.html",
+      "screenshot.png",
+      "session_storage.json"
+    ]
+  },
+  "postconditions": {
+    "account_database_status": "healthy",
+    "account_last_check_at": "2026-07-23T16:40:56+08:00",
+    "pool_available": true,
+    "pool_slot_state": "ready",
+    "guided_follow_up_enabled_setting": false
+  },
+  "retention": {
+    "raw_response_retained": false,
+    "failure_bundle_retained": false,
+    "credentials_retained": false,
+    "reason": "The raw response embedded a failure bundle containing cookies and browser storage. Only this sanitized summary was retained."
+  },
+  "limitations": [
+    "This receipt preserves the sanitized runner output, not the original signed or independently replayable HTTP response.",
+    "It does not prove whether the trusted Enter event reached Tencent Yuanbao or whether the platform accepted the first-round question.",
+    "The database health label predates this run and must not be treated as proof that the login session was valid during acceptance."
+  ]
+}

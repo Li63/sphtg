@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://geo.local/contracts/adapter-dsl.schema.json",
+  "title": "SafeAdapterPatch",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "platform_code", "capability", "allowed_hosts", "steps"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "platform_code": {"type": "string", "pattern": "^[a-z0-9_-]{2,64}$"},
+    "capability": {"type": "string", "enum": ["login", "account_check", "publish", "ask"]},
+    "allowed_hosts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9.-]+$"}
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {"$ref": "#/$defs/step"}
+    }
+  },
+  "$defs": {
+    "locator": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "css": {"type": "string", "minLength": 1, "maxLength": 500},
+        "role": {"type": "string", "minLength": 1, "maxLength": 100},
+        "text": {"type": "string", "minLength": 1, "maxLength": 200},
+        "label": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "timeout_ms"],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["navigate", "click", "fill", "press", "scroll", "wait", "assert_visible", "assert_url"]
+        },
+        "url": {"type": "string", "format": "uri", "maxLength": 2048},
+        "locators": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {"$ref": "#/$defs/locator"}
+        },
+        "value_ref": {"type": "string", "enum": ["title", "content", "question", "username", "runtime_value"]},
+        "key": {"type": "string", "enum": ["Enter", "Tab", "Escape", "ArrowDown", "ArrowUp"]},
+        "timeout_ms": {"type": "integer", "minimum": 100, "maximum": 30000},
+        "final_action": {"type": "boolean", "default": false}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"action": {"const": "navigate"}}},
+          "then": {"required": ["url"]}
+        },
+        {
+          "if": {"properties": {"action": {"enum": ["click", "fill", "assert_visible"]}}},
+          "then": {"required": ["locators"]}
+        },
+        {
+          "if": {"properties": {"action": {"const": "fill"}}},
+          "then": {"required": ["value_ref"]}
+        },
+        {
+          "if": {"properties": {"action": {"const": "press"}}},
+          "then": {"required": ["key"]}
+        }
+      ]
+    }
+  }
+}

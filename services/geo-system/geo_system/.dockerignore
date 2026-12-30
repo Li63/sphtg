@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+dist
+**/dist
+.git
+*.exe
+*.log
+storage/
+release/
+server/release/
+.DS_Store
+Thumbs.db
+configs/*.env

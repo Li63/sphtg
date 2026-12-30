@@ -1,0 +1,88 @@
+{{- /* blocks/process_steps.html — 流程步骤(医美/装修/咨询/培训/服务业)。
+       Props:
+         title, subtitle
+         steps [{title, desc, icon}]
+         orientation (horizontal/vertical) — 兼容旧字段
+       Variant:
+         horizontal     横向卡片 + 箭头连线(默认)
+         vertical       纵向时间线
+         numbered_card  大编号 + 卡片(咨询/培训招商页) */ -}}
+{{- $title := prop .Props "title" "服务流程" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $orient := prop .Props "orientation" "horizontal" -}}
+{{- $variant := default $orient .Variant -}}
+{{- /* 校正:Variant 非空时优先用,与 orientation 不一致也以 Variant 为准 */ -}}
+<section class="g-steps g-steps--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-steps__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <ol class="g-steps__list">
+      {{- range $i, $s := propList .Props "steps" }}
+      {{- if $s }}
+      <li class="g-steps__item">
+        <div class="g-steps__num">{{ if eq $variant "numbered_card" }}{{ printf "%02d" (add $i 1) }}{{ else }}{{ add $i 1 }}{{ end }}</div>
+        <div class="g-steps__body">
+          <h3>{{ index $s "title" }}</h3>
+          {{- with index $s "desc" }}<p>{{ . }}</p>{{ end }}
+        </div>
+      </li>
+      {{- end }}
+      {{- end }}
+    </ol>
+  </div>
+</section>
+<style>
+.g-steps { padding: 80px 0; background: var(--g-site-bg-subtle); }
+.g-steps__head { text-align: center; max-width: 720px; margin: 0 auto 48px; }
+.g-steps__head h2 { margin: 0 0 12px 0; }
+.g-steps__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-steps__list { list-style: none; padding: 0; margin: 0; }
+
+/* horizontal — 默认 */
+.g-steps--horizontal .g-steps__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.g-steps--horizontal .g-steps__item { position: relative; text-align: center; padding: 24px 16px; background: var(--g-site-bg); border-radius: var(--g-site-radius-lg); border: 1px solid var(--g-site-border); }
+.g-steps--horizontal .g-steps__num { width: 40px; height: 40px; margin: 0 auto 12px; background: var(--g-site-primary); color: var(--g-site-primary-text); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; }
+.g-steps--horizontal .g-steps__item h3 { font-size: 16px; margin: 0 0 6px 0; }
+.g-steps--horizontal .g-steps__item p { color: var(--g-site-text-muted); font-size: 13px; margin: 0; line-height: 1.6; }
+@media (min-width: 769px) {
+  .g-steps--horizontal .g-steps__item::after {
+    content: '→'; position: absolute; right: -14px; top: 38px;
+    color: var(--g-site-border); font-size: 20px; font-weight: 300;
+  }
+  .g-steps--horizontal .g-steps__item:last-child::after { display: none; }
+}
+
+/* vertical — 纵向时间线 */
+.g-steps--vertical .g-steps__item { display: flex; gap: 20px; padding: 16px 0; border-bottom: 1px dashed var(--g-site-border); }
+.g-steps--vertical .g-steps__item:last-child { border-bottom: none; }
+.g-steps--vertical .g-steps__num { flex: 0 0 44px; width: 44px; height: 44px; background: var(--g-site-primary); color: var(--g-site-primary-text); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.g-steps--vertical .g-steps__body h3 { font-size: 18px; margin: 4px 0 6px 0; }
+.g-steps--vertical .g-steps__body p { color: var(--g-site-text-muted); margin: 0; line-height: 1.7; }
+
+/* numbered_card — 大编号卡片(突出"流程感") */
+.g-steps--numbered_card { background: var(--g-site-bg); }
+.g-steps--numbered_card .g-steps__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; }
+.g-steps--numbered_card .g-steps__item {
+  background: var(--g-site-bg-subtle);
+  padding: 36px 28px 28px;
+  border-radius: var(--g-site-radius-lg);
+  position: relative; overflow: hidden;
+}
+.g-steps--numbered_card .g-steps__num {
+  position: absolute; top: -16px; right: -8px;
+  font-size: 80px; font-weight: 800; letter-spacing: -0.04em;
+  color: color-mix(in srgb, var(--g-site-primary) 18%, transparent);
+  font-family: ui-monospace, monospace;
+  background: transparent; width: auto; height: auto;
+  display: inline; line-height: 1;
+}
+.g-steps--numbered_card .g-steps__body h3 { font-size: 18px; margin: 0 0 8px 0; position: relative; z-index: 1; }
+.g-steps--numbered_card .g-steps__body p { color: var(--g-site-text-muted); margin: 0; line-height: 1.7; font-size: 14px; }
+
+@media (max-width: 768px) {
+  .g-steps { padding: 56px 0; }
+  .g-steps--numbered_card .g-steps__num { font-size: 56px; top: -8px; }
+}
+</style>

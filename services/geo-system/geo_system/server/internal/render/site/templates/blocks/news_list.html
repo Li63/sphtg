@@ -1,0 +1,68 @@
+{{- /* blocks/news_list.html — 新闻动态。
+       items [{date, title, desc, link, cover}]
+       Variant:
+         default       网格卡片(无封面或封面在卡顶)
+         with_cover    强制有封面 + 大图
+         compact_list  紧凑列表(日期 + 标题一行) */ -}}
+{{- $title := prop .Props "title" "新闻动态" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-news g-news--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-news__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-news__list">
+      {{- range propList .Props "items" }}
+      {{- if . }}
+      {{- $it := . -}}
+      {{- $link := index . "link" -}}
+      {{ if $link }}<a href="{{ siteLink (printf "%v" $link) $.RouteBase }}" class="g-news__item">{{ else }}<div class="g-news__item">{{ end }}
+        {{- with index . "cover" }}<div class="g-news__cover"><img src="{{ . }}" alt="{{ index $it "title" }}" loading="lazy" decoding="async"></div>{{ end }}
+        <div class="g-news__body">
+          {{- with index . "date" }}<div class="g-news__date">{{ . }}</div>{{ end }}
+          <h3>{{ index . "title" }}</h3>
+          {{- with index . "desc" }}<p>{{ truncate . 100 }}</p>{{ end }}
+        </div>
+      {{ if $link }}</a>{{ else }}</div>{{ end }}
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-news { padding: 80px 0; }
+.g-news__head { text-align: center; max-width: 720px; margin: 0 auto 40px; }
+.g-news__head h2 { margin: 0 0 12px 0; }
+.g-news__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-news__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+.g-news__item { background: var(--g-site-bg); border: 1px solid var(--g-site-border); border-radius: var(--g-site-radius-lg); overflow: hidden; transition: all .2s; color: var(--g-site-text); display: flex; flex-direction: column; }
+.g-news__item:hover { transform: translateY(-3px); box-shadow: var(--g-site-shadow); border-color: var(--g-site-primary); }
+.g-news__cover { aspect-ratio: 16/9; background: var(--g-site-bg-subtle); overflow: hidden; }
+.g-news__cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g-news__body { padding: 16px 20px; flex: 1; }
+.g-news__date { font-size: 12px; color: var(--g-site-text-muted); letter-spacing: 0.04em; margin-bottom: 6px; }
+.g-news__body h3 { margin: 0 0 8px 0; font-size: 16px; line-height: 1.45; }
+.g-news__body p { margin: 0; color: var(--g-site-text-muted); font-size: 13px; line-height: 1.65; }
+
+/* variant: with_cover — 强调大图,无封面项给占位 */
+.g-news--with_cover .g-news__cover { aspect-ratio: 3/2; }
+.g-news--with_cover .g-news__item:not(:has(.g-news__cover)) { background: var(--g-site-bg-subtle); }
+
+/* variant: compact_list — 一行式 */
+.g-news--compact_list .g-news__list { grid-template-columns: 1fr; gap: 0; max-width: 820px; margin: 0 auto; }
+.g-news--compact_list .g-news__item { flex-direction: row; align-items: baseline; gap: 18px; padding: 14px 16px; border-radius: 0; border: none; border-bottom: 1px solid var(--g-site-border); }
+.g-news--compact_list .g-news__item:hover { transform: none; box-shadow: none; border-bottom-color: var(--g-site-primary); }
+.g-news--compact_list .g-news__cover { display: none; }
+.g-news--compact_list .g-news__body { padding: 0; display: flex; align-items: baseline; gap: 14px; flex: 1; min-width: 0; }
+.g-news--compact_list .g-news__date { flex: 0 0 90px; margin-bottom: 0; font-family: ui-monospace, monospace; }
+.g-news--compact_list .g-news__body h3 { font-size: 15px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-news--compact_list .g-news__body p { display: none; }
+
+@media (max-width: 768px) {
+  .g-news { padding: 56px 0; }
+  .g-news--compact_list .g-news__body { flex-direction: column; gap: 4px; align-items: flex-start; }
+  .g-news--compact_list .g-news__date { flex: 0 0 auto; }
+}
+</style>

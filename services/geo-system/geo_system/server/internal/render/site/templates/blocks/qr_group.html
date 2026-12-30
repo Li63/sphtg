@@ -1,0 +1,58 @@
+{{- /* blocks/qr_group.html — 二维码组(公众号 / 视频号 / 客服 / 社群)。
+       Variant:
+         default          网格(默认,适合 3-6 个二维码)
+         horizontal_row   横向一行(适合 2-3 个) */ -}}
+{{- $title := prop .Props "title" "关注我们" -}}
+{{- $sub := prop .Props "subtitle" "" -}}
+{{- $variant := default "default" .Variant -}}
+<section class="g-qr g-qr--{{ $variant }}">
+  <div class="g-container">
+    <header class="g-qr__head">
+      <h2>{{ $title }}</h2>
+      {{- if $sub }}<p>{{ $sub }}</p>{{ end }}
+    </header>
+    <div class="g-qr__list">
+      {{- range propList .Props "items" }}
+      {{- if . }}
+      {{- $it := . -}}
+      <div class="g-qr__item">
+        <div class="g-qr__img">
+          {{- with index . "image" }}<img src="{{ . }}" alt="{{ index $it "label" }}" loading="lazy" decoding="async">{{ end }}
+        </div>
+        <div class="g-qr__label">{{ index . "label" }}</div>
+        {{- with index . "desc" }}<div class="g-qr__desc">{{ . }}</div>{{ end }}
+      </div>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>
+<style>
+.g-qr { padding: 64px 0; background: var(--g-site-bg-subtle); }
+.g-qr__head { text-align: center; max-width: 720px; margin: 0 auto 32px; }
+.g-qr__head h2 { margin: 0 0 12px 0; }
+.g-qr__head p { color: var(--g-site-text-muted); margin: 0; }
+.g-qr__list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 24px; max-width: 880px; margin: 0 auto;
+}
+.g-qr__item {
+  background: var(--g-site-bg); padding: 24px 20px;
+  border-radius: var(--g-site-radius-lg);
+  text-align: center; box-shadow: var(--g-site-shadow);
+}
+.g-qr__img { width: 140px; height: 140px; margin: 0 auto 14px; padding: 8px; background: #fff; border-radius: var(--g-site-radius); border: 1px solid var(--g-site-border); }
+.g-qr__img img { width: 100%; height: 100%; object-fit: contain; display: block; aspect-ratio: 1; }
+.g-qr__label { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.g-qr__desc { font-size: 12px; color: var(--g-site-text-muted); line-height: 1.5; }
+
+/* variant: horizontal_row — 横向 */
+.g-qr--horizontal_row .g-qr__list { display: flex; justify-content: center; flex-wrap: wrap; }
+.g-qr--horizontal_row .g-qr__item { min-width: 200px; }
+
+@media (max-width: 768px) {
+  .g-qr { padding: 48px 0; }
+  .g-qr__list { gap: 16px; }
+  .g-qr__img { width: 120px; height: 120px; }
+}
+</style>

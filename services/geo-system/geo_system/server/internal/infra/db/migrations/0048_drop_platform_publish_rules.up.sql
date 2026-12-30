@@ -1,0 +1,12 @@
+-- 0048_drop_platform_publish_rules.up.sql
+-- ┌──────────────────────────────────────────────────────────────────────────┐
+-- │ 下线"平台规则发文(体系A)":基于 go-rod 浏览器自动化 + 发布规则,把文章自动 │
+-- │ 发到 百家号/头条号/搜狐号/CSDN 等平台。改造后只保留"媒体广场(超级媒介)"。  │
+-- │                                                                            │
+-- │ 仅删除规则表 platform_publish_rules(浏览器步骤/健康检测脚本都是它的列)。     │
+-- │ 不动以下表(媒体广场 + metric 仍依赖):                                      │
+-- │   - publish_records   :媒体广场投放订单复用此表(platform_code='chaojimeijie')│
+-- │   - platform_accounts :metric 扫码登录把 cookies 写在这里(GetWithCookies)   │
+-- │     其 is_public_pool / publish_kind 列保留(无害,不再被发布逻辑读取)。      │
+-- └──────────────────────────────────────────────────────────────────────────┘
+DROP TABLE IF EXISTS `platform_publish_rules`;

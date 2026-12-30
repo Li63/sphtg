@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>头条编辑器结构夹具</title>
+<style>
+  .editor { width: 760px; }
+  .ProseMirror { min-height: 260px; width: 720px; }
+  button, textarea, label { display: inline-block; }
+</style>
+<main>
+  <a href="https://www.toutiao.com/c/user/123456/">示例账号</a>
+  <section class="editor">
+    <div class="toolbar">
+      <button class="syl-toolbar-button" type="button" aria-label="插入图片">
+        <svg><path d="M1 12.5l7.921 0"></path></svg>
+      </button>
+    </div>
+    <textarea placeholder="请输入文章标题（2～30个字）"></textarea>
+    <div class="ProseMirror" contenteditable="true" aria-label="正文"></div>
+    <div class="article-cover-radio-group">
+      <label>单图<input type="radio" name="cover"></label>
+      <label>三图<input type="radio" name="cover"></label>
+      <label>无封面<input type="radio" name="cover"></label>
+    </div>
+    <div class="declarations">
+      <label>个人观点，仅供参考<input type="checkbox"></label>
+      <label>引用AI<input type="checkbox"></label>
+    </div>
+    <footer>
+      <button type="button">预览</button>
+      <button type="button">定时发布</button>
+      <button type="button" id="submit-boundary">预览并发布</button>
+    </footer>
+  </section>
+</main>
+</html>

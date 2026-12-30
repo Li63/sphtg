@@ -1,0 +1,95 @@
+{{- /* blocks/cta.html — 行动号召区块。
+       Props:
+         title       主标题
+         subtitle    副标
+         button_label
+         button_url
+         phone       phone_first variant 用;留空时自动取企业电话
+       Variant:
+         band         横幅满色背景(SaaS/通用)
+         centered     居中超大标题(品牌型)
+         split        左文右按钮 + 两栏对比(咨询/电商促销)
+         phone_first  电话主导(本地服务/家政/装修),按钮与电话齐展示 */ -}}
+{{- $title := prop .Props "title" "准备好开始了吗?" -}}
+{{- $subtitle := prop .Props "subtitle" "" -}}
+{{- $btn := prop .Props "button_label" "立即咨询" -}}
+{{- $btnURL := prop .Props "button_url" "#contact" -}}
+{{- $phone := prop .Props "phone" "" -}}
+{{- if eq $phone "" -}}{{- $phone = .Org.Phone -}}{{- end -}}
+{{- $variant := default "band" .Variant -}}
+
+<section class="g-cta g-cta--{{ $variant }}">
+  <div class="g-container g-cta__inner">
+    <div class="g-cta__text">
+      <h2 class="g-cta__title">{{ $title }}</h2>
+      {{- if $subtitle }}<p class="g-cta__subtitle">{{ $subtitle }}</p>{{ end }}
+    </div>
+    <div class="g-cta__action">
+      {{- if and (eq $variant "phone_first") $phone -}}
+        <a class="g-cta__phone" href="tel:{{ $phone }}" aria-label="联系电话">
+          <span class="g-cta__phone-icon">☎</span>
+          <span class="g-cta__phone-num">{{ $phone }}</span>
+        </a>
+      {{- end -}}
+      <a class="g-btn" href="{{ siteLink $btnURL .RouteBase }}">{{ $btn }}</a>
+    </div>
+  </div>
+</section>
+<style>
+.g-cta { padding: 64px 0; background: var(--g-site-primary); color: var(--g-site-primary-text); }
+.g-cta__inner { display: flex; align-items: center; justify-content: space-between; gap: 32px; flex-wrap: wrap; }
+.g-cta__text { flex: 1; min-width: 280px; }
+.g-cta__title { color: var(--g-site-primary-text); margin: 0 0 8px 0; }
+.g-cta__subtitle { color: var(--g-site-primary-text); opacity: 0.85; margin: 0; }
+.g-cta__action { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.g-cta .g-btn { background: var(--g-site-bg); color: var(--g-site-primary); }
+.g-cta .g-btn:hover { background: var(--g-site-bg-subtle); color: var(--g-site-primary-hover); }
+
+/* variant: centered — 居中超大,品牌横幅型 */
+.g-cta--centered .g-cta__inner { flex-direction: column; text-align: center; gap: 24px; }
+.g-cta--centered .g-cta__title { font-size: 40px; }
+.g-cta--centered .g-cta__action { justify-content: center; }
+
+/* variant: split — 左文右按钮区,两栏更对仗 */
+.g-cta--split { background: var(--g-site-bg-subtle); color: var(--g-site-text); padding: 56px 0; }
+.g-cta--split .g-cta__title { color: var(--g-site-text); }
+.g-cta--split .g-cta__subtitle { color: var(--g-site-text-muted); }
+.g-cta--split .g-cta__inner {
+  border-radius: var(--g-site-radius-lg);
+  background: var(--g-site-bg);
+  padding: 36px 40px;
+  box-shadow: var(--g-site-shadow);
+}
+.g-cta--split .g-btn {
+  background: var(--g-site-primary);
+  color: var(--g-site-primary-text);
+}
+.g-cta--split .g-btn:hover { background: var(--g-site-primary-hover); }
+
+/* variant: phone_first — 本地服务用,电话醒目 + 按钮辅助 */
+.g-cta--phone_first { background: var(--g-site-bg-subtle); color: var(--g-site-text); padding: 56px 0; }
+.g-cta--phone_first .g-cta__title { color: var(--g-site-text); }
+.g-cta--phone_first .g-cta__subtitle { color: var(--g-site-text-muted); }
+.g-cta--phone_first .g-cta__phone {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 12px 22px; border-radius: 99px;
+  background: var(--g-site-primary); color: var(--g-site-primary-text);
+  font-weight: 700; font-size: 18px; letter-spacing: 0.5px;
+  text-decoration: none;
+}
+.g-cta--phone_first .g-cta__phone:hover { background: var(--g-site-primary-hover); }
+.g-cta--phone_first .g-cta__phone-icon { font-size: 20px; }
+.g-cta--phone_first .g-cta__phone-num { font-family: ui-monospace, monospace; }
+.g-cta--phone_first .g-btn {
+  background: transparent; color: var(--g-site-primary);
+  border: 1px solid var(--g-site-primary);
+}
+.g-cta--phone_first .g-btn:hover { background: color-mix(in srgb, var(--g-site-primary) 8%, transparent); color: var(--g-site-primary); }
+
+@media (max-width: 768px) {
+  .g-cta { padding: 48px 0; }
+  .g-cta__inner { flex-direction: column; text-align: center; }
+  .g-cta--split .g-cta__inner { padding: 24px 20px; }
+  .g-cta--centered .g-cta__title { font-size: 28px; }
+}
+</style>
