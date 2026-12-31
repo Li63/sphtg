@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from PIL import Image, ImageDraw
+
 
 FPS = 25
 _READ_FLAGS = [
@@ -72,7 +74,48 @@ def _ffmpeg(args: list[str], output: Path) -> bytes:
     return output.read_bytes()
 
 
-def render(clips: list[Clip], aspect_ratio: str, bgm: Path | None) -> bytes:
+# Base frequency, harmony and pulse rate in Hz. Only constants enter the filter graph.
+_MUSIC = {
+    "upbeat": (293.66, 440, 2),
+    "warm": (196, 246.94, 1.25),
+    "cinematic": (110, 164.81, 0.625),
+}
+_SUBTITLES = {
+    "modern": ("#162D2A", "#FFF9EA", "#BCED80"),
+    "warm": ("#532A25", "#FFF3DF", "#FFA977"),
+    "tech_blue": ("#0D2141", "#F1F7FF", "#6ADDF6"),
+}
+
+
+def _music(style: str, duration_ms: int) -> str:
+    root, harmony, pulse = _MUSIC[style]
+    seconds = duration_ms / 1000
+    fade = min(0.12, seconds / 3)
+    # A soft, pulsing two-tone bed with short fades to avoid clicks at either edge.
+    return (f"aevalsrc=(0.045*sin(2*PI*{root}*t)+0.025*sin(2*PI*{harmony}*t))"
+            f"*(0.65+0.35*cos(2*PI*{pulse}*t)):s=48000:d={seconds},"
+            f"afade=t=in:d={fade},afade=t=out:st={seconds - fade}:d={fade}[music]")
+
+
+def _subtitle(path: Path, title: str, preset: str, width: int, height: int):
+    from .matrix_provider import font
+
+    background, ink, accent = _SUBTITLES[preset]
+    unit = min(width, height) // 24
+    face = font(unit)
+    label = " ".join(title.split())
+    while label and face.getlength(label) > width * 0.8:
+        label = label[:-2] + "…"
+    bar = Image.new("RGBA", (int(face.getlength(label)) + 2 * unit, 2 * unit))
+    draw = ImageDraw.Draw(bar)
+    draw.rounded_rectangle((0, 0, bar.width - 1, bar.height - 1), unit // 4, fill=background)
+    draw.rounded_rectangle((unit // 2, unit // 2, 2 * unit // 3, 3 * unit // 2), unit // 12, fill=accent)
+    draw.text((unit, unit), label, font=face, anchor="lm", fill=ink)
+    bar.save(path)
+
+
+def render(clips: list[Clip], aspect_ratio: str, bgm: Path | None, bgm_style: str = "none",
+           subtitle_preset: str | None = None, title: str = "") -> bytes:
     """Trim, fit and pad to a common canvas, preserving source sound and mixing optional BGM."""
     w, h = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (960, 960)}[aspect_ratio]
     inputs, filters, labels = [], [], []
@@ -99,14 +142,30 @@ def render(clips: list[Clip], aspect_ratio: str, bgm: Path | None) -> bytes:
         filters.append(f"{audio},atrim=duration={duration},asetpts=PTS-STARTPTS[a{i}]")
         labels.append(f"[v{i}][a{i}]")
     filters.append("".join(labels) + f"concat=n={len(clips)}:v=1:a=1[video][audio]")
-    track = "[audio]"
+    tracks = ["[audio]"]
+    next_input = len(clips)
     if bgm and "audio" in probe(bgm)[0]:
         inputs += [*_READ_FLAGS, "-stream_loop", "-1", "-i", str(bgm)]
-        filters.append(f"[{len(clips)}:a:0]aresample=48000,volume=0.25[bgm]")
-        filters.append("[audio][bgm]amix=inputs=2:duration=first:normalize=0[mixed]")
+        filters.append(f"[{next_input}:a:0]aresample=48000,volume=0.25[bgm]")
+        next_input += 1
+        tracks.append("[bgm]")
+    if bgm_style != "none":
+        filters.append(_music(bgm_style, sum(clip.duration_ms for clip in clips)))
+        tracks.append("[music]")
+    track = "[audio]"
+    if len(tracks) > 1:
+        filters.append("".join(tracks) + f"amix=inputs={len(tracks)}:duration=first:normalize=0[mixed]")
         track = "[mixed]"
     with TemporaryDirectory() as folder:
+        video = "[video]"
+        if subtitle_preset:
+            # The title is only drawn by Pillow. No user text is parsed as an FFmpeg expression.
+            overlay = Path(folder, "subtitle.png")
+            _subtitle(overlay, title, subtitle_preset, w, h)
+            inputs += [*_READ_FLAGS, "-i", str(overlay)]
+            filters.append(f"[video][{next_input}:v]overlay=x=(W-w)/2:y=H-h-H/12[titled]")
+            video = "[titled]"
         return _ffmpeg([
             *inputs, "-filter_complex_threads", "3", "-filter_complex", ";".join(filters),
-            "-map", "[video]", "-map", track, *_ENCODE, "-c:a", "aac", "-b:a", "160k",
+            "-map", video, "-map", track, *_ENCODE, "-c:a", "aac", "-b:a", "160k",
         ], Path(folder) / "result.mp4")

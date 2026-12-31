@@ -382,7 +382,7 @@
             <input type="checkbox" v-model="distCfg.enabled" /> 开启达人分销
           </label>
           <span class="field-hint">佣金比例(%)：</span>
-          <input v-model.number="distCfg.commission_rate_pct" type="number" min="1" max="50" class="input mono" style="width: 75px" />
+          <input v-model.number="distCfg.commission_rate_pct" type="number" min="0" max="50" class="input mono" style="width: 75px" />
           <span class="field-hint">结算节点：</span>
           <select v-model="distCfg.settle_node" class="select" style="width: 120px">
             <option value="verified">核销后结算</option>
@@ -747,9 +747,12 @@ async function toggleProductStatus(p: any) {
 
 async function saveDistConfig() {
   try {
+    const rate = distCfg.commission_rate_pct === '' || distCfg.commission_rate_pct === null || distCfg.commission_rate_pct === undefined
+      ? 10
+      : Number(distCfg.commission_rate_pct)
     await api.put('/api/v1/merchant/group-buy/distribution/config', {
       enabled: Boolean(distCfg.enabled),
-      commission_rate_pct: Number(distCfg.commission_rate_pct || 10),
+      commission_rate_pct: rate,
       settle_node: distCfg.settle_node || 'verified',
     })
     pushToast('分销佣金配置已保存', 'success')

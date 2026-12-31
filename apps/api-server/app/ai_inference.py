@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import time
+import wave
 
 from PIL import Image
 
@@ -145,6 +146,24 @@ def _video_content(config, video):
         return _media(client, url, 512 * MB)
 
 
+def wav_sample_rate(content: bytes) -> int:
+    """Require a complete PCM recording before publishing or filtering a voice."""
+    try:
+        with wave.open(BytesIO(content), "rb") as source:
+            frames, rate = source.getnframes(), source.getframerate()
+            channels, width = source.getnchannels(), source.getsampwidth()
+            # FFmpeg reads sample rates as signed integers and supports at most 512 PCM channels.
+            if not (frames > 0 and 0 < rate <= 0x7fffffff and 0 < channels <= 512 and width in (1, 2, 3, 4)):
+                raise ValueError("无效的配音参数或音频帧")
+            # A forged data chunk can declare more frames than the response actually contains.
+            source.setpos(frames - 1)
+            if len(source.readframes(1)) != channels * width:
+                raise ValueError("配音音频帧不完整")
+            return rate
+    except (wave.Error, EOFError, RuntimeError) as exc:
+        raise ValueError("语音合成未返回有效 WAV 音频") from exc
+
+
 class SpeechService:
     def __init__(self, config):
         self.config = config
@@ -161,6 +180,5 @@ class SpeechService:
                 payload = {"model": config["default_model"], "input": text, "voice": voice, "response_format": "wav"}
                 wav = _read(client, "POST", config["base_url"] + "/audio/speech", headers=ai_http.headers(config),
                             json=payload, limit=64 * MB)
-        if wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
-            raise ValueError("语音合成未返回 WAV 音频")
+        wav_sample_rate(wav)
         return wav

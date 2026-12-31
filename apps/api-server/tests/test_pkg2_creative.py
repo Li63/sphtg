@@ -2,6 +2,7 @@
 from decimal import Decimal
 from io import BytesIO
 from urllib.parse import urlsplit
+import wave
 
 import pytest
 from PIL import Image
@@ -486,9 +487,15 @@ def test_production_voice_uses_configured_service_without_mock_fallback(client, 
     monkeypatch.setenv("BAILIAN_API_KEY", "test-only-key")
     calls = []
 
+    stream = BytesIO()
+    with wave.open(stream, "wb") as audio:
+        audio.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+        audio.writeframes(b"\x10\x00" * 2400)
+    sample = stream.getvalue()
+
     def synthesize(service, text, voice):
         calls.append((service.settings["bailian_api_key"], text, voice))
-        return b"RIFFtestWAVE"
+        return sample
 
     monkeypatch.setattr(providers.BailianLive, "tts", synthesize)
     monkeypatch.setattr(providers.MockLive, "tts", lambda *_: pytest.fail("不应调用演示语音"))
@@ -496,7 +503,7 @@ def test_production_voice_uses_configured_service_without_mock_fallback(client, 
     monkeypatch.setenv("LAIKE_OFFLINE", "0")
     voiced = data(client.post(path, headers=idem(h)))
     assert calls == [("test-only-key", project["script_text"], project["voice_spec"])]
-    assert client.get(voiced["audio_url"]).content == b"RIFFtestWAVE"
+    assert client.get(voiced["audio_url"]).content == sample
     # No genuine rendering adapter is installed. A TTS key must not unlock mock video.
     assert client.post(DH + f"/projects/{project['id']}/render", headers=idem(h)).status_code == 503
 

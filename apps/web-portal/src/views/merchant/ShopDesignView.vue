@@ -286,11 +286,17 @@
           </div>
 
           <!-- 微信底部 TabBar -->
-          <div class="wx-tabbar">
-            <div class="wx-tab" :class="{ active: previewPage === 'index' }" :style="previewPage === 'index' ? { color: state.theme.primary_color } : {}" @click="previewPage = 'index'">🏠 {{ tabLabels[0] }}</div>
-            <div class="wx-tab" :class="{ active: previewPage === 'booking' }" :style="previewPage === 'booking' ? { color: state.theme.primary_color } : {}" @click="previewPage = 'booking'">📅 {{ tabLabels[1] }}</div>
-            <div class="wx-tab" :class="{ active: previewPage === 'member' }" :style="previewPage === 'member' ? { color: state.theme.primary_color } : {}" @click="previewPage = 'member'">👑 {{ tabLabels[2] }}</div>
-            <div class="wx-tab" :class="{ active: previewPage === 'orders' }" :style="previewPage === 'orders' ? { color: state.theme.primary_color } : {}" @click="previewPage = 'orders'">🎟️ {{ tabLabels[3] }}</div>
+          <div class="wx-tabbar" :style="{ gridTemplateColumns: `repeat(${tabItems.length}, 1fr)` }">
+            <div
+              v-for="tb in tabItems"
+              :key="tb.pagePath"
+              class="wx-tab"
+              :class="{ active: previewPage === tabPathKey(tb.pagePath) }"
+              :style="previewPage === tabPathKey(tb.pagePath) ? { color: state.theme.primary_color } : {}"
+              @click="previewPage = tabPathKey(tb.pagePath)"
+            >
+              {{ tb.text }}
+            </div>
           </div>
         </div>
       </div>
@@ -393,12 +399,16 @@
           <div class="form-field"><label>小程序顶部标题</label><input v-model="state.miniapp.nav_title" class="input" /></div>
           <div class="form-field"><label>品牌主题色（同步写入小程序 TabBar 选中色）</label><input v-model="state.theme.primary_color" type="color" class="input" style="height: 38px" /></div>
           <div class="form-field"><label>页面背景底色</label><input v-model="state.theme.bg_color" type="color" class="input" style="height: 38px" /></div>
-          <div class="card-title" style="margin-top: 6px">底部 TabBar 导航文字（同步写入小程序 app.json）</div>
-          <div class="form-grid">
-            <div class="form-field"><label>第 1 项（首页）</label><input v-model="tabLabels[0]" class="input" /></div>
-            <div class="form-field"><label>第 2 项（预约）</label><input v-model="tabLabels[1]" class="input" /></div>
-            <div class="form-field"><label>第 3 项（会员）</label><input v-model="tabLabels[2]" class="input" /></div>
-            <div class="form-field"><label>第 4 项（券码）</label><input v-model="tabLabels[3]" class="input" /></div>
+          <div class="card-title" style="margin-top: 6px">底部 TabBar 导航（保留 2~4 项，同步写入 app.json）</div>
+          <div class="stack" style="gap: 8px">
+            <div v-for="(tb, idx) in tabItems" :key="tb.pagePath" class="row" style="gap: 6px">
+              <span class="badge badge-gray mono" style="width: 72px; text-align: center">{{ tabPathKey(tb.pagePath) }}</span>
+              <input v-model="tb.text" class="input" style="flex: 1" />
+              <button v-if="tabItems.length > 2 && tb.pagePath !== 'pages/index/index'" class="btn btn-sm btn-soft" @click="tabItems.splice(idx, 1)">移除</button>
+            </div>
+            <div class="row" v-if="availableTabAdditions.length">
+              <button v-for="opt in availableTabAdditions" :key="opt.pagePath" class="btn btn-sm" @click="tabItems.push({ ...opt })">+ 恢复「{{ opt.text }}」</button>
+            </div>
           </div>
         </template>
 
@@ -515,7 +525,22 @@ const stores = ref<any[]>([])
 const coupons = ref<any[]>([])
 const imageAssets = ref<any[]>([])
 const showQrModal = ref(false)
-const tabLabels = reactive(['首页', '预约', '会员', '我的券'])
+const DEFAULT_TABS = [
+  { pagePath: 'pages/index/index', text: '首页' },
+  { pagePath: 'pages/booking/booking', text: '预约' },
+  { pagePath: 'pages/member/member', text: '会员' },
+  { pagePath: 'pages/orders/orders', text: '我的券' },
+]
+const tabItems = ref<{ pagePath: string; text: string }[]>(DEFAULT_TABS.map((x) => ({ ...x })))
+const availableTabAdditions = computed(() =>
+  DEFAULT_TABS.filter((d) => !tabItems.value.some((cur) => cur.pagePath === d.pagePath)),
+)
+function tabPathKey(pagePath: string): 'index' | 'booking' | 'member' | 'orders' {
+  if (pagePath.includes('booking')) return 'booking'
+  if (pagePath.includes('member')) return 'member'
+  if (pagePath.includes('orders')) return 'orders'
+  return 'index'
+}
 const saving = ref(false)
 const publishing = ref(false)
 const downloading = ref(false)
@@ -547,12 +572,10 @@ function addBannerSlide(comp: any) {
 function buildMiniappPayload() {
   return {
     ...state.miniapp,
-    tab_bar: [
-      { pagePath: 'pages/index/index', text: tabLabels[0] || '首页' },
-      { pagePath: 'pages/booking/booking', text: tabLabels[1] || '预约' },
-      { pagePath: 'pages/member/member', text: tabLabels[2] || '会员' },
-      { pagePath: 'pages/orders/orders', text: tabLabels[3] || '我的券' },
-    ],
+    tab_bar: tabItems.value.map((it) => ({
+      pagePath: it.pagePath,
+      text: (it.text || '').trim() || '栏目',
+    })),
   }
 }
 
@@ -689,10 +712,10 @@ async function loadAll() {
       api.get('/api/v1/merchant/assets', { page_size: 100 }).catch(() => []),
     ])
     Object.assign(state, cfg || {})
-    if (Array.isArray(cfg?.miniapp?.tab_bar) && cfg.miniapp.tab_bar.length === 4) {
-      cfg.miniapp.tab_bar.forEach((it: any, idx: number) => {
-        if (it?.text) tabLabels[idx] = it.text
-      })
+    if (Array.isArray(cfg?.miniapp?.tab_bar) && cfg.miniapp.tab_bar.length >= 2) {
+      tabItems.value = cfg.miniapp.tab_bar
+        .filter((it: any) => it?.pagePath && it?.text)
+        .map((it: any) => ({ pagePath: String(it.pagePath), text: String(it.text) }))
     }
     components.value = cfg?.draft_schema?.components || cfg?.published_schema?.components || []
     selectedId.value = components.value[0]?.id || ''

@@ -279,7 +279,8 @@ async function toggleEnabled(t: any) {
 async function exportTemplates() {
   try {
     const res = await api.get('/api/v1/admin/templates/export', { app_code: filterApp.value || undefined })
-    const items = res?.items || templates.value
+    const rawItems = Array.isArray(res) ? res : res?.items || templates.value
+    const items = rawItems.map(({ id: _omit, ...rest }: any) => rest)
     const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -287,7 +288,7 @@ async function exportTemplates() {
     a.download = `laike_templates_${filterApp.value || 'all'}.json`
     a.click()
     URL.revokeObjectURL(url)
-    pushToast(`已导出 ${items.length} 套模板 JSON`, 'success')
+    pushToast(`已导出 ${items.length} 套模板 JSON（可直接原样批量导入）`, 'success')
   } catch (e: any) {
     pushToast(e.message || '导出失败', 'error')
   }

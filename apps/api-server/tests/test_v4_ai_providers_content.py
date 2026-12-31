@@ -5,6 +5,7 @@ import json
 import subprocess
 from urllib.parse import urlsplit
 from uuid import uuid4
+import wave
 import zipfile
 
 import httpx
@@ -104,8 +105,9 @@ def test_template_edit_exports_disabled_templates_and_all_fields(client, login):
     for params in ({}, {"app_code": "video_gen"}):
         export = data(client.get(TEMPLATES + "/export", headers=admin, params=params))
         assert core.beijing(export["exported_at"]) <= core.now()
-        assert export["items"] == data(client.get(TEMPLATES, headers=admin, params=params))
-        assert export["count"] == len(export["items"]) and saved in export["items"]
+        listed = data(client.get(TEMPLATES, headers=admin, params=params))
+        assert export["items"] == [{k: v for k, v in item.items() if k != "id"} for item in listed]
+        assert export["count"] == len(export["items"]) and saved in listed
     public = data(client.get(VIDEO + "/templates", headers=login("coffee_direct")))
     assert all(item["id"] != row["id"] for item in public)
 
@@ -143,6 +145,8 @@ def test_video_and_its_mashup_both_publish_by_asset_id(client, login, idem):
     created = data(client.post(VIDEO + "/creations", headers=idem(shop), json={
         "mode": "free", "title": "门店短片", "prompt": "手冲咖啡", "duration_sec": 1, "aspect_ratio": "1:1"}))
     assert created["asset_id"] and created["status"] == "completed"
+    assert created["outputs"][0]["asset_id"] == created["asset_id"]
+    assert created["outputs"][0]["url"] == created["result_url"]
     clip = {"asset_id": created["asset_id"], "media_type": "video", "order": 1, "end_ms": 200}
     mixed = data(client.post(MASHUPS, headers=idem(shop), json={
         "name": "今日特调", "clips": [clip], "aspect_ratio": "1:1", "bgm_style": "upbeat", "subtitle_preset": "warm"}))
@@ -170,6 +174,14 @@ def test_mashup_invalid_preset_rejected_before_processing(client, login, idem, f
     assert data(client.get(MASHUPS, headers=shop))["items"] == []
 
 
+def voice_wav(frames=24000):
+    stream = BytesIO()
+    with wave.open(stream, "wb") as wav:
+        wav.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+        wav.writeframes((b"\xe8\x03" * 24 + b"\x18\xfc" * 24) * (frames // 48))
+    return stream.getvalue()
+
+
 @pytest.mark.parametrize("speed,volume", [(1.2, 100), (1, 70)])
 def test_voice_filter_failure_refunds_once_and_preserves_draft(client, login, idem, monkeypatch, speed, volume):
     shop = login("coffee_direct")
@@ -183,7 +195,7 @@ def test_voice_filter_failure_refunds_once_and_preserves_draft(client, login, id
         calls.append(args)
         raise subprocess.CalledProcessError(1, "private-ffmpeg-path")
 
-    monkeypatch.setattr(providers.MockLive, "tts", lambda *_: b"RIFFtestWAVE")
+    monkeypatch.setattr(providers.MockLive, "tts", lambda *_: voice_wav())
     monkeypatch.setattr(creative_media, "_ffmpeg", broken_filter)
     headers = idem(shop)
     replies = [client.post(f"{path}/projects/{project['id']}/voice", headers=headers) for _ in range(2)]
@@ -361,6 +373,7 @@ def test_six_screen_assets_are_signed_ordered_exact_slices_and_billed_once(clien
     assert data(client.get(POSTERS, headers=other)) == []
     task = data(client.get(MERCHANT + "/tasks/" + result["task_id"], headers=shop))
     outputs = task["outputs"]
+    assert result["outputs"] == outputs
     assert len({item["asset_id"] for item in outputs}) == len(outputs) == 7
     assert [item["url"] for item in outputs] == [result["result_url"], *result["screen_urls"]]
     assert result["asset_id"] == outputs[0]["asset_id"] and task["quantity"] == 1
@@ -406,8 +419,8 @@ def test_invalid_screens_foreign_assets_and_video_are_rejected_before_charge(cli
     shop = login("coffee_direct")
     foreign = upload(client, login("window_oem"), "red")
     video = data(client.get(MERCHANT + "/assets?media_type=video", headers=shop))["items"][0]
-    for bad in ({"screens": [{}] * 7}, {"screens": [{"asset_id": True}]}, {"theme_style": "purple"},
-                {"screens": [{"asset_id": foreign["id"]}]}, {"screens": [{"asset_id": video["id"]}]}):
+    for bad in ({"screens": [{"heading": "商品"}] * 7}, {"theme_style": "purple"},
+                *({"screens": [{"heading": "实拍", "asset_id": aid}]} for aid in (True, foreign["id"], video["id"]))):
         assert client.post(POSTERS, headers=shop, json={**POSTER, "spec_key": "set_6_pages", **bad}).status_code in (400, 404)
     assert data(client.get(MERCHANT + "/tasks?app_code=ecom_detail", headers=shop))["total"] == 0
 
@@ -432,7 +445,7 @@ def test_six_screen_partial_write_failure_discards_every_file_and_refunds(client
     task = data(client.get(MERCHANT + "/tasks/" + result.json()["data"]["task_id"], headers=shop))
     assert task["outputs"] == [] and task["refund_status"] == "full" and task["net_points"] == "0.00"
     failed = data(client.get(POSTERS, headers=shop))[0]
-    assert failed["screen_urls"] == [] and failed["asset_id"] is None and not failed["result_url"]
+    assert failed["outputs"] == failed["screen_urls"] == [] and failed["asset_id"] is None and not failed["result_url"]
 
 
 def test_banner_local_images_reissued_and_other_merchants_rejected(client, login):
@@ -593,7 +606,7 @@ def test_speech_provider_uses_saved_config_and_does_not_expose_key(client, login
     def handle(request):
         assert request.url.path == "/v1/audio/speech" and request.headers["Authorization"] == "Bearer " + key
         calls.append(json.loads(request.content))
-        return httpx.Response(200, content=b"RIFFtestWAVE")
+        return httpx.Response(200, content=voice_wav())
 
     mock_http(monkeypatch, handle)
     path = MERCHANT + "/digital-human"
@@ -603,3 +616,246 @@ def test_speech_provider_uses_saved_config_and_does_not_expose_key(client, login
     result = client.post(f"{path}/projects/{project['id']}/voice", headers=shop)
     assert data(result)["status"] == "voiced" and key not in result.text
     assert len(calls) == 1 and calls[0]["model"] == "speech-demo" and calls[0]["input"] == "新品推荐"
+
+
+def test_v4_gateway_masks_custom_credentials_in_responses_and_receipts(client, login, idem):
+    admin = login("admin")
+    url = PROVIDERS + "/image_gen"
+    names = ("X-Credential", "X-SECRET", "X-Token", "X-Key", "X-Auth", "X-Password", "X-Signature", "x-bEaReR")
+    private = {name: uuid4().hex for name in names}
+    response = client.put(url, headers=idem(admin), json=config(extra_headers={**private, "X-Team": "team-a"}))
+    expected = {**dict.fromkeys(names, "****"), "X-Team": "team-a"}
+    assert data(response)["extra_headers"] == expected
+    assert data(client.get(PROVIDERS, headers=admin))[1]["extra_headers"] == expected
+    with core.transaction() as db:
+        receipts = list(db.scalars(select(core.Receipt)))
+        assert receipts and all(value not in str(row.payload) for value in private.values() for row in receipts)
+
+
+@pytest.mark.parametrize("mode", ["explicit", "masked", "omitted"])
+def test_v4_gateway_rotated_key_never_reappears_in_headers(client, login, idem, mode):
+    admin, old, new = login("admin"), uuid4().hex, uuid4().hex
+    url = PROVIDERS + "/image_gen"
+    previous = {"X-Workspace": f"prefix-{old}-suffix", "X-Team": "team-a"}
+    initial = data(client.put(url, headers=idem(admin), json=config(api_key=old, extra_headers=previous)))
+    assert initial["extra_headers"]["X-Workspace"] == "****"
+    payload = config(api_key=new)
+    if mode != "omitted":
+        headers = previous if mode == "explicit" else initial["extra_headers"]
+        payload["extra_headers"] = {**headers, "X-Region": f"region-{new}"}
+    request_headers = idem(admin)
+    for _ in range(2):
+        response = client.put(url, headers=request_headers, json=payload)
+        assert old not in response.text and new not in response.text
+        masked = data(response)["extra_headers"]
+        assert masked["X-Workspace"] == "****" and masked["X-Team"] == "team-a"
+        if mode != "omitted":
+            assert masked["X-Region"] == "****"
+    assert data(client.get(PROVIDERS, headers=admin))[1]["extra_headers"] == masked
+    with core.transaction() as db:
+        runtime = ai_providers.get_runtime_provider(db, "image_gen")
+        assert runtime["api_key"] == new and "X-Workspace" not in ai_http.headers(runtime)
+        receipts = list(db.scalars(select(core.Receipt)))
+        assert receipts and all(old not in str(r.payload) and new not in str(r.payload) for r in receipts)
+
+
+@pytest.mark.parametrize("env", ["dev", "prod"])
+def test_v4_gateway_http_requires_explicit_opt_in_even_for_saved_keys(client, login, monkeypatch, env):
+    admin, shop = login("admin"), login("coffee_direct")
+    url, base = PROVIDERS + "/image_gen", "http://gateway.example.test/v1"
+    key = uuid4().hex
+    payload = config(base_url=base, api_key=key, fallback_to_local_demo=False)
+    monkeypatch.setenv("LAIKE_ENV", env)
+    monkeypatch.setenv("LAIKE_OFFLINE", "0")
+    monkeypatch.delenv("LAIKE_ALLOW_HTTP_AI_GATEWAY", raising=False)
+    calls = []
+
+    def capture(request):
+        calls.append(request)
+        return httpx.Response(200)
+
+    mock_http(monkeypatch, capture)
+    data(client.put(url, headers=admin, json=config(provider_type="local_demo", base_url=base)))
+    assert data(client.post(url + "/test", headers=admin))["mode"] == "local_demo" and not calls
+    assert client.put(url, headers=admin, json=payload).status_code == 400
+    monkeypatch.setenv("LAIKE_ALLOW_HTTP_AI_GATEWAY", "1")
+    assert client.put(url, headers=admin, json={**payload, "base_url": "http://127.0.0.1"}).status_code == 400
+    data(client.put(url, headers=admin, json=payload))
+    assert data(client.post(url + "/test", headers=admin))["ok"]
+    assert len(calls) == 1 and calls[0].headers["Authorization"] == "Bearer " + key
+    monkeypatch.setenv("LAIKE_ALLOW_HTTP_AI_GATEWAY", "true")
+    assert client.put(url, headers=admin, json=payload).status_code == 400
+    assert not data(client.post(url + "/test", headers=admin))["ok"]
+    assert client.post(POSTERS, headers=shop, json=POSTER).status_code == 400
+    assert data(client.get(MERCHANT + "/tasks?app_code=ecom_detail", headers=shop))["total"] == 0
+    with pytest.raises(ValueError):
+        ai_inference.generate_image(payload, "预览")
+    assert len(calls) == 1
+
+
+def test_v4_voice_invalid_gateway_wav_refunds_once_before_publishing(client, login, idem, monkeypatch):
+    shop = login("coffee_direct")
+    data(client.put(PROVIDERS + "/llm_tts", headers=login("admin"), json=config(api_key=uuid4().hex)))
+    monkeypatch.setenv("LAIKE_OFFLINE", "0")
+    calls = []
+
+    def invalid_voice(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, content=b"RIFFtestWAVE")
+
+    mock_http(monkeypatch, invalid_voice)
+    path = MERCHANT + "/digital-human"
+    avatar = data(client.get(path + "/avatars", headers=shop))[0]
+    project = data(client.post(path + "/projects", headers=shop, json={
+        "avatar_id": avatar["id"], "script_text": "新品推荐", "speed": 1, "volume": 100}))
+    headers = idem(shop)
+    replies = [client.post(f"{path}/projects/{project['id']}/voice", headers=headers) for _ in range(2)]
+    assert all(reply.status_code == 400 for reply in replies)
+    assert calls == ["/v1/audio/speech"] and replies[0].json()["data"] == replies[1].json()["data"]
+    task = data(client.get(MERCHANT + "/tasks/" + replies[0].json()["data"]["task_id"], headers=shop))
+    assert task["status"] == "failed" and task["refund_status"] == "full" and not task["outputs"]
+    assert task["net_points"] == "0.00" and task["charged_points"] == task["refunded_points"] != "0.00"
+    assert [entry["scene"] for entry in task["ledgers"]] == ["charge", "refund"]
+    assert data(client.get(path + "/projects", headers=shop)) == [project]
+
+
+def test_v4_voice_rejects_missing_frames_invalid_format_and_truncation(monkeypatch):
+    wav = voice_wav()
+    service = ai_inference.SpeechService(config(api_key=uuid4().hex, extra_headers={}))
+    for invalid in (b"not audio", b"RIFFtestWAVE", voice_wav(0), wav[:-1],
+                    wav[:22] + bytes(2) + wav[24:], wav[:24] + bytes(4) + wav[28:],
+                    wav[:22] + (12000).to_bytes(2, "little") + wav[24:],
+                    wav[:24] + (2**32 - 1).to_bytes(4, "little") + wav[28:]):
+        mock_http(monkeypatch, lambda _: httpx.Response(200, content=invalid))
+        with pytest.raises(ValueError):
+            service.tts("试听", "builtin:Cherry")
+        monkeypatch.setattr(providers.MockLive, "tts", lambda *_: invalid)
+        with pytest.raises(ValueError):
+            creative_media.voice(providers.MockLive(), "试听")
+
+
+@pytest.mark.parametrize("voice_spec,speed", [("builtin:Cherry", 1), ("builtin:Cherry", 1.25), ("builtin:Ethan", 1)])
+def test_v4_voice_24khz_keeps_real_sample_rate_and_duration(monkeypatch, voice_spec, speed):
+    monkeypatch.setattr(providers.MockLive, "tts", lambda *_: voice_wav())
+    _, _, content = creative_media.voice(providers.MockLive(), "试听", speed=speed, volume=80, voice_spec=voice_spec)
+    with wave.open(BytesIO(content), "rb") as wav:
+        assert wav.getframerate() == 24000
+        assert wav.getnframes() / wav.getframerate() == pytest.approx(1 / speed, abs=0.025)
+        if voice_spec == "builtin:Cherry" and speed == 1:
+            assert int.from_bytes(wav.readframes(1), "little", signed=True) == pytest.approx(800, abs=2)
+
+
+def test_v4_matrix_presets_change_decoded_audio_and_video_independently(client, login, idem):
+    shop = login("coffee_direct")
+    asset = upload(client, shop, "slategray")
+    clip = {"asset_id": asset["id"], "media_type": "image", "display_ms": 480, "order": 1}
+
+    def mix(style, preset):
+        body = {"name": "手冲 '咖啡' [1] %", "aspect_ratio": "1:1", "clips": [clip],
+                "bgm_style": style, "subtitle_preset": preset}
+        result = data(client.post(MASHUPS, headers=idem(shop), json=body))
+        assert result["placeholder_clip_orders"] == []
+        return client.get(result["result_url"]).content
+
+    def decode(mp4, *args):
+        return subprocess.check_output(["ffmpeg", "-v", "error", "-i", "pipe:0", *args, "pipe:1"],
+                                       input=mp4, timeout=15)
+
+    styles = [mix(style, "modern") for style in ("none", "upbeat", "warm", "cinematic")]
+    presets = [styles[0], mix("none", "warm"), mix("none", "tech_blue")]
+    audio = [decode(mp4, "-vn", "-ac", "1", "-f", "s16le") for mp4 in styles]
+    frames = [decode(mp4, "-frames:v", "1", "-vf", "scale=96:96", "-pix_fmt", "rgb24", "-f", "rawvideo")
+              for mp4 in presets]
+    assert audio[0] and not any(audio[0]) and all(any(track) for track in audio[1:])
+    assert len(set(audio)) == len(set(styles)) == 4
+    assert all(len(frame) == 96 * 96 * 3 for frame in frames)
+    assert len(set(frames)) == len(set(presets)) == 3
+
+
+def test_v4_backup_reimports_export_unchanged_and_ignores_legacy_ids(client, login):
+    admin = login("admin")
+    source = data(client.post(TEMPLATES, headers=admin, json={
+        "app_code": "video_gen", "title": "备份样本", "enabled": False,
+        "system_prompt": "拍摄{shop}", "variables_schema": [{"key": "shop"}], "tags": ["新品"]}))
+    backup = data(client.get(TEMPLATES + "/export", headers=admin))
+    assert backup["count"] == len(backup["items"]) > 0
+    assert all("id" not in item for item in backup["items"])
+    restored = data(client.post(TEMPLATES + "/batch-import", headers=admin, json=backup))
+    assert restored["imported_count"] == backup["count"]
+    assert [{k: v for k, v in item.items() if k != "id"} for item in restored["items"]] == backup["items"]
+
+    legacy = {**backup, "count": 1, "items": [source]}
+    copy = data(client.post(TEMPLATES + "/batch-import", headers=admin, json=legacy))["items"][0]
+    assert copy["id"] != source["id"] and {**copy, "id": source["id"]} == source
+    bad = {"items": [{**source, "unknown": "仍应拒绝"}]}
+    assert client.post(TEMPLATES + "/batch-import", headers=admin, json=bad).status_code == 400
+
+
+def test_v4_backup_round_trip_outside_manual_batch_size(client, login):
+    from app.creative_catalog import CreativeTemplate
+
+    admin = login("admin")
+    with core.transaction() as db:
+        db.query(CreativeTemplate).filter_by(app_code="shop_review").delete()
+    url = TEMPLATES + "/export?app_code=shop_review"
+    empty = data(client.get(url, headers=admin))
+    assert data(client.post(TEMPLATES + "/batch-import", headers=admin, json=empty))["count"] == 0
+    item = {"app_code": "shop_review", "title": "新店测评"}
+    for count in (500, 1):
+        data(client.post(TEMPLATES + "/batch-import", headers=admin, json={"items": [item] * count}))
+    backup = data(client.get(url, headers=admin))
+    assert data(client.post(TEMPLATES + "/batch-import", headers=admin, json=backup))["count"] == 501
+
+
+def test_v4_tabs_invalid_draft_and_publish_are_atomic(client, login):
+    shop = login("coffee_direct")
+    before = data(client.get(DESIGN + "/config", headers=shop))
+    home = {"pagePath": "pages/index/index", "text": "门店"}
+    bad = {"pagePath": "pages/missing/missing", "text": "未知"}
+    for tabs in ([home, bad], [home], [], [home] * 6, [home, home], [home, {}], None):
+        for method, suffix in (("PUT", "/draft"), ("POST", "/publish")):
+            response = client.request(method, DESIGN + suffix, headers=shop,
+                                      json={"shop_name": "不应保存", "miniapp": {"tab_bar": tabs}})
+            assert response.status_code == 400, (method, tabs, response.text)
+    assert data(client.get(DESIGN + "/config", headers=shop)) == before
+
+
+def test_v4_tabs_publish_rechecks_previously_saved_draft(client, login):
+    shop = login("coffee_direct")
+    before = data(client.get(DESIGN + "/config", headers=shop))
+    with core.transaction() as db:
+        row = db.get(shop_design.ShopDesign, before["merchant_id"])
+        row.miniapp = {**row.miniapp, "tab_bar": [{"pagePath": "pages/index/index", "text": "首页"},
+                                                 {"pagePath": "pages/old/old", "text": "旧页"}]}
+    assert client.post(DESIGN + "/publish", headers=shop).status_code == 400
+    assert data(client.get(DESIGN + "/config", headers=shop))["version"] == before["version"]
+    assert client.get(DESIGN + "/miniapp-package.zip", headers=shop).status_code == 400
+
+
+def test_v4_tabs_package_preserves_all_pages_in_merchant_order(client, login):
+    shop = login("coffee_direct")
+    pages = ["product", "member", "orders", "index", "booking"]
+    tabs = [{"pagePath": f"pages/{page}/{page}", "text": f"门店{i}"} for i, page in enumerate(pages)]
+    for size in range(2, 6):
+        payload = {"miniapp": {"tab_bar": tabs[:size]}}
+        data(client.put(DESIGN + "/draft", headers=shop, json=payload))
+        assert data(client.post(DESIGN + "/publish", headers=shop))["miniapp"]["tab_bar"] == tabs[:size]
+        response = client.get(DESIGN + "/miniapp-package.zip", headers=shop)
+        assert response.status_code == 200
+        with zipfile.ZipFile(BytesIO(response.content)) as package:
+            manifest = json.loads(package.read("app.json"))
+            assert manifest["tabBar"]["list"] == tabs[:size]
+
+
+def test_v4_screens_reject_empty_content_before_billing_and_allow_omission(client, login, idem):
+    shop = login("coffee_direct")
+    for screens in ([], [{}], [{"heading": " ", "copy": "\t"}], [{"copy": 12}],
+                    [{"heading": "有效"}, {"asset_id": 1}]):
+        response = client.post(POSTERS, headers=idem(shop), json={**POSTER, "screens": screens})
+        assert response.status_code == 400, (screens, response.text)
+    assert data(client.get(MERCHANT + "/tasks?app_code=ecom_detail", headers=shop))["total"] == 0
+    for extra in ({}, {"screens": None}, {"screens": [{"heading": "新品"}]}, {"screens": [{"copy": "特惠"}]}):
+        result = data(client.post(POSTERS, headers=idem(shop), json={**POSTER, **extra}))
+        assert result["outputs"][0]["asset_id"] == result["asset_id"]
+        assert result["outputs"][0]["url"] == result["result_url"]
+        assert result["screen_urls"] == []

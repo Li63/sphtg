@@ -194,14 +194,14 @@ const appSubtitle = computed(() =>
       : '6 屏商业级商品详情页设计器（4 套商业配色 + 逐屏卖点/实拍图编排 + 整套长图与 6 屏单图输出 + 一键绑定团购商品）',
 )
 
-function defaultScreens() {
+function emptyScreens() {
   return [
-    { heading: '爆款主卖点', copy: '精选人气必点组合，门店现做品质保障', asset_id: null as number | null },
-    { heading: '场景痛点直击', copy: '约会聚餐/周末放松不知道去哪？到店一站搞定', asset_id: null as number | null },
-    { heading: '匠心工艺与原料', copy: '严选优质食材与专业工艺，细节经得起放大看', asset_id: null as number | null },
-    { heading: '实景口碑实测', copy: '老客高频复购推荐，真实到店好评如潮', asset_id: null as number | null },
-    { heading: '套餐明细清单', copy: '分量扎实透明无隐形消费，多门店通用', asset_id: null as number | null },
-    { heading: '核销与售后保障', copy: '视频号团购扫码即核销，未使用随时全额退', asset_id: null as number | null },
+    { heading: '第 1 屏 · 核心主卖点', copy: '', asset_id: null as number | null },
+    { heading: '第 2 屏 · 使用场景', copy: '', asset_id: null as number | null },
+    { heading: '第 3 屏 · 细节与品质', copy: '', asset_id: null as number | null },
+    { heading: '第 4 屏 · 口碑与实测', copy: '', asset_id: null as number | null },
+    { heading: '第 5 屏 · 规格参数', copy: '', asset_id: null as number | null },
+    { heading: '第 6 屏 · 服务保障', copy: '', asset_id: null as number | null },
   ]
 }
 
@@ -222,9 +222,9 @@ const form = reactive<any>({
   duration_sec: 15,
   spec_key: 'set_6_pages',
   theme_style: 'food_red',
-  price_label: '团购特惠 ¥68',
+  price_label: '',
   prompt: '',
-  screens: defaultScreens(),
+  screens: emptyScreens(),
   ref_asset_ids: [] as number[],
 })
 
@@ -255,13 +255,28 @@ function useTemplate(t: any) {
   selectedTpl.value = t
   form.title = `${t.title} · 本店定制版`
   form.prompt = t.sample_script || ''
+  form.price_label = ''
   form.duration_sec = Math.min(30, t.duration_sec || 15)
+  if (appCode.value === 'ecom_detail') {
+    const parts = String(t.sample_script || '').split(/[①②③④⑤⑥；;。|\n]+/).map((s) => s.trim()).filter(Boolean)
+    form.screens = emptyScreens().map((sc, idx) => ({
+      ...sc,
+      copy: parts[idx] || '',
+    }))
+  }
   tab.value = 'create'
 }
 
 async function submitCreation() {
   if (!form.title.trim() || submitting.value) return pushToast('请填写作品标题', 'warn')
-  const promptText = form.prompt.trim() || form.screens.map((s: any) => `${s.heading}：${s.copy}`).join('；')
+  const filledScreens = form.screens.filter((s: any) => String(s.copy || '').trim())
+  if (appCode.value !== 'ecom_detail' && !form.prompt.trim()) {
+    return pushToast('请填写创作台词或卖点说明', 'warn')
+  }
+  const promptText = appCode.value === 'ecom_detail'
+    ? (form.prompt.trim() || filledScreens.map((s: any) => `${s.heading}：${s.copy}`).join('；'))
+    : form.prompt.trim()
+  if (!promptText) return pushToast('请至少填写总体卖点或分屏文案', 'warn')
   submitting.value = true
   try {
     const payload: any = {
@@ -276,8 +291,8 @@ async function submitCreation() {
     if (appCode.value === 'ecom_detail') {
       payload.theme_style = form.theme_style
       payload.price_label = form.price_label
-      if (form.spec_key === 'set_6_pages') {
-        payload.screens = form.screens
+      if (form.spec_key === 'set_6_pages' && filledScreens.length) {
+        payload.screens = filledScreens
       }
     }
     const res = await api.post(`/api/v1/merchant/creative/${appCode.value}/creations`, payload, { idempotencyKey: makeIdempotencyKey(`cr_${appCode.value}`) })

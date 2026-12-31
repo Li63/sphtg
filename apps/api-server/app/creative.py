@@ -2,7 +2,7 @@
 from typing import Annotated, Literal, TypedDict
 
 from fastapi import APIRouter
-from pydantic import Field, StrictInt
+from pydantic import Field, StrictInt, field_validator
 from sqlalchemy import JSON, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,7 +43,15 @@ class CreateIn(VariablesInput):
     ref_asset_ids: list[Id] = Field(default_factory=list, max_length=12)
     theme_style: Literal["luxury_gold", "food_red", "fresh_craft", "tech_blue"] = "food_red"
     price_label: str = Field(default="", max_length=100)
-    screens: list[Screen] = Field(default_factory=list, max_length=6)
+    screens: list[Screen] | None = Field(default=None, min_length=1, max_length=6)
+
+    @field_validator("screens")
+    @classmethod
+    def check_screen_content(cls, screens):
+        for screen in screens or ():
+            if not (screen.get("heading", "").strip() or screen.get("copy", "").strip()):
+                raise ValueError("每屏至少填写标题或文案")
+        return screens
 
 
 def details(row, task):
@@ -51,6 +59,7 @@ def details(row, task):
         "id": row.id, "task_id": task.task_id, "app_code": task.app_code,
         "title": row.request_json["title"], "mode": row.request_json["mode"],
         "status": task.status, "charged_points": money(task.charged_points),
+        "outputs": task.outputs or [],
         "result_url": task.outputs[0]["url"] if task.outputs else None, "created_at": row.created_at,
         "asset_id": task.outputs[0]["asset_id"] if task.outputs else None,
         "screen_urls": [output["url"] for output in task.outputs[1:]] if task.outputs else [],
@@ -98,7 +107,7 @@ def create(app_code: CreativeApp, body: CreateIn, db: DB, user: Principal):
 
     provider, model, ratio = "mock", None, body.aspect_ratio
     demo = creative_media.demo_environment()
-    screens = body.screens if app_code == "ecom_detail" else []
+    screens = (body.screens or []) if app_code == "ecom_detail" else []
     if app_code == "video_gen":
         key = "video_second"
         model = template.model_code if template else DEFAULT_VIDEO_MODEL

@@ -148,10 +148,10 @@
             </select>
           </div>
           <div class="form-field">
-            <label>关联团购套餐</label>
+            <label>关联团购套餐（仅列在售套餐）</label>
             <select v-model.number="pubForm.product_id" class="select">
               <option :value="0">仅挂门店 POI</option>
-              <option v-for="pr in gbProducts" :key="pr.id" :value="pr.id">{{ pr.title }} (¥{{ (pr.price_fen / 100).toFixed(2) }})</option>
+              <option v-for="pr in onSaleProducts" :key="pr.id" :value="pr.id">{{ pr.title }} (¥{{ (pr.price_fen / 100).toFixed(2) }})</option>
             </select>
           </div>
           <div class="form-field full"><label>视频配文</label><textarea v-model="pubForm.content" class="textarea" rows="2"></textarea></div>
@@ -177,6 +177,8 @@ const templates = ref<any[]>([])
 const creations = ref<any[]>([])
 const assets = ref<any[]>([])
 const gbProducts = ref<any[]>([])
+const onSaleProducts = computed(() => gbProducts.value.filter((p) => p.status === 'on_sale'))
+const importedProductId = ref<number>(0)
 const pois = ref<any[]>([])
 const stores = ref<any[]>([])
 const pubTarget = ref<any>(null)
@@ -248,6 +250,7 @@ async function submitVideo() {
 function fillFromGroupBuy(idStr: string) {
   const p = gbProducts.value.find((x) => String(x.id) === idStr)
   if (!p) return
+  importedProductId.value = p.id
   const storeName = stores.value[0]?.name || '本店'
   form.title = `${p.title} · 视频号团购推广`
   form.variables.store_name = storeName
@@ -262,7 +265,8 @@ function openPublishModal(c: any) {
   pubTarget.value = c
   pubForm.title = c.title
   pubForm.poi_id = pois.value[0]?.id || 0
-  pubForm.product_id = gbProducts.value[0]?.id || 0
+  const preferred = onSaleProducts.value.find((p) => p.id === importedProductId.value)
+  pubForm.product_id = preferred?.id || onSaleProducts.value[0]?.id || 0
   pubForm.content = `${c.title}，点击左下角门店定位立即抢购！`
 }
 

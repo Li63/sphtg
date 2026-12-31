@@ -7,7 +7,7 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationInfo, field_validator
 from sqlalchemy import JSON, ForeignKey, inspect, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -95,8 +95,9 @@ class ProviderInput(BaseModel):
 
     @field_validator("base_url")
     @classmethod
-    def validate_url(cls, value):
-        return str(httpx.URL(ai_http.check_url(value))).rstrip("/")
+    def validate_url(cls, value, info: ValidationInfo):
+        checked = ai_http.check_url(value, local_demo=info.data.get("provider_type") == "local_demo")
+        return str(httpx.URL(checked)).rstrip("/")
 
     @field_validator("api_key")
     @classmethod
@@ -122,7 +123,7 @@ def _public(row):
     key = result.pop("api_key")
     result["api_key_masked"] = ("****" + (key[-4:] if len(key) > 4 else "")) if key else ""
     result["extra_headers"] = {
-        k: "****" if re.search("token|secret|key|auth", k, re.I) or (key and key in v) else v
+        k: "****" if re.search("cred|secret|token|key|auth|pass|sign|bearer", k, re.I) or (key and key in v) else v
         for k, v in row.extra_headers.items()
     }
     return result
@@ -143,6 +144,7 @@ def get_runtime_provider(db, capability):
     """Take a snapshot for a worker before it releases the request transaction."""
     row = _row(db, capability)
     config = fields(row)
+    config["extra_headers"] = {k: v for k, v in row.extra_headers.items() if v != "****"}
     # Preserve masked/empty edits, but do not forward a saved credential to a different origin.
     if row.api_key and _key_origin(db, row) != _origin(row.base_url):
         config.update(api_key="", key_requires_update=True)
@@ -171,9 +173,10 @@ def runtime_config(db, merchant, app_code, capability, *, demo):
     if online:
         if config.get("legacy"):
             config["base_url"] = bailian_base_url(config)
-        ai_http.check_url(config["base_url"])
-        if not demo and not config["base_url"].startswith("https://"):
-            fail(40001, "生产环境的推理服务必须使用 HTTPS")
+        try:
+            ai_http.check_url(config["base_url"])
+        except ValueError:
+            fail(40001, "请检查 AI 网关地址并使用 HTTPS")
         return config
     if demo and (config["fallback_to_local_demo"] or (config["enabled"] and config["provider_type"] == "local_demo")):
         return {**config, "provider_type": "local_demo", "api_key": "", "extra_headers": {}}
@@ -203,6 +206,10 @@ def update_provider(capability: str, body: ProviderInput, db: DB, user: Principa
             k: row.extra_headers.get(k, "") if v == "****" else v for k, v in (body.extra_headers or {}).items()
             if same_origin or v != "****"
         }
+    if row.api_key and "api_key" in changes and changes["api_key"] != row.api_key:
+        # Once rotated, the old key is no longer available to mask later reads.
+        headers = changes.get("extra_headers", row.extra_headers)
+        changes["extra_headers"] = {k: "****" if row.api_key in v else v for k, v in headers.items()}
     changed = [key for key, value in changes.items() if getattr(row, key) != value]
     for key, value in changes.items():
         setattr(row, key, value)
@@ -232,8 +239,6 @@ async def probe(capability: str, db: DB):
         return {"ok": True, "mode": "local_demo", "latency_ms": 0, "message": "本地演示引擎就绪"}
     if not config["api_key"].strip():
         return {"ok": False, "latency_ms": 0, "message": "请先保存 API Key"}
-    if not demo_environment() and not config["base_url"].startswith("https://"):
-        return {"ok": False, "latency_ms": 0, "message": "生产环境请使用 HTTPS 服务地址"}
     start = time.monotonic()
     try:
         # Include DNS resolution and connection setup in the overall five-second deadline.

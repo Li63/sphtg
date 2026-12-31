@@ -395,4 +395,4 @@ def _mashup(body, db, user):
     for key in {c.asset_id for c in body.clips} | ({body.bgm_asset_id} if bgm else set()):
         reference(db, mid, key, "mashup", row.id)
     return produce(db, user.merchant, task, row, "video", body.name + ".mp4",
-                   lambda: render(clips, body.aspect_ratio, bgm))
+                   lambda: render(clips, body.aspect_ratio, bgm, body.bgm_style, body.subtitle_preset, body.name))

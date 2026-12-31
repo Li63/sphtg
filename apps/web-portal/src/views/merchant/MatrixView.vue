@@ -580,6 +580,37 @@
         </div>
       </div>
     </div>
+
+    <!-- 混剪成片挂载团购确认弹窗（必须由用户显式核对 POI 与在售套餐） -->
+    <div v-if="gbPubModal.open" class="modal-mask" @click.self="gbPubModal.open = false">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3>确认挂载团购套餐与门店 POI 发布</h3>
+          <button class="btn btn-sm" @click="gbPubModal.open = false">关闭</button>
+        </div>
+        <div class="form-grid">
+          <div class="form-field full"><label>发布标题</label><input v-model="gbPubModal.title" class="input" /></div>
+          <div class="form-field">
+            <label>选择挂载门店 POI</label>
+            <select v-model.number="gbPubModal.poi_id" class="select">
+              <option v-for="p in gbPubModal.pois" :key="p.id" :value="p.id">{{ p.poi_name }}</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>选择在售团购套餐</label>
+            <select v-model.number="gbPubModal.product_id" class="select">
+              <option :value="0">仅挂门店 POI（不绑套餐）</option>
+              <option v-for="pr in gbPubModal.products" :key="pr.id" :value="pr.id">{{ pr.title }} (¥{{ (pr.price_fen / 100).toFixed(2) }})</option>
+            </select>
+          </div>
+          <div class="form-field full"><label>视频配文</label><textarea v-model="gbPubModal.content" class="textarea" rows="2"></textarea></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" @click="gbPubModal.open = false">取消</button>
+          <button class="btn btn-primary" @click="confirmPublishToGroupBuy">确认提交团购发布</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -759,6 +790,17 @@ const mashupForm = reactive<any>({
   clips: [] as any[],
 })
 
+const gbPubModal = reactive<any>({
+  open: false,
+  asset_id: 0,
+  title: '',
+  poi_id: 0,
+  product_id: 0,
+  content: '',
+  pois: [] as any[],
+  products: [] as any[],
+})
+
 async function quickPublishToGroupBuy(m: any) {
   try {
     const [poisRes, prodsRes] = await Promise.all([
@@ -766,16 +808,33 @@ async function quickPublishToGroupBuy(m: any) {
       api.get('/api/v1/merchant/group-buy/products'),
     ])
     const poiList = Array.isArray(poisRes) ? poisRes : poisRes?.items || []
-    const prodList = Array.isArray(prodsRes) ? prodsRes : prodsRes?.items || []
+    const onSaleProds = (Array.isArray(prodsRes) ? prodsRes : prodsRes?.items || []).filter((p: any) => p.status === 'on_sale')
     if (!poiList.length) return pushToast('请先在「视频号团购 → POI」添加门店挂载地址', 'warn')
+    gbPubModal.pois = poiList
+    gbPubModal.products = onSaleProds
+    gbPubModal.asset_id = m.result_asset_id
+    gbPubModal.title = m.name || '混剪团购推广视频'
+    gbPubModal.poi_id = poiList[0].id
+    gbPubModal.product_id = onSaleProds[0]?.id || 0
+    gbPubModal.content = `${m.name || '门店精选团购'}，点击左下角门店定位立即核销下单！`
+    gbPubModal.open = true
+  } catch (e: any) {
+    pushToast(e.message || '加载门店与团购商品失败', 'error')
+  }
+}
+
+async function confirmPublishToGroupBuy() {
+  if (!gbPubModal.poi_id || !gbPubModal.asset_id) return pushToast('请选择挂载门店 POI', 'warn')
+  try {
     await api.post('/api/v1/merchant/group-buy/publish-tasks', {
-      poi_id: poiList[0].id,
-      product_id: prodList[0]?.id || null,
-      asset_id: m.result_asset_id,
-      title: m.name || '混剪团购推广视频',
-      content: `${m.name || '门店精选团购'}，点击左下角门店定位立即核销下单！`,
+      poi_id: gbPubModal.poi_id,
+      product_id: gbPubModal.product_id || null,
+      asset_id: gbPubModal.asset_id,
+      title: gbPubModal.title,
+      content: gbPubModal.content,
     }, { idempotencyKey: makeIdempotencyKey('mx_gb_pub') })
-    pushToast(`已将混剪成片挂载到「${poiList[0].poi_name}」发起团购发布！`, 'success')
+    gbPubModal.open = false
+    pushToast('混剪成片已提交团购挂载发布！', 'success')
   } catch (e: any) {
     pushToast(e.message || '挂团购发布失败', 'error')
   }

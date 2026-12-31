@@ -1,5 +1,6 @@
 """Outbound HTTP for configured inference services and untrusted media URLs."""
 from ipaddress import ip_address
+import os
 import re
 import socket
 
@@ -14,7 +15,7 @@ def _public(address):
             and str(ip) != "168.63.129.16")  # Azure platform virtual IP
 
 
-def check_url(value, *, media=False):
+def check_url(value, *, media=False, local_demo=False):
     """Check literals and syntax without DNS on save. Resolve and pin at connection time."""
     if not value or any(ord(c) < 33 or ord(c) == 127 for c in value) or "\\" in value:
         raise ValueError("无效的服务地址")
@@ -28,6 +29,8 @@ def check_url(value, *, media=False):
             or "@" in value.split("://", 1)[-1].split("/", 1)[0] or "#" in value
             or (not media and "?" in value) or "%" in host or len(host) > 253):
         raise ValueError("请填写完整的 HTTP(S) 服务地址")
+    if url.scheme == "http" and not local_demo and os.getenv("LAIKE_ALLOW_HTTP_AI_GATEWAY") != "1":
+        raise ValueError("AI 网关必须使用 HTTPS")
     try:
         ip_address(host)
     except ValueError:
@@ -69,4 +72,6 @@ def client(timeout):
 
 
 def headers(config):
+    # Recheck the snapshot before handing credentials to any inference adapter.
+    check_url(config["base_url"])
     return {**config["extra_headers"], "Authorization": "Bearer " + config["api_key"]}

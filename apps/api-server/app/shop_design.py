@@ -1,11 +1,12 @@
 """Merchant shop drafts, published snapshots and anonymous storefront reads."""
 from copy import deepcopy
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import JSON, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,7 +41,8 @@ class ShopDesign(Base):
 
 class TabItem(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
-    pagePath: str = Field(max_length=200, pattern=r"^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$")
+    pagePath: Literal["pages/index/index", "pages/booking/booking", "pages/member/member",
+                      "pages/orders/orders", "pages/product/product"]
     text: Name
 
 
@@ -53,11 +55,15 @@ class MiniappInput(BaseModel):
     tab_bar: list[TabItem] | None = Field(default=None, min_length=2, max_length=5)
     tab_selected_color: str | None = Field(default=None, pattern=r"^#[a-fA-F0-9]{6}$")
 
-    @field_validator("tab_bar")
+    @field_validator("tab_bar", mode="wrap")
     @classmethod
-    def unique_tabs(cls, tabs):
-        if tabs and len({tab.pagePath for tab in tabs}) != len(tabs):
-            raise ValueError("底部导航页面不能重复")
+    def validate_tabs(cls, value, handler):
+        try:
+            tabs = handler(value)
+        except ValidationError:
+            fail(40001, "底部导航须配置 2 至 5 个有效的小程序页面")
+        if not tabs or len({tab.pagePath for tab in tabs}) != len(tabs):
+            fail(40001, "底部导航不能为空或包含重复页面")
         return tabs
 
     @field_validator("api_base_url")
@@ -148,7 +154,14 @@ def _edit(row, body):
         row.draft_schema = body.draft_schema.model_dump(exclude_unset=True)
 
 
+def _check_saved_tabs(row):
+    # A publish without a request body can reuse drafts saved before page validation.
+    if "tab_bar" in row.miniapp:
+        MiniappInput(tab_bar=row.miniapp["tab_bar"])
+
+
 def _save(db, row):
+    _check_saved_tabs(row)
     # Retain images used by either version until both draft and published views release them.
     paths = set()
     for schema in (row.draft_schema, row.published_schema):
@@ -218,6 +231,7 @@ def rollback(db: DB, user: Principal):
 @router.get(DESIGN + "/miniapp-package.zip", response_class=StreamingResponse)
 def package(db: DB, user: Principal):
     row = _current(db, user.merchant)
+    _check_saved_tabs(row)
     name = f"laike-miniapp-merchant-{row.merchant_id}.zip"
     stream = miniapp_zip(MINIAPP_ROOT, row.merchant_id, row.shop_name, row.miniapp, row.theme)
     return StreamingResponse(stream, media_type="application/zip", headers={

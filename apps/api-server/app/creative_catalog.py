@@ -3,7 +3,7 @@ import re
 from typing import Annotated, Literal, get_args
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 from sqlalchemy import JSON, ForeignKey, Text, inspect, or_, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -91,6 +91,8 @@ class Variable(BaseModel):
 
 class TemplateInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    # Older exports include the source key. Never assign it to a newly imported row.
+    id: Id | None = Field(default=None, exclude=True)
     app_code: CreativeApp
     category: Name = "通用"
     title: Name
@@ -117,7 +119,19 @@ class TemplateInput(BaseModel):
 
 
 class TemplateBatch(BaseModel):
-    items: list[TemplateInput] = Field(min_length=1, max_length=500)
+    items: list[TemplateInput]
+    exported_at: str | None = None
+    count: int | None = None
+
+    @model_validator(mode="after")
+    def check_size(self):
+        # A full catalog backup can be empty or larger than a manual batch.
+        if self.exported_at:
+            if self.count != len(self.items):
+                raise ValueError("备份模板数量不一致")
+        elif not 1 <= len(self.items) <= 500:
+            raise ValueError("请一次导入 1 至 500 个模板")
+        return self
 
 
 class TemplateEdit(TemplateInput):
@@ -182,8 +196,7 @@ def export_templates(db: DB, app_code: CreativeApp | Literal[""] | None = None):
 
 @router.get("/admin/templates/export")
 def export_catalog(db: DB, app_code: CreativeApp | Literal[""] | None = None):
-    items = admin_templates(db, app_code)
-    return {"exported_at": stamp(), "count": len(items), "items": items}
+    return {"exported_at": stamp(), **export_templates(db, app_code)}
 
 
 @router.post("/admin/templates/{id}/preview-prompt")

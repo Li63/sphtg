@@ -3,6 +3,8 @@ import json
 import re
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from .core import fail
+
 
 def _minimal_project():
     return {
@@ -61,19 +63,20 @@ def _files(root):
 def _configure_app(manifest, shop_name, miniapp, theme):
     if shop_name:
         manifest.setdefault("window", {})["navigationBarTitleText"] = shop_name
-    tab_bar = manifest.get("tabBar")
-    if not tab_bar:
+    tabs = miniapp.get("tab_bar")
+    if not tabs and not manifest.get("tabBar"):
         return
+    tab_bar = manifest.setdefault("tabBar", {})
     color = (theme or {}).get("primary_color") or miniapp.get("tab_selected_color")
     if isinstance(color, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", color):
         tab_bar["selectedColor"] = color
 
-    tabs = miniapp.get("tab_bar") or []
-    if 2 <= len(tabs) <= 5:
+    if tabs:
+        if any(tab["pagePath"] not in manifest.get("pages", []) for tab in tabs):
+            fail(40001, "小程序工程缺少已配置的底部导航页面")
         # Keep any existing icon paths attached to their respective pages after reordering.
         existing = {tab["pagePath"]: tab for tab in tab_bar.get("list", [])}
-        if all(tab["pagePath"] in manifest["pages"] for tab in tabs):
-            tab_bar["list"] = [{**existing.get(tab["pagePath"], {}), **tab} for tab in tabs]
+        tab_bar["list"] = [{**existing.get(tab["pagePath"], {}), **tab} for tab in tabs]
 
 
 def miniapp_zip(root, merchant_id, shop_name, miniapp, theme=None):

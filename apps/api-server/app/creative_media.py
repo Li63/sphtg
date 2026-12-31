@@ -40,16 +40,20 @@ def voice_service(db, merchant, app_code):
 
 def voice(service, text, speed=1, volume=100, *, voice_spec="builtin:Cherry"):
     raw = service.tts(text, voice_spec)
+    # Legacy and local providers bypass the HTTP speech adapter.
+    sr = ai_inference.wav_sample_rate(raw)
     # Only the local provider needs a pitch adjustment for Ethan.
     demo = isinstance(service, providers.MockLive)
     pitch = 0.90 if demo and voice_spec == "builtin:Ethan" else 1.0
     if (pitch, speed, volume) != (1.0, 1, 100):
-        filters = (f"asetrate={int(48000 * pitch)},aresample=48000,"
-                   f"atempo={float(speed) / pitch},volume={float(volume) / 100}")
+        filters = f"atempo={float(speed) / pitch},volume={float(volume) / 100}"
+        if pitch != 1.0:
+            filters = f"asetrate={int(sr * pitch)},aresample={sr}," + filters
         with TemporaryDirectory() as folder:
             source = Path(folder, "source.wav")
             source.write_bytes(raw)
-            raw = _ffmpeg(["-i", str(source), "-af", filters], Path(folder, "voice.wav"))
+            raw = _ffmpeg(["-f", "wav", "-i", str(source), "-af", filters], Path(folder, "voice.wav"))
+            ai_inference.wav_sample_rate(raw)
     return "本地配音.wav" if demo else "口播配音.wav", "audio", raw
 
 
