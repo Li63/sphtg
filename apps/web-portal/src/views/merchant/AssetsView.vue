@@ -54,7 +54,14 @@
               <td><span class="badge badge-gray">{{ a.source || 'upload' }}</span></td>
               <td class="mono">{{ String(a.created_at || '').slice(0, 19).replace('T', ' ') }}</td>
               <td>
-                <div class="row">
+                <div class="row" style="gap: 6px">
+                  <button
+                    v-if="(a.asset_type || a.file_type || a.media_type) === 'video'"
+                    class="btn btn-sm btn-primary"
+                    @click="openAssetPublish(a)"
+                  >
+                    🚀 一键发布
+                  </button>
                   <button class="btn btn-sm" @click="checkRefs(a)">查引用</button>
                   <button class="btn btn-sm btn-soft" @click="removeAsset(a)">删除</button>
                 </div>
@@ -85,6 +92,13 @@
         </table>
       </div>
     </div>
+
+    <QuickPublishModal
+      :visible="showQuickPub"
+      :asset-id="pubTarget?.id || null"
+      :default-title="pubTarget?.name || ''"
+      @close="showQuickPub = false"
+    />
   </div>
 </template>
 
@@ -92,12 +106,20 @@
 import { onMounted, ref } from 'vue'
 import { api } from '@/api/client'
 import { pushToast, refreshMerchantSummary } from '@/store/session'
+import QuickPublishModal from '@/components/QuickPublishModal.vue'
 
 const assets = ref<any[]>([])
 const storageLogs = ref<any[]>([])
 const fileType = ref('')
 const keyword = ref('')
 const showLogs = ref(false)
+const showQuickPub = ref(false)
+const pubTarget = ref<any>(null)
+
+function openAssetPublish(a: any) {
+  pubTarget.value = a
+  showQuickPub.value = true
+}
 
 async function loadAssets() {
   const res = await api.get('/api/v1/merchant/assets', { file_type: fileType.value, keyword: keyword.value.trim() })

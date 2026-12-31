@@ -70,7 +70,7 @@ const router = createRouter({
         // Merchant - Workspace
         { path: 'merchant/workspace', component: MerchantWorkspaceView, meta: { title: '商家工作台', role: 'merchant' } },
         // Merchant - 15 Apps
-        { path: 'merchant/matrix', component: MatrixView, meta: { title: '短视频矩阵', role: 'merchant' } },
+        { path: 'merchant/matrix', component: MatrixView, meta: { title: '视频矩阵(账号/剪辑/发布)', role: 'merchant' } },
         { path: 'merchant/live', component: LiveStudioView, meta: { title: '实景无人直播', role: 'merchant' } },
         { path: 'merchant/group-buy', component: GroupBuyView, meta: { title: '视频号团购', role: 'merchant' } },
         { path: 'merchant/shop-design', component: ShopDesignView, meta: { title: '店铺设计(小程序)', role: 'merchant' } },

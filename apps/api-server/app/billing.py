@@ -137,6 +137,7 @@ def start_task(db: Session, merchant: Merchant, spec: Spec, quantity: int = 1, s
     source = "platform"
     if merchant.owner_type == "oem_agent" and spec.service_type in {
         "image", "video", "script_gen", "comment_qa", "tts", "voice_clone",
+        "enhance",  # 一键追爆使用自有百炼时，与现有在线创作按同一来源结算。
     }:
         config = project_config(db, merchant, spec.app_code)
         key_value = (config.get("api_key") or "").strip()

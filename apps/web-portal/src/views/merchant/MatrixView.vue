@@ -2,8 +2,8 @@
   <div class="stack">
     <div class="page-header">
       <div>
-        <h2>短视频矩阵工作台</h2>
-        <div class="page-subtitle">覆盖“咖啡店上新”完整链路：文生视频/文生图 → 多素材混剪成片 → 发布素材整理 → 多平台多账号轮流发布与快照追踪</div>
+        <h2>视频矩阵工作台（自媒体账号 · 视频剪辑 · 一键发布）</h2>
+        <div class="page-subtitle">统一管理微信视频号、抖音、小红书、快手账号及浏览器登录态 Cookie；内置视频剪辑混剪模块，成片支持平台内一键多账号发布并挂载团购 POI</div>
       </div>
       <button class="btn btn-sm" @click="loadAll">刷新矩阵数据</button>
     </div>
@@ -218,6 +218,7 @@
                   <div class="row" style="gap: 6px; flex-wrap: wrap">
                     <span v-if="m.result_asset_id" class="mono">素材 #{{ m.result_asset_id }}</span>
                     <a v-if="m.result_url" :href="m.result_url" target="_blank" class="btn btn-sm">播放</a>
+                    <button v-if="m.result_asset_id" class="btn btn-sm btn-primary" @click="openQuickPublish(m)">🚀 一键发布</button>
                     <button v-if="m.result_asset_id" class="btn btn-sm btn-soft" @click="quickPublishToGroupBuy(m)">挂团购发布</button>
                   </div>
                 </td>
@@ -327,20 +328,26 @@
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>平台</th><th>昵称 / 标识</th><th>所属分组</th><th>用途备注</th><th>授权状态</th><th>操作</th></tr></thead>
+            <thead><tr><th>平台</th><th>昵称 / 标识</th><th>所属分组</th><th>浏览器登录态 (Cookie)</th><th>授权状态</th><th>操作</th></tr></thead>
             <tbody>
               <tr v-for="acc in accounts" :key="acc.id">
                 <td><span class="badge badge-blue">{{ acc.platform }}</span></td>
-                <td><strong>{{ acc.nickname }}</strong><div class="field-hint mono">{{ acc.account_uid }}</div></td>
+                <td><strong>{{ acc.nickname }}</strong><div class="field-hint">{{ acc.remark || acc.account_uid || '-' }}</div></td>
                 <td>{{ groupNameById(acc.group_id) }}</td>
-                <td>{{ acc.remark || '-' }}</td>
                 <td>
-                  <span class="badge" :class="acc.auth_status === 'active' ? 'badge-green' : 'badge-amber'">
-                    {{ acc.auth_status === 'active' ? '已绑定' : '需重新授权' }}
+                  <span class="badge" :class="acc.has_cookie ? 'badge-green' : 'badge-gray'">
+                    {{ acc.has_cookie ? 'Cookie 已保存' : '未配置 Cookie' }}
+                  </span>
+                  <div v-if="acc.browser_profile_name" class="field-hint mono">{{ acc.browser_profile_name }}</div>
+                </td>
+                <td>
+                  <span class="badge" :class="acc.auth_status === 'active' || acc.status === 'active' ? 'badge-green' : 'badge-amber'">
+                    {{ acc.auth_status === 'active' || acc.status === 'active' ? '已绑定' : '需重新授权' }}
                   </span>
                 </td>
                 <td>
-                  <div class="row">
+                  <div class="row" style="gap: 6px">
+                    <button class="btn btn-sm btn-primary" @click="openCookieModal(acc)">配置 Cookie</button>
                     <button class="btn btn-sm" @click="checkAccount(acc.id)">检测</button>
                     <button class="btn btn-sm btn-soft" @click="unbindAccount(acc.id)">解绑</button>
                   </div>
@@ -611,6 +618,55 @@
         </div>
       </div>
     </div>
+
+    <!-- 账号浏览器登录态 Cookie 配置弹窗（预留给后台默认浏览器模拟点击自动发布） -->
+    <div v-if="cookieTarget" class="modal-mask" @click.self="cookieTarget = null">
+      <div class="modal-box" style="max-width: 560px">
+        <div class="modal-header">
+          <h3>配置自媒体账号浏览器登录态 · {{ cookieTarget.nickname }}</h3>
+          <button class="btn btn-sm" @click="cookieTarget = null">关闭</button>
+        </div>
+        <div class="stack" style="gap: 10px">
+          <div class="alert alert-info" style="margin: 0">
+            当前阶段用于登记该账号的后台浏览器 Profile 并在服务端保存不可逆安全校验摘要（绝不存储或回显明文 Cookie）；后续正式启用后台默认浏览器自动发布引擎时，需完成一次真机扫码授权。
+          </div>
+          <div class="form-field">
+            <label>当前状态</label>
+            <div>
+              <span class="badge" :class="cookieTarget.has_cookie ? 'badge-green' : 'badge-gray'">
+                {{ cookieTarget.has_cookie ? '已保存浏览器登录态' : '尚未保存 Cookie' }}
+              </span>
+              <span v-if="cookieTarget.cookie_updated_at" class="field-hint mono" style="margin-left: 8px">
+                更新于 {{ String(cookieTarget.cookie_updated_at).slice(0, 19).replace('T', ' ') }}
+              </span>
+            </div>
+          </div>
+          <div class="form-field">
+            <label>后台默认浏览器 Profile 名称</label>
+            <input v-model="cookieForm.browser_profile_name" class="input mono" placeholder="如：chrome_store_main" />
+          </div>
+          <div class="form-field">
+            <label>粘贴平台登录 Cookie（JSON 或 Header Cookie 文本；留空不覆盖已有 Cookie）</label>
+            <textarea v-model="cookieForm.cookie_text" class="textarea mono" rows="4" placeholder="粘贴从微信视频号助手 / 抖音创作者中心导出的 Cookie..."></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button v-if="cookieTarget.has_cookie" class="btn btn-soft" @click="saveCookieSession(true)">清空登录态</button>
+          <div class="spacer"></div>
+          <button class="btn" @click="cookieTarget = null">取消</button>
+          <button class="btn btn-primary" @click="saveCookieSession(false)">保存浏览器登录态</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 全站统一多平台一键发布弹窗 -->
+    <QuickPublishModal
+      :visible="showQuickPub"
+      :asset-id="quickPubAssetId"
+      :default-title="quickPubTitle"
+      @close="showQuickPub = false"
+      @published="loadRecords"
+    />
   </div>
 </template>
 
@@ -618,6 +674,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, refreshMerchantSummary } from '@/store/session'
+import QuickPublishModal from '@/components/QuickPublishModal.vue'
 
 const tab = ref<'create' | 'mashup' | 'items' | 'accounts' | 'publish' | 'records'>('create')
 const models = ref<any[]>([])
@@ -990,6 +1047,42 @@ async function unbindAccount(id: number) {
   await api.delete(`/api/v1/merchant/matrix/accounts/${id}`)
   pushToast('账号已解绑', 'success')
   await loadAccounts()
+}
+
+// 4.1 Browser Cookie session + Quick Publish
+const cookieTarget = ref<any>(null)
+const cookieForm = reactive({ browser_profile_name: 'default_chrome', cookie_text: '' })
+const showQuickPub = ref(false)
+const quickPubAssetId = ref<number | null>(null)
+const quickPubTitle = ref('')
+
+function openCookieModal(acc: any) {
+  cookieTarget.value = acc
+  cookieForm.browser_profile_name = acc.browser_profile_name || `profile_${acc.platform}_${acc.id}`
+  cookieForm.cookie_text = ''
+}
+
+async function saveCookieSession(clear = false) {
+  if (!cookieTarget.value) return
+  try {
+    await api.put(`/api/v1/merchant/matrix/accounts/${cookieTarget.value.id}/browser-session`, {
+      auth_mode: clear ? 'demo' : 'browser_cookie',
+      browser_profile_name: cookieForm.browser_profile_name.trim(),
+      cookie_text: clear ? '' : cookieForm.cookie_text.trim(),
+      clear_cookie: clear,
+    })
+    pushToast(clear ? '已清空浏览器登录态' : '账号浏览器登录态 Cookie 已安全保存', 'success')
+    cookieTarget.value = null
+    await loadAccounts()
+  } catch (e: any) {
+    pushToast(e.message || '保存登录态失败', 'error')
+  }
+}
+
+function openQuickPublish(m: any) {
+  quickPubAssetId.value = m.result_asset_id || m.asset_id || null
+  quickPubTitle.value = m.name || '混剪推广短视频'
+  showQuickPub.value = true
 }
 
 // 5. Publish & Plans

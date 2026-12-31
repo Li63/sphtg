@@ -81,7 +81,21 @@ class ProjectIn(BaseModel):
 
 
 def public(row):
-    return {c.key: getattr(row, c.key) for c in row.__table__.columns if c.key not in {"merchant_id", "agent_id"}}
+    data = {c.key: getattr(row, c.key) for c in row.__table__.columns if c.key not in {"merchant_id", "agent_id"}}
+    if "video_url" in data and "video_asset_id" not in data:
+        video_asset_id = None
+        url = (data.get("video_url") or "").split("?")[0]
+        if url:
+            from sqlalchemy.orm import object_session
+            from .assets import Asset
+            db = object_session(row)
+            if db is not None:
+                video_asset_id = db.scalar(select(Asset.id).filter_by(
+                    merchant_id=row.merchant_id, url=url, media_type="video"
+                ).limit(1))
+        data["video_asset_id"] = video_asset_id
+        data["asset_id"] = video_asset_id
+    return data
 
 
 def owned(db, user, model, key):

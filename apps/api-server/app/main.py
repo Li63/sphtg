@@ -31,11 +31,12 @@ log = logging.getLogger("laike")
 REQUIRED = ("/credits/adjust", "/refund-simulate", "/matrix/generations", "/matrix/mashups",
             "/publish/immediate", "/publish/plans", "/live/config/ai-polish", "/live/voices/clone",
             "/customer/group-buy/orders", "/points/redeem", "/recharge", "/group-buy/videos/compose",
-            "/group-buy/publish-tasks", "/customer/group-buy/cart-checkout")
+            "/group-buy/publish-tasks", "/customer/group-buy/cart-checkout", "/matrix/publish/quick")
 MEDIA_JOBS = {"/api/v1/merchant/matrix/generations", "/api/v1/merchant/matrix/mashups",
               "/api/v1/merchant/group-buy/videos/compose"}
 CREATIVE_MEDIA = re.compile(
-    r"/api/v1/merchant/(?:creative/[^/]+/creations|(?:digital-human/projects|viral-clone/studios)/[^/]+/(?:voice|render))"
+    r"/api/v1/merchant/(?:creative/[^/]+/creations|viral-clone/studios/[^/]+/enhance"
+    r"|(?:digital-human/projects|viral-clone/studios)/[^/]+/(?:voice|render))"
 )
 CREATIVE_PATHS = ("/api/v1/merchant/creative/", "/api/v1/merchant/digital-human/",
                   "/api/v1/merchant/viral-clone/", "/api/v1/admin/templates", "/api/v1/admin/ai-providers")
@@ -53,7 +54,9 @@ def initialize():
         merchant_settings.migrate(db)
         map_leads.migrate(db)
         group_buy_models.migrate(db)
+        group_buy_content.migrate(db)
         creative_catalog.migrate(db)
+        viral_clone.migrate(db)
         ai_providers.initialize(db)
         platform_settings.initialize(db)
         demo_shops = identity.bootstrap(db)
@@ -146,7 +149,7 @@ def prepare(request, db, path, write):
             fail(10003)
         if role == "merchant" and len(parts) > 3:
             app_code = parts[3].replace("-", "_")
-            if app_code == "creative" and len(parts) > 4:
+            if app_code == "creative" and len(parts) > 4 and path != "/api/v1/merchant/creative/showcase":
                 creative_catalog.check_creative_app(db, user.merchant, parts[4])
             elif app_code == "shop_design":
                 check_app(db, user.merchant, "group_buy")
@@ -304,6 +307,8 @@ def create_app():
                    crm, map_leads, merchant_settings, moments_ad, geo):
         service.include_router(module.router)
     service.mount("/media", StaticFiles(directory=core.MEDIA), name="media")
+    creative_catalog.SHOWCASE.mkdir(exist_ok=True, parents=True)
+    service.mount("/showcase", creative_catalog.ShowcaseFiles(directory=creative_catalog.SHOWCASE), name="showcase")
     install_schema(service, PUBLIC, REQUIRED, customer_public.PREFIX)
     return service
 

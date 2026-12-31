@@ -56,7 +56,7 @@ def install_schema(service, public, required, customer_prefix):
                         "application/json": {"schema": {"type": "object", "properties": fields}},
                     }}
                 valid = {"description": "成功", **deepcopy(envelope)}
-                if path.endswith("/ledgers/export"):
+                if path.endswith(("/ledgers/export", "/group-buy/pois/export-csv")):
                     valid = {"description": "导出明细", "content": {"text/csv": {"schema": {"type": "string"}}}}
                 elif path.endswith("/shop-design/config-js"):
                     valid = {"description": "下载 config.js", "content": {"text/javascript": {"schema": {"type": "string"}}}}

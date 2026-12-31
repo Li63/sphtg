@@ -87,7 +87,7 @@ def _staff_access(who, request):
         if re.fullmatch(r"/api/v1/merchant/moments-ad/ads/[0-9]+/(?:approve|reject)", path):
             return who.require_permission("approve")
     if request.method in {"GET", "HEAD"} and path.startswith("/api/v1/merchant/") and not path.endswith("/bridge-status"):
-        return who.require_permission("export" if path.endswith(("/export", "/miniapp-package.zip", "/config-js")) else "view")
+        return who.require_permission("export" if path.endswith(("/export", "/export-csv", "/miniapp-package.zip", "/config-js")) else "view")
     fail(10003, "该操作须由商家主账号执行")
 
 

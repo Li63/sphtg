@@ -78,6 +78,15 @@ class Account(Owned, Base):
     group_id: Mapped[int | None] = mapped_column(ForeignKey("matrix_account_groups.id"))
     remark: Mapped[str]
     status: Mapped[str] = mapped_column(default="active")
+    auth_mode: Mapped[str] = mapped_column(default="demo")
+    browser_profile_name: Mapped[str] = mapped_column(default="")
+    cookie_blob: Mapped[str] = mapped_column(default="")
+    cookie_updated_at: Mapped[str | None]
+    cookie_status: Mapped[str] = mapped_column(default="unbound")
+
+    @property
+    def has_cookie(self) -> bool:
+        return self.cookie_status == "saved" and bool(self.cookie_blob)
 
 
 class ItemGroup(Owned, Base):

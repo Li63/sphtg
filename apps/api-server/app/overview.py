@@ -8,9 +8,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .assets import stats
+from .assets import Asset, Reference, history_products, stats
 from .billing_queries import history_agent_id, trends
-from .billing_models import MerchantLedger, Spec
+from .billing_models import MerchantLedger, Spec, Task
+from .group_buy_content import Poi
+from .group_buy_models import Product
+from .group_buy_sales import summaries
+from .matrix_models import Account, PublishRecord
+from .shop_design import ShopDesign
 from .core import (
     MB, Actor, Agent, App, Merchant, User, actor, beijing, money, now, page as paginate, parse_points, session,
 )
@@ -98,6 +103,99 @@ ONBOARDING = [
 ]
 
 
+def _boss_dashboard(db, user, agent_id, counts):
+    merchant = user.merchant
+    mid = merchant.id
+    today = now().date()
+
+    def history(model):
+        scope = [model.merchant_id == mid]
+        if agent_id is not None:
+            scope.append(model.agent_id == agent_id)
+        return scope
+
+    # Use the booking date of each charge/refund, including refunds for older tasks.
+    month = ((MerchantLedger.created_at >= today.replace(day=1).isoformat()) &
+             (MerchantLedger.created_at < (today + timedelta(days=1)).isoformat()))
+    ledger = select(
+        MerchantLedger.scene, func.sum(MerchantLedger.delta_points),
+        func.sum(MerchantLedger.delta_points).filter(month),
+    ).where(*history(MerchantLedger), MerchantLedger.scene.in_(("charge", "refund"))).group_by(MerchantLedger.scene)
+    charged = refunded = month_net = Decimal(0)
+    for scene, delta, monthly in db.execute(ledger):
+        if scene == "charge":
+            charged = -delta
+        else:
+            refunded = delta
+        month_net -= monthly or 0
+
+    def totals(model, condition, *filters):
+        scope = history(model) if model is PublishRecord else [model.merchant_id == mid]
+        return db.execute(select(func.count(model.id), func.count(model.id).filter(condition)).where(
+            *scope, *filters)).one()
+
+    accounts, ready = totals(Account, (Account.cookie_status == "saved") & (Account.cookie_blob != ""),
+                             Account.status == "active")
+    publishes, successes = totals(PublishRecord, PublishRecord.status == "success")
+    products, on_sale = totals(Product, Product.status == "on_sale")
+    pois, enabled_pois = totals(Poi, Poi.enabled)
+    orders = summaries(db, mid).values()
+    version = db.scalar(select(ShopDesign.version).where(ShopDesign.merchant_id == mid)) or 0
+    # A seeded avatar video is a production input, not a finished post.
+    avatars = select(Reference.asset_id).filter_by(merchant_id=mid, kind="digital_human_avatar")
+    content = select(Asset.id).where(Asset.merchant_id == mid, Asset.media_type.in_(("image", "video")),
+                                     Asset.id.not_in(avatars))
+    hidden = history_products(db, user)
+    if hidden is not None:
+        content = content.where(Asset.id.not_in(hidden))
+    has_content = db.scalar(content.limit(1)) is not None
+    content_path = ("shop-review" if "shop_review" in codes else
+                    "short-drama" if "short_drama" in codes else
+                    "video-gen" if ("matrix" in codes or "group_buy" in codes) else
+                    "ecom-detail" if "ecom_detail" in codes else "assets")
+    # v1 is created on the first shop settings GET, before a merchant publishes anything.
+    checklist = [
+        ("shop_design", "搭建并发布团购小程序", version > 1,
+         f"已发布 v{version}" if version > 1 else "待发布", "shop-design"),
+        ("group_buy_products", "上架团购套餐与 POI 挂载", on_sale > 0 and enabled_pois > 0,
+         f"{on_sale} 个在售套餐 · {enabled_pois} 个已启用 POI", "group-buy"),
+        ("content_assets", "生成爆款图文或短视频素材", has_content,
+         f"素材库 {sum(counts.values())} 个文件", content_path),
+        ("matrix_accounts", "绑定自媒体账号与登录态", ready > 0,
+         f"已绑 {accounts} 个账号 · {ready} 个已保存登录态", "matrix"),
+        ("quick_publish", "一键发布成片引流获客", successes > 0, f"累计成功发布 {successes} 次", "matrix"),
+    ]
+    tasks = select(Task.task_id, Task.app_code, Task.title, Task.status, Task.charged_points, Task.created_at).where(
+        *history(Task)).order_by(Task.created_at.desc(), Task.task_id).limit(5)
+    recent = select(PublishRecord).where(*history(PublishRecord)).order_by(
+        PublishRecord.created_at.desc(), PublishRecord.id.desc()).limit(5)
+    recent_publishes = []
+    for record in db.scalars(recent):
+        payload = record.payload_json
+        recent_publishes.append({
+            "id": record.id, "platform": payload.get("platform", ""),
+            "account_name": payload.get("account_name") or payload.get("account_nickname") or payload.get("nickname", ""),
+            "title": payload.get("title") or payload.get("item_title", ""),
+            "status": record.status, "created_at": record.created_at,
+        })
+    capacity = merchant.storage_limit_mb * MB
+    return {
+        "total_charged_points": money(charged), "total_refunded_points": money(refunded),
+        "total_net_points": money(charged - refunded), "month_net_points": money(month_net),
+        "days_remaining": max(0, (beijing(merchant.expires_at).date() - today).days),
+        "storage_usage_pct": round(100 * merchant.used_bytes / capacity, 2) if capacity else 0,
+        "matrix_account_count": accounts, "matrix_cookie_ready_count": ready, "matrix_publish_count": publishes,
+        "group_buy_product_count": products, "group_buy_on_sale_product_count": on_sale,
+        "group_buy_poi_count": pois, "group_buy_enabled_poi_count": enabled_pois,
+        "group_buy_order_count": sum(row["order_count"] for row in orders),
+        "group_buy_verified_count": sum(row["verified_count"] for row in orders),
+        "recent_tasks": [{**row, "charged_points": money(row["charged_points"])} for row in db.execute(tasks).mappings()],
+        "recent_publishes": recent_publishes,
+        "action_checklist": [{"key": key, "title": title, "done": done, "metric": metric, "path": "/merchant/" + path}
+                             for key, title, done, metric, path in checklist],
+    }
+
+
 @router.get("/merchant/workspace")
 def workspace(db: DB, user: Identity, keyword: str = "", range: Literal["7d", "30d"] = "7d"):
     merchant = user.merchant
@@ -113,7 +211,8 @@ def workspace(db: DB, user: Identity, keyword: str = "", range: Literal["7d", "3
                          "billable": app.billable, "description": app.description})
     assets = stats(db, merchant.id)
     counts = {kind: value["count"] for kind, value in assets.items()}
-    chart = _trend_data(db, [merchant.id], agent_id=history_agent_id(db, user))
+    agent_id = history_agent_id(db, user)
+    chart = _trend_data(db, [merchant.id], agent_id=agent_id)
     days = chart["trend_" + range]
     period = {
         "period_" + field: money(sum(Decimal(row[field]) for row in days))
@@ -132,6 +231,7 @@ def workspace(db: DB, user: Identity, keyword: str = "", range: Literal["7d", "3
         "onboarding_completed": merchant.onboarding_completed, "onboarding_steps": ONBOARDING,
         "asset_stats": assets, "asset_counts": counts, "asset_total_count": sum(counts.values()),
         "trends": {"7d": chart["trend_7d"], "30d": chart["trend_30d"]},
+        "boss_dashboard": _boss_dashboard(db, user, agent_id, counts),
     }
 
 

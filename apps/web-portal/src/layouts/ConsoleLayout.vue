@@ -202,7 +202,7 @@ const navGroups = computed(() => {
     has('group_buy') && { path: '/merchant/shop-design', title: '店铺设计(小程序)', icon: Palette, tag: '装修' },
     (has('ecom_detail') || has('group_buy') || has('matrix')) && { path: '/merchant/image-gen', title: '图片生成', icon: Image, tag: '产品/宣传' },
     (has('matrix') || has('group_buy') || has('shop_review') || has('short_drama')) && { path: '/merchant/video-gen', title: '视频生成', icon: Clapperboard, tag: '探店/短剧' },
-    has('matrix') && { path: '/merchant/matrix', title: '视频剪辑', icon: Film },
+    has('matrix') && { path: '/merchant/matrix', title: '视频矩阵', icon: Film, tag: '账号/剪辑/发' },
     has('map_leads') && { path: '/merchant/map-leads', title: '地图获客(高德)', icon: MapPin, tag: '找电话' },
     has('moments_ad') && { path: '/merchant/moments-ad', title: '朋友圈广告', icon: Megaphone, tag: '投流' },
   ].filter(Boolean)

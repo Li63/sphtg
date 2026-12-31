@@ -38,6 +38,21 @@ def migrate_history(db):
         if not any(col["name"] == "agent_id" for col in schema.get_columns(table)):
             db.execute(text(f"ALTER TABLE {table} ADD COLUMN agent_id INTEGER REFERENCES agents(id)"))
 
+    migrate_accounts(db)
+
+
+def migrate_accounts(db):
+    columns = {col["name"] for col in inspect(db.connection()).get_columns("matrix_accounts")}
+    for name, spec in (
+        ("auth_mode", "VARCHAR NOT NULL DEFAULT 'demo'"),
+        ("browser_profile_name", "VARCHAR NOT NULL DEFAULT ''"),
+        ("cookie_blob", "VARCHAR NOT NULL DEFAULT ''"),
+        ("cookie_updated_at", "VARCHAR"),
+        ("cookie_status", "VARCHAR NOT NULL DEFAULT 'unbound'"),
+    ):
+        if name not in columns:
+            db.execute(text(f"ALTER TABLE matrix_accounts ADD COLUMN {name} {spec}"))
+
 
 def recover_pending_tasks(db):
     """Finish interrupted precharges and replace the pending response in the same transaction."""

@@ -1,0 +1,68 @@
+[
+  {
+    "id": "case_product_image",
+    "app_code": "product_image",
+    "category": "咖啡茶饮",
+    "title": "冰拿铁手冲商业棚拍主图",
+    "media_type": "image",
+    "cover_url": "/showcase/cases/product_image_demo.jpg",
+    "media_url": "/showcase/cases/product_image_demo.jpg",
+    "prompt_hint": "真实百炼文生图 API 生成标杆案例，点击直接一键做同款",
+    "provider_label": "百炼实时 API 样片"
+  },
+  {
+    "id": "case_promo_image",
+    "app_code": "promo_image",
+    "category": "餐饮美食",
+    "title": "双人团购大促宣传主视觉",
+    "media_type": "image",
+    "cover_url": "/showcase/cases/promo_image_demo.jpg",
+    "media_url": "/showcase/cases/promo_image_demo.jpg",
+    "prompt_hint": "真实百炼文生图 API 生成标杆案例，点击直接一键做同款",
+    "provider_label": "百炼实时 API 样片"
+  },
+  {
+    "id": "case_ecom_detail",
+    "app_code": "ecom_detail",
+    "category": "美妆护肤",
+    "title": "琥珀精华清透质感详情主图",
+    "media_type": "image",
+    "cover_url": "/showcase/cases/ecom_detail_demo.jpg",
+    "media_url": "/showcase/cases/ecom_detail_demo.jpg",
+    "prompt_hint": "真实百炼文生图 API 生成标杆案例，点击直接一键做同款",
+    "provider_label": "百炼实时 API 样片"
+  },
+  {
+    "id": "case_shop_review",
+    "app_code": "shop_review",
+    "category": "餐饮美食",
+    "title": "砂锅揭盖第一秒 · 探店实拍",
+    "media_type": "video",
+    "cover_url": "/showcase/cases/shop_review_demo.jpg",
+    "media_url": "/showcase/cases/shop_review_demo.mp4",
+    "prompt_hint": "真实百炼文生视频 API 生成标杆短片，支持在线播放与一键做同款",
+    "provider_label": "百炼实时 API 样片"
+  },
+  {
+    "id": "case_short_drama",
+    "app_code": "short_drama",
+    "category": "门窗家居",
+    "title": "窗边静音实测 · 反转带货短剧",
+    "media_type": "video",
+    "cover_url": "/showcase/cases/short_drama_demo.jpg",
+    "media_url": "/showcase/cases/short_drama_demo.mp4",
+    "prompt_hint": "真实百炼文生视频 API 生成标杆短片，支持在线播放与一键做同款",
+    "provider_label": "百炼实时 API 样片"
+  },
+  {
+    "id": "case_video_gen",
+    "app_code": "video_gen",
+    "category": "咖啡茶饮",
+    "title": "午后手冲咖啡 · 团购爆款短片",
+    "media_type": "video",
+    "cover_url": "/showcase/cases/video_gen_demo.jpg",
+    "media_url": "/showcase/cases/video_gen_demo.mp4",
+    "prompt_hint": "真实百炼文生视频 API 生成标杆短片，支持在线播放与一键做同款",
+    "provider_label": "百炼实时 API 样片"
+  }
+]

@@ -5,15 +5,16 @@ from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import AliasChoices, BaseModel, Field, field_validator
-from sqlalchemy import JSON, ForeignKey, select
+from sqlalchemy import JSON, ForeignKey, inspect, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from . import creative_media, digital_human
+from . import ai_providers, billing, core, creative_media, digital_human
 from .commerce import Name, add
 from .core import Base, BusinessError, check_app, fail, stamp
-from .creative_jobs import note_revision, run_media, run_text, visible
+from .creative_jobs import note_revision, run_media, run_text, start, visible
 from .digital_human import DB, Owned, User, audio_path, expiry, owned, public
 from .matrix_models import Conversation, MatrixScriptDraft
+from .viral_rewrite import EXPERTS, RewriteInput, rewrite
 
 router = APIRouter(prefix="/api/v1/merchant/viral-clone", tags=["一键追爆"])
 
@@ -34,6 +35,13 @@ class ViralStudio(Owned, Base):
     name: Mapped[str]
     source_mode: Mapped[str]
     source_url: Mapped[str]
+    prompt_template_key: Mapped[str] = mapped_column(default="boss_ip")
+    merchant_industry: Mapped[str] = mapped_column(default="")
+    merchant_store_name: Mapped[str] = mapped_column(default="")
+    merchant_product: Mapped[str] = mapped_column(default="")
+    merchant_selling_points: Mapped[str] = mapped_column(default="")
+    target_audience: Mapped[str] = mapped_column(default="")
+    analysis_json: Mapped[dict] = mapped_column(JSON, default=dict)
     original_text: Mapped[str]
     enhanced_text: Mapped[str]
     ip_type: Mapped[str]
@@ -52,6 +60,28 @@ class ViralStudio(Owned, Base):
     updated_at: Mapped[str] = mapped_column(default=stamp, onupdate=stamp)
 
 
+def migrate(db):
+    columns = {column["name"] for column in inspect(db.connection()).get_columns(ViralStudio.__tablename__)}
+    definitions = {
+        "prompt_template_key": "VARCHAR NOT NULL DEFAULT 'boss_ip'",
+        "merchant_industry": "VARCHAR NOT NULL DEFAULT ''",
+        "merchant_store_name": "VARCHAR NOT NULL DEFAULT ''",
+        "merchant_product": "VARCHAR NOT NULL DEFAULT ''",
+        "merchant_selling_points": "VARCHAR NOT NULL DEFAULT ''",
+        "target_audience": "VARCHAR NOT NULL DEFAULT ''",
+        "analysis_json": "JSON NOT NULL DEFAULT '{}'",
+    }
+    for name, definition in definitions.items():
+        if name not in columns:
+            db.execute(text(f"ALTER TABLE viral_clone_studios ADD COLUMN {name} {definition}"))
+
+
+@router.get("/prompt-templates")
+def prompt_templates():
+    return [{"key": key, "name": expert.name, "scene": expert.scene,
+             "style_tag": expert.style_tag, "desc": expert.desc} for key, expert in EXPERTS.items()]
+
+
 class AccountIn(BaseModel):
     name: Name = Field(validation_alias=AliasChoices("name", "nickname", "account_name", "ip_name"))
     platform: Name = "douyin"
@@ -60,16 +90,11 @@ class AccountIn(BaseModel):
     auth_expires_at: str | None = None
 
 
-class StudioIn(BaseModel):
+class StudioIn(RewriteInput):
     name: Name = "新 IP 创作"
     source_mode: Literal["manual", "douyin_url", "asset"] = "manual"
     source_url: str = Field("", max_length=4096)
-    original_text: str = Field("", max_length=8000)
     enhanced_text: str = Field("", max_length=8000)
-    ip_type: str = Field("门店主理人", max_length=200)
-    style_template: str = Field("痛点拆解", max_length=200)
-    word_count: int = Field(150, ge=1, le=8000)
-    desensitize: bool = True
     publish_title: str = Field("", max_length=500)
     publish_topics: list[str] | str = Field(default_factory=list)
     main_title: str = Field("", max_length=500)
@@ -119,7 +144,8 @@ def edit_studio(id: int, body: StudioIn, db: DB, user: User):
     changed = {k: v for k, v in body.model_dump(exclude_unset=True).items() if getattr(row, k) != v}
     if changed:
         note_revision(row, user.agent_id)
-    if changed.keys() & {"source_url", "source_mode", "original_text"}:
+    if changed.keys() & ({"source_url", "source_mode"} | RewriteInput.model_fields.keys()):
+        row.analysis_json = {}
         changed.setdefault("enhanced_text", "")
     for key, value in changed.items():
         setattr(row, key, value)
@@ -140,57 +166,105 @@ def script(row):
     return text
 
 
+def _share_topic(value):
+    """Read only pasted text. No DNS resolution, redirects or download of a share URL."""
+    value = re.sub(r"(?i)(?:https?|weixin)://\S+", " ", value)
+    value = re.sub(r"(?:复制(?:此条消息|链接|口令)?[，,\s]*)?打开(?:抖音|小红书|微信视频号|视频号)"
+                   r"(?:搜索)?[，,\s]*(?:看看|查看|观看)?", " ", value)
+    value = re.sub(r"^.{0,80}发布了一篇小红书笔记[，,\s]*(?:快来看看吧[！!]?)?", "", value)
+    value = re.sub(r"(?:复制(?:本条信息|此条消息|链接|口令)|点击链接).*?$", "", value)
+    topic = " ".join(value.split())
+    topic = re.sub(r"^[^\u4e00-\u9fff【#]*|[^\u4e00-\u9fff】。！？!?]*$", "", topic)
+    topic = re.sub(r"^【[^】]*的作品】\s*(?=\S)", "", topic)
+    return topic[:500] if re.search(r"[\u4e00-\u9fff]", topic) else ""
+
+
 @router.post("/studios/{id}/extract")
 def extract(id: int, db: DB, user: User):
     row = owned(db, user, ViralStudio, id)
+    tip = ""
     if row.source_mode == "manual":
         text = " ".join(row.original_text.split())
         if not text:
             fail(40001, "请先填写口播原文")
     else:
-        creative_media.require_demo_inference()
-        # Offline demo: the pasted URL is never dereferenced by the API server.
-        source = "授权分享视频" if row.source_mode == "douyin_url" else "门店素材"
-        text = f"今天从{source}里选了一个真实场景，聊聊{row.name}。先看使用前后的区别，再跟着镜头看看细节，选购时可以现场试一试。"
-    return run_text(db, user, row, "viral_clone", "extract",
-                    lambda: dict(original_text=text, enhanced_text="", audio_url=None, video_url=None,
-                                 status="extracted"), public)
-
-
-_REPLACEMENTS = {
-    "第一": "靠前", "最好": "很不错", "最": "很", "绝对": "通常", "100%": "大部分",
-    "100％": "大部分", "百分之百": "大部分", "国家级": "专业", "顶级": "优质",
-}
-_CLAIMS = re.compile("|".join(_REPLACEMENTS))
-_PHONE = re.compile(r"(?<!\d)(?:\+?86[- ]?)?(1[3-9]\d)[- ]?\d{4}[- ]?(\d{4})(?!\d)")
-
-
-def rewrite(row):
-    persona = row.ip_type.strip() or "门店顾问"
-    style = row.style_template.strip() or "实景讲解"
-    if "痛点" in style or "避坑" in style:
-        opening = "选购时，哪些细节容易被忽略？"
-    elif "故事" in style:
-        opening = "前两天店里一位客人问起了这件事。"
-    else:
-        opening = "跟着镜头看一遍，选起来就有数了。"
-    body = " ".join(row.original_text.split()).replace("很多人", "不少朋友").replace("其实", "说到底，")
-    text = f"我是{persona}，今天的{style}从这里说起。{opening}{body.rstrip('。')}。欢迎到店亲自体验。"
-    if row.desensitize:
-        text = _CLAIMS.sub(lambda m: _REPLACEMENTS[m[0]], text)
-        text = _PHONE.sub(r"\1****\2", text)
-    return text[:row.word_count]
+        hint = _share_topic(row.source_url) if row.source_mode == "douyin_url" else ""
+        tip = "未读取远程字幕。可上传已获授权的视频或音频文件，或补充口播原稿。"
+        if hint:
+            text = hint
+            tip = "已从分享文字提取主题线索，" + tip
+        elif row.original_text.strip() and row.source_mode == "douyin_url":
+            text = row.original_text.strip()
+            tip = "已保留现有原稿。" + tip
+        else:
+            try:
+                creative_media.require_demo_inference()
+            except BusinessError as exc:
+                exc.data = {"extract_tip": tip}
+                raise
+            source = "授权分享视频" if row.source_mode == "douyin_url" else "门店素材"
+            text = f"今天从{source}里选了一个真实场景，聊聊{row.name}。先看使用前后的区别，再跟着镜头看看细节，选购时可以现场试一试。"
+            tip = "当前为离线演示文案。" + tip
+    result = run_text(db, user, row, "viral_clone", "extract",
+                      lambda: dict(original_text=text, enhanced_text="", audio_url=None, video_url=None,
+                                   analysis_json={}, status="extracted"), public)
+    return {**result, "extract_tip": tip}
 
 
 @router.post("/studios/{id}/enhance")
-def enhance(id: int, db: DB, user: User):
+def enhance(id: int, db: DB, user: User, body: RewriteInput | None = None):
     row = owned(db, user, ViralStudio, id)
-    if not row.original_text.strip():
+    snapshot = public(row)
+    inputs = body.model_dump(exclude_unset=True) if body else {}
+    draft = RewriteInput.model_validate({**snapshot, **inputs})
+    if not draft.original_text.strip():
         fail(40001, "请先填写或提取口播原文")
-    creative_media.require_demo_inference()
-    return run_text(db, user, row, "viral_clone", "enhance",
-                    lambda: dict(enhanced_text=rewrite(row), audio_url=None, video_url=None, status="enhanced"),
-                    public)
+    config = ai_providers.runtime_config(db, user.merchant, "viral_clone", "llm_tts",
+                                         demo=ai_providers.demo_environment())
+    task = start(db, user, "viral_clone", "enhance", 1, row.name)
+    slot, digest = db.info["submission"]
+    task_id = task.task_id
+    pending = {**snapshot, "status": "pending", "task_id": task_id}
+    db.add(core.Receipt(owner=slot[0], key=slot[1], fingerprint=digest, status=200,
+                        payload={"code": 0, "message": "ok", "data": pending}))
+    # An online request must never hold the SQLite writer lock. Publish its result only
+    # if the user still owns an unchanged draft and the timeout scanner has not refunded it.
+    db.commit()
+    try:
+        changes, provider = rewrite(config, draft)
+        with core.transaction() as final:
+            final.info["actor"] = user
+            current = final.get(billing.Task, task_id)
+            if current.status != "pending":
+                fail(40009, "任务已结束")
+            check_app(final, final.get(core.Merchant, current.merchant_id), "viral_clone")
+            saved = final.get(ViralStudio, id)
+            if not saved or saved.merchant_id != current.merchant_id or public(saved) != snapshot:
+                fail(40009, "草稿已变更，本次任务已退回算力，请重新提交")
+            for key, value in {**inputs, **changes}.items():
+                setattr(saved, key, value)
+            note_revision(saved, current.agent_id)
+            saved.audio_url = saved.video_url = None
+            saved.task_id, saved.status = task_id, "enhanced"
+            billing.finish_task(final, current, [{"text": saved.enhanced_text}], provider=provider)
+            result = public(saved)
+            final.get(core.Receipt, slot).payload = {"code": 0, "message": "ok", "data": result}
+        return result
+    except Exception as exc:
+        reason = exc.message if isinstance(exc, BusinessError) else "文案处理失败，已全额退回算力"
+        code = exc.code if isinstance(exc, BusinessError) else 40001
+        error = BusinessError(code, reason, {"task_id": task_id})
+        with core.transaction() as final:
+            final.info["actor"] = user
+            current = final.get(billing.Task, task_id)
+            if current.status == "pending":
+                billing.fail_task(final, current, reason)
+                receipt = final.get(core.Receipt, slot)
+                receipt.payload = {"code": code, "message": reason, "data": error.data}
+                receipt.status = error.status
+            elif current.status == "failed":
+                error = BusinessError(40001, current.failure_reason, error.data)
+        raise error from None
 
 
 @router.post("/studios/{id}/voice")

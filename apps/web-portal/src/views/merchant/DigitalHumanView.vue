@@ -81,8 +81,9 @@
             <div class="field-hint">口播配音试听：</div>
             <audio :src="currentProject.audio_url" controls style="width: 100%"></audio>
           </div>
-          <div v-if="currentProject.video_url" class="alert alert-info">
-            数字人成片已生成：<a :href="currentProject.video_url" target="_blank">打开预览成片</a>（任务号：{{ currentProject.task_id }}）
+          <div v-if="currentProject.video_url" class="alert alert-info row" style="justify-content: space-between; align-items: center">
+            <span>数字人成片已生成：<a :href="currentProject.video_url" target="_blank">打开预览成片</a>（任务号：{{ currentProject.task_id }}）</span>
+            <button v-if="currentProject.video_asset_id || currentProject.asset_id" class="btn btn-primary btn-sm" @click="showQuickPub = true">🚀 一键发布</button>
           </div>
         </div>
         <div v-else class="empty-state">填写左侧信息并先点击「保存草稿」，即可分步执行配音与数字人合成</div>
@@ -144,6 +145,14 @@
         </table>
       </div>
     </div>
+
+    <QuickPublishModal
+      :visible="showQuickPub"
+      :asset-id="currentProject?.video_asset_id || currentProject?.asset_id || null"
+      :default-title="currentProject?.name || '数字人口播推广片'"
+      :default-desc="currentProject?.script_text || ''"
+      @close="showQuickPub = false"
+    />
   </div>
 </template>
 
@@ -151,6 +160,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, refreshMerchantSummary } from '@/store/session'
+import QuickPublishModal from '@/components/QuickPublishModal.vue'
+
+const showQuickPub = ref(false)
 
 const tab = ref<'create' | 'avatars' | 'projects'>('create')
 const avatars = ref<any[]>([])

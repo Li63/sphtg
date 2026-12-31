@@ -2,6 +2,8 @@
 from base64 import b64encode
 from collections import Counter
 from datetime import datetime, time, timedelta
+from hashlib import sha256
+from secrets import token_bytes
 import subprocess
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -13,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .assets import get_asset, reference
 from .billing_queries import history_agent_id
-from .core import Actor, BusinessError, Merchant, actor, beijing, check_app, fail, now, page as paginate, session
+from .core import Actor, BusinessError, Merchant, actor, beijing, check_app, fail, now, page as paginate, session, stamp
 from .matrix_models import (
     Account, AccountGroup, Binding, ItemGroup, MatrixPolicy, PublishItem, PublishPlan, PublishRecord,
 )
@@ -25,7 +27,7 @@ User = Annotated[Actor, Depends(actor)]
 Id = Annotated[int, Field(strict=True, gt=0)]
 Name = Annotated[str, Field(min_length=1, max_length=100)]
 Platform = Literal["douyin", "kuaishou", "channels", "xiaohongshu", "bilibili"]
-Status = Literal["success", "failed", "pending_verify", "cancelled_before_submit"]
+Status = Literal["success", "failed", "pending_verify", "cancelled_before_submit", "queued_browser_rpa"]
 Clock = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 
 
@@ -47,6 +49,13 @@ class AccountEdit(Form):
     remark: str = Field("", max_length=300)
 
 
+class BrowserSession(Form):
+    auth_mode: Literal["demo", "browser_cookie"] = "browser_cookie"
+    browser_profile_name: str = Field("", max_length=200)
+    cookie_text: str = Field("", max_length=262144, repr=False)
+    clear_cookie: StrictBool = False
+
+
 class BindIn(AccountEdit):
     platform: Platform
 
@@ -65,6 +74,18 @@ class ItemIn(Form):
     title: str = Field(min_length=1, max_length=30)
     description: str = ""
     hashtags: list[str] = Field(default_factory=list)
+
+
+class QuickPublish(Form):
+    asset_id: Id
+    title: str = Field(min_length=1, max_length=500)
+    description: str = Field("", max_length=8000)
+    hashtags: list[Name] = Field(default_factory=list, max_length=100)
+    account_ids: list[Id] = Field(min_length=1, max_length=20)
+    publish_mode: Literal["demo", "browser_rpa"] = "demo"
+    poi_id: Id | None = None
+    product_id: Id | None = None
+    external_video_url: str = Field("", max_length=2048)
 
 
 class Selection(Form):
@@ -170,7 +191,10 @@ def account_data(row):
     return {"id": row.id, "platform": row.platform, "group_id": row.group_id,
             "nickname": row.nickname, "remark": row.remark, "status": row.status,
             "created_at": row.created_at, "provider": "mock", "auth_status": row.status,
-            "account_uid": f"mock-{row.platform}-{row.id}"}
+            "account_uid": f"mock-{row.platform}-{row.id}",
+            "auth_mode": row.auth_mode, "browser_profile_name": row.browser_profile_name,
+            "cookie_status": row.cookie_status, "cookie_updated_at": row.cookie_updated_at,
+            "has_cookie": row.has_cookie}
 
 
 def qr_image(ticket):
@@ -231,9 +255,9 @@ def accounts(db: DB, user: User, group_id: int | None = None, keyword: str = "",
                      if keyword.lower() in f"{a.nickname} {a.remark} {a.id}".lower()], page, page_size)
 
 
-def bound(db, mid, key):
-    account = owned(db, Account, mid, key)
-    if account.status == "unbound":
+def bound(db, mid, key, *, lock=False):
+    account = db.get(Account, key, with_for_update=lock)
+    if not account or account.merchant_id != mid or account.status == "unbound":
         fail(40004)
     return account
 
@@ -254,9 +278,34 @@ def check_account(id: int, db: DB, user: User):
     return {**account_data(row), "authorized": row.status == "active"}
 
 
+def clear_session(row):
+    row.cookie_blob = ""
+    row.cookie_status = "unbound"
+    row.cookie_updated_at = None
+
+
+@router.put("/accounts/{account_id}/browser-session")
+def browser_session(account_id: int, body: BrowserSession, db: DB, user: User):
+    row = bound(db, user.merchant_id, account_id, lock=True)
+    row.auth_mode = body.auth_mode
+    if "browser_profile_name" in body.model_fields_set:
+        row.browser_profile_name = body.browser_profile_name
+    if body.clear_cookie:
+        clear_session(row)
+    elif body.cookie_text:
+        # This queue is simulation-only. Persist a salted fingerprint, never a
+        # replayable credential. A future live adapter will require reauthorization.
+        salt = token_bytes(16)
+        row.cookie_blob = "sha256:" + salt.hex() + ":" + sha256(salt + body.cookie_text.encode()).hexdigest()
+        row.cookie_status = "saved"
+        row.cookie_updated_at = stamp()
+    return account_data(row)
+
+
 @router.delete("/accounts/{id}")
 def unbind_account(id: int, db: DB, user: User):
-    row = bound(db, user.merchant_id, id)
+    db.scalar(select(Merchant.id).where(Merchant.id == user.merchant_id).with_for_update())
+    row = bound(db, user.merchant_id, id, lock=True)
     active = db.scalars(select(PublishPlan).where(
         PublishPlan.merchant_id == user.merchant_id, PublishPlan.next_run_at.is_not(None)
     ))
@@ -264,6 +313,9 @@ def unbind_account(id: int, db: DB, user: User):
         fail(40001, "此账号仍有未执行的发布计划，暂不能解绑")
     row.group_id = None
     row.status = "unbound"
+    row.auth_mode = "demo"
+    row.browser_profile_name = ""
+    clear_session(row)
     return account_data(row)
 
 
@@ -301,13 +353,17 @@ def create_item(body: ItemIn, db: DB, user: User):
         fail(40001, "请勿重复选择同一原文件")
     for key in body.asset_ids:
         ensure_media(db, mid, key, "image" if body.media_type == "image_set" else "video")
-    clean = (tag.lstrip("#").strip() for text in body.hashtags for tag in text.split("#"))
-    body.hashtags = list(dict.fromkeys(t for t in clean if t))
-    body.platforms = list(dict.fromkeys(body.platforms))
-    item = add(db, PublishItem(merchant_id=mid, **body.model_dump()))
-    for key in body.asset_ids:
-        reference(db, mid, key, "publish_item", item.id)
+    item = register_item(db, mid, **body.model_dump())
     return item_data(item, db.get(MatrixPolicy, 1).hashtag_limits)
+
+
+def register_item(db, mid, *, platforms, hashtags, asset_ids, **fields):
+    clean = (tag.strip() for text in hashtags for tag in text.split("#"))
+    item = add(db, PublishItem(merchant_id=mid, asset_ids=asset_ids, platforms=list(dict.fromkeys(platforms)),
+                               hashtags=list(dict.fromkeys(t for t in clean if t)), **fields))
+    for key in asset_ids:
+        reference(db, mid, key, "publish_item", item.id)
+    return item
 
 
 @router.get("/publish-items")
@@ -324,6 +380,18 @@ def items(db: DB, user: User, keyword: str = "", group_id: int | None = None,
                      if keyword.casefold() in (item.title + " " + item.description).casefold()], page, page_size)
 
 
+def selected_accounts(db, mid, ids, policy):
+    if not ids or len(set(ids)) != len(ids) or len(ids) > policy.max_accounts:
+        fail(40001, f"请逐个选择 1 至 {policy.max_accounts} 个不同的账号")
+    query = select(Account).where(Account.merchant_id == mid, Account.id.in_(ids), Account.status != "unbound")
+    rows = {row.id: row for row in db.scalars(query.order_by(Account.id).with_for_update())}
+    if len(rows) != len(ids):
+        fail(40004)
+    if any(row.status != "active" for row in rows.values()):
+        fail(40001, "存在需重新授权的账号")
+    return [rows[key] for key in ids]
+
+
 def select_accounts(db, mid, body, policy):
     if body.account_select_mode == "group":
         if not body.account_group_id or body.account_ids:
@@ -334,10 +402,9 @@ def select_accounts(db, mid, body, policy):
             Account.status != "unbound",
         ).order_by(Account.id).limit(policy.max_accounts + 1)))
     else:
-        ids = body.account_ids or []
-        if body.account_group_id or len(set(ids)) != len(ids) or len(ids) > policy.max_accounts:
-            fail(40001, f"请逐个选择不超过 {policy.max_accounts} 个不同的账号")
-        members = [bound(db, mid, key) for key in ids]
+        if body.account_group_id:
+            fail(40001, "请勿同时指定账号和账号组")
+        return selected_accounts(db, mid, body.account_ids, policy)
     if not members or len(members) > policy.max_accounts:
         fail(40001, f"请选择 1 至 {policy.max_accounts} 个账号")
     if any(a.status != "active" for a in members):
@@ -411,7 +478,7 @@ def record_data(row):
 
 
 def dispatch(db, mid, batch, index, slot, snapshot, current, *, agent_id, plan_id=None,
-             pending=False, cancel_reason=None):
+             pending=False, cancel_reason=None, queued=False):
     # All published content comes from the snapshot. The mutable item only keeps stock counters.
     payload = {**slot, "asset_ids": snapshot["asset_ids"], "media_type": snapshot["media_type"],
                "description": snapshot["description"],
@@ -423,12 +490,73 @@ def dispatch(db, mid, batch, index, slot, snapshot, current, *, agent_id, plan_i
         status, reason = "cancelled_before_submit", cancel_reason
     else:
         current.used_count += 1
-        if pending:
+        if queued:
+            status, reason = "queued_browser_rpa", "已加入浏览器发布队列，尚未执行"
+        elif pending:
             status, reason = "pending_verify", "模拟平台回执待核对，禁止自动重发"
     return add(db, PublishRecord(merchant_id=mid, agent_id=agent_id, batch_id=batch,
                                  slot_index=index, plan_id=plan_id,
                                  account_id=slot["account_id"], item_id=snapshot["id"],
                                  payload_json=payload, status=status, reason=reason))
+
+
+def quick_mount(db, mid, body):
+    # Imported lazily because group_buy_content also uses the matrix media pipeline.
+    from .group_buy_content import Poi, validate_video_url
+    from .group_buy_models import Product, Store
+
+    if body.external_video_url:
+        validate_video_url(body.external_video_url)
+    product = None
+    if body.product_id:
+        product = owned(db, Product, mid, body.product_id)
+        if product.status != "on_sale":
+            fail(40001, "所选团购商品已下架")
+    mount = {"poi_id": body.poi_id, "product_id": body.product_id, "external_video_url": body.external_video_url}
+    if body.poi_id:
+        poi = owned(db, Poi, mid, body.poi_id)
+        if not poi.enabled:
+            fail(40001, "所选 POI 已停用")
+        if not owned(db, Store, mid, poi.store_id).enabled:
+            fail(40001, "挂载门店已停用")
+        if product and product.applicable_store_ids and poi.store_id not in product.applicable_store_ids:
+            fail(40001, "套餐不适用于挂载门店")
+        if poi.product_id and (not product or product.id != poi.product_id):
+            poi_product = owned(db, Product, mid, poi.product_id)
+            if poi_product.status != "on_sale":
+                fail(40001, "所选 POI 关联的商品已下架")
+            if poi_product.applicable_store_ids and poi.store_id not in poi_product.applicable_store_ids:
+                fail(40001, "所选 POI 关联的商品不适用于该门店")
+        mount.update(poi_name=poi.poi_name, poi_link=poi.poi_link, miniapp_path=poi.miniapp_path)
+    return mount
+
+
+@router.post("/publish/quick")
+def quick_publish(body: QuickPublish, db: DB, user: User):
+    mid = user.merchant_id
+    ensure_media(db, mid, body.asset_id, "video")
+    policy = db.get(MatrixPolicy, 1)
+    members = selected_accounts(db, mid, body.account_ids, policy)
+    queued = body.publish_mode == "browser_rpa"
+    if queued and any(not row.has_cookie for row in members):
+        fail(40001, "请先为该账号保存浏览器登录态 Cookie")
+    mount = quick_mount(db, mid, body)
+    item = register_item(db, mid, media_type="video", asset_ids=[body.asset_id],
+                         platforms=[row.platform for row in members], title=body.title,
+                         description=body.description, hashtags=body.hashtags)
+    snapshot = item_data(item, policy.hashtag_limits)
+    batch = "batch_" + uuid4().hex
+    records = []
+    for index, account in enumerate(members):
+        slot = {**mount, "publish_mode": body.publish_mode, "asset_id": body.asset_id, "item_id": item.id,
+                "title": item.title, "item_title": item.title, "account_id": account.id,
+                "platform": account.platform, "nickname": account.nickname, "account_name": account.nickname,
+                "account_nickname": account.nickname, "scheduled_at": None}
+        row = dispatch(db, mid, batch, index, slot, snapshot, item, agent_id=user.agent_id, queued=queued)
+        records.append(record_data(row))
+    return {"batch_id": batch, "publish_mode": body.publish_mode, "total_accounts": len(records),
+            "success_count": 0 if queued else len(records), "queued_count": len(records) if queued else 0,
+            "records": records}
 
 
 @router.post("/publish/immediate")

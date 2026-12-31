@@ -406,99 +406,309 @@
       </div>
     </div>
 
-    <!-- 8. 团购视频、文案、POI 与一键发布 -->
+    <!-- 8. 内容发布、POI 挂载地址（对标图 4 / 图 5）与视频链接挂载 -->
     <div v-if="tab === 'content'" class="stack">
-      <div class="grid-2">
-        <div class="card stack">
-          <div class="card-title">团购视频制作（中段素材必选，片头/片尾可选，按算力计费）</div>
-          <div class="form-grid">
-            <div class="form-field full"><label>任务名称</label><input v-model="videoForm.task_name" class="input" placeholder="如：双人餐团购推广片" /></div>
-            <div class="form-field"><label>视频比例</label><select v-model="videoForm.aspect_ratio" class="select"><option value="9:16">9:16</option><option value="16:9">16:9</option></select></div>
-            <div class="form-field"><label>生成条数</label><input v-model.number="videoForm.quantity" type="number" min="1" max="5" class="input mono" /></div>
-            <div class="form-field full">
-              <label>中间主体素材（必选，来自素材中心）</label>
-              <div class="row" style="flex-wrap: wrap">
-                <label v-for="a in videoAssets" :key="a.id" style="display:flex;gap:4px;font-weight:400;font-size:12px">
-                  <input type="checkbox" :value="a.id" v-model="videoForm.middle_asset_ids" /> #{{ a.id }} {{ a.name }}
-                </label>
-                <span v-if="!videoAssets.length" class="field-hint">请先在素材中心上传视频，或去「视频生成(模板库)」「视频剪辑」生成成片</span>
-              </div>
-            </div>
-            <div class="form-field full"><label>口播文案（每行一条）</label><textarea v-model="videoForm.scripts_text" class="textarea" rows="2"></textarea></div>
-          </div>
-          <button class="btn btn-primary btn-sm" @click="composeGroupBuyVideo">提交团购视频合成</button>
+      <!-- 顶部子导航：POI 挂载地址 / 视频挂载发布 / 团购视频合成 -->
+      <div class="row" style="gap: 8px; flex-wrap: wrap">
+        <button class="btn btn-sm" :class="contentSubTab === 'poi' ? 'btn-primary' : ''" @click="contentSubTab = 'poi'">📍 POI 挂载地址与分类</button>
+        <button class="btn btn-sm" :class="contentSubTab === 'mount' ? 'btn-primary' : ''" @click="contentSubTab = 'mount'">🚀 视频号挂 POI / 填视频链接发布</button>
+        <button class="btn btn-sm" :class="contentSubTab === 'compose' ? 'btn-primary' : ''" @click="contentSubTab = 'compose'">🎬 团购视频合成</button>
+      </div>
+
+      <!-- A. POI 挂载地址与挂载分类（严格对标图 4 & 图 5） -->
+      <div v-if="contentSubTab === 'poi'" class="stack">
+        <div class="row" style="gap: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px">
+          <button class="tab-btn" :class="{ active: poiViewMode === 'list' }" @click="poiViewMode = 'list'">POI 挂载地址</button>
+          <button class="tab-btn" :class="{ active: poiViewMode === 'categories' }" @click="poiViewMode = 'categories'">挂载分类（{{ poiCategories.length }}）</button>
         </div>
 
+        <template v-if="poiViewMode === 'list'">
+          <!-- 图 4 顶部 4 张统计卡 -->
+          <div class="grid-4">
+            <div class="stat-card" style="background: #f0fdf4">
+              <div class="stat-label">记录总数</div>
+              <div class="stat-value mono" style="color: #16a34a">{{ poiSummary.total }}</div>
+            </div>
+            <div class="stat-card" style="background: #ecfdf5">
+              <div class="stat-label">已启用</div>
+              <div class="stat-value mono" style="color: #059669">{{ poiSummary.enabled }}</div>
+            </div>
+            <div class="stat-card" style="background: #fffbeb">
+              <div class="stat-label">已停用</div>
+              <div class="stat-value mono" style="color: #d97706">{{ poiSummary.disabled }}</div>
+            </div>
+            <div class="stat-card" style="background: #f5f3ff">
+              <div class="stat-label">今日更新</div>
+              <div class="stat-value mono" style="color: #7c3aed">{{ poiSummary.updated_today }}</div>
+            </div>
+          </div>
+
+          <div class="card stack">
+            <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px">
+              <strong>POI 挂载地址 共 {{ pois.length }} 项</strong>
+              <div class="row" style="gap: 8px">
+                <button class="btn btn-sm" @click="loadPois">刷新</button>
+                <button class="btn btn-sm" @click="exportPoisCsv">导出 CSV</button>
+                <button class="btn btn-primary btn-sm" @click="openPoiDrawer()">+ 新增</button>
+              </div>
+            </div>
+
+            <div class="row" style="gap: 8px; flex-wrap: wrap">
+              <input v-model="poiFilter.keyword" class="input" style="width: 220px" placeholder="搜索名称、挂载链接或说明" @keyup.enter="loadPois" />
+              <select v-model="poiFilter.enabled" class="select" style="width: 130px" @change="loadPois">
+                <option value="">全部状态</option>
+                <option value="true">已启用</option>
+                <option value="false">已停用</option>
+              </select>
+              <select v-model="poiFilter.category" class="select" style="width: 150px" @change="loadPois">
+                <option value="">全部挂载分类</option>
+                <option v-for="c in poiCategories" :key="c.id" :value="c.name">{{ c.name }}</option>
+              </select>
+              <button class="btn btn-sm" @click="loadPois">筛选</button>
+              <button class="btn btn-sm" @click="resetPoiFilter">重置</button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>挂载名称</th><th>挂载分类</th><th>挂载链接（POI / 小程序路径）</th><th>说明</th><th>状态</th><th>更新时间</th><th>操作</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="p in pois" :key="p.id">
+                    <td>
+                      <strong>{{ p.poi_name }}</strong>
+                      <div class="field-hint">{{ p.address || '' }}</div>
+                    </td>
+                    <td><span class="badge badge-blue">{{ p.category || '默认分类' }}</span></td>
+                    <td class="mono" style="max-width: 260px; word-break: break-all; font-size: 12px">
+                      <div>{{ p.poi_link }}</div>
+                      <div v-if="p.miniapp_path" class="field-hint">小程序路径：{{ p.miniapp_path }}</div>
+                    </td>
+                    <td class="field-hint" style="max-width: 180px">{{ p.description || p.remark || '-' }}</td>
+                    <td>
+                      <span class="badge" :class="p.enabled !== false ? 'badge-green' : 'badge-gray'">
+                        {{ p.enabled !== false ? '已启用' : '已停用' }}
+                      </span>
+                    </td>
+                    <td class="mono field-hint">{{ String(p.updated_at || p.created_at || '').slice(0, 16).replace('T', ' ') }}</td>
+                    <td>
+                      <div class="row" style="gap: 6px">
+                        <button class="btn btn-sm" @click="openPoiDrawer(p)">编辑</button>
+                        <button class="btn btn-sm" @click="togglePoiEnabled(p)">{{ p.enabled !== false ? '停用' : '启用' }}</button>
+                        <button class="btn btn-sm btn-soft" @click="deletePoi(p.id)">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr v-if="!pois.length"><td colspan="7" class="empty-state">暂无 POI 挂载地址，点击右上角「+ 新增」创建门店位置或小程序挂载链接</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </template>
+
+        <!-- 挂载分类管理 -->
+        <div v-else class="card stack">
+          <div class="row" style="gap: 8px">
+            <input v-model="newPoiCatName" class="input" style="width: 260px" placeholder="输入新挂载分类名，如：门店定位 / 爆款商品页 / 活动专题" />
+            <button class="btn btn-primary btn-sm" @click="createPoiCategory">新增挂载分类</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>分类名称</th><th>排序</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="c in poiCategories" :key="c.id">
+                  <td><strong>{{ c.name }}</strong></td>
+                  <td class="mono">{{ c.sort_order ?? 0 }}</td>
+                  <td><span class="badge badge-green">{{ c.enabled !== false ? '启用' : '停用' }}</span></td>
+                  <td><button class="btn btn-sm btn-soft" @click="deletePoiCategory(c.id)">删除</button></td>
+                </tr>
+                <tr v-if="!poiCategories.length"><td colspan="4" class="empty-state">暂无挂载分类</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- B. 视频号挂载 POI & 填写已发布视频号视频链接 -->
+      <div v-if="contentSubTab === 'mount'" class="grid-2">
         <div class="card stack">
-          <div class="card-title">一键挂载团购套餐与门店 POI 发布</div>
+          <div class="card-title">微信视频号挂载 POI 与小程序团购商品</div>
+          <div class="alert alert-info" style="margin: 0">
+            视频号团购的核心转化路径：商家发视频号视频时，在左下角挂载<strong>门店地址（POI）</strong>或<strong>本店小程序团购商品链接</strong>，观众点击直达小程序下单核销。支持选择平台内生成的视频，或直接填入<strong>已发布视频号的视频链接</strong>完成挂载登记。
+          </div>
+
+          <div class="row" style="gap: 8px">
+            <label class="mount-mode" :class="{ active: gbPubForm.mount_mode === 'external_video_link' }">
+              <input type="radio" value="external_video_link" v-model="gbPubForm.mount_mode" />
+              <span>方式 1：填写已发布微信视频号视频链接（挂 POI / 小程序）</span>
+            </label>
+            <label class="mount-mode" :class="{ active: gbPubForm.mount_mode === 'platform_video' }">
+              <input type="radio" value="platform_video" v-model="gbPubForm.mount_mode" />
+              <span>方式 2：选择平台内生成的视频素材发布挂载</span>
+            </label>
+          </div>
+
           <div class="form-grid">
-            <div class="form-field full"><label>发布标题</label><input v-model="gbPubForm.title" class="input" placeholder="如：周末必打卡双人手冲套餐限时68元" /></div>
-            <div class="form-field">
-              <label>选择视频素材</label>
+            <div class="form-field full">
+              <label>视频标题</label>
+              <input v-model="gbPubForm.title" class="input" placeholder="如：周末必打卡双人手冲套餐限时68元" />
+            </div>
+
+            <div class="form-field full" v-if="gbPubForm.mount_mode === 'external_video_link'">
+              <label>微信视频号视频链接（必填）</label>
+              <input v-model="gbPubForm.video_url" class="input mono" placeholder="粘贴微信视频号视频链接（https://channels.weixin.qq.com/... 或分享链接）" />
+            </div>
+            <div class="form-field full" v-else>
+              <label>选择平台视频素材</label>
               <select v-model.number="gbPubForm.asset_id" class="select">
                 <option :value="0">请选择视频成片</option>
                 <option v-for="a in videoAssets" :key="a.id" :value="a.id">#{{ a.id }} {{ a.name }}</option>
               </select>
             </div>
+
             <div class="form-field">
-              <label>挂载门店 POI</label>
+              <label>挂载地址（POI / 小程序链接）</label>
               <select v-model.number="gbPubForm.poi_id" class="select">
-                <option v-for="p in pois" :key="p.id" :value="p.id">{{ p.poi_name }}</option>
+                <option :value="0">请选择已启用的挂载 POI</option>
+                <option v-for="p in allEnabledPois" :key="p.id" :value="p.id">{{ p.poi_name }} ({{ p.category || 'POI' }})</option>
               </select>
             </div>
-            <div class="form-field full">
-              <label>绑定团购套餐</label>
+            <div class="form-field">
+              <label>挂载团购商品（直达小程序该商品）</label>
               <select v-model.number="gbPubForm.product_id" class="select">
-                <option :value="0">仅挂门店 POI</option>
-                <option v-for="pr in products" :key="pr.id" :value="pr.id">{{ pr.title }} (¥{{ fenToYuan(pr.price_fen) }})</option>
+                <option :value="0">仅挂门店 POI / 小程序首页</option>
+                <option v-for="pr in products.filter((x: any) => x.status === 'on_sale')" :key="pr.id" :value="pr.id">
+                  {{ pr.title }} (¥{{ fenToYuan(pr.price_fen) }})
+                </option>
               </select>
             </div>
-            <div class="form-field full"><label>视频配文</label><textarea v-model="gbPubForm.content" class="textarea" rows="2"></textarea></div>
+            <div class="form-field full"><label>视频配文 / 引导语</label><textarea v-model="gbPubForm.content" class="textarea" rows="2"></textarea></div>
           </div>
-          <button class="btn btn-primary btn-sm" @click="submitGroupBuyPublishTask">提交团购挂载发布</button>
+          <button class="btn btn-primary" @click="submitGroupBuyPublishTask">确认提交视频号 POI 挂载</button>
+        </div>
+
+        <div class="card stack">
+          <div class="card-title">视频号 POI 挂载与发布记录（{{ publishTasks.length }} 条）</div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>挂载方式 / 标题</th><th>视频链接 / 素材</th><th>状态</th><th>时间</th></tr></thead>
+              <tbody>
+                <tr v-for="pt in publishTasks" :key="pt.id">
+                  <td>
+                    <span class="badge" :class="pt.mount_mode === 'external_video_link' ? 'badge-blue' : 'badge-red'">
+                      {{ pt.mount_mode === 'external_video_link' ? '视频号链接挂载' : '平台成片发布' }}
+                    </span>
+                    <div style="font-weight: 700; margin-top: 2px">{{ pt.title }}</div>
+                  </td>
+                  <td class="mono field-hint" style="max-width: 200px; word-break: break-all">
+                    {{ pt.video_url || (pt.asset_id ? `视频素材 #${pt.asset_id}` : '-') }}
+                  </td>
+                  <td><span class="badge badge-green">{{ pt.status }}</span></td>
+                  <td class="mono field-hint">{{ String(pt.created_at || '').slice(5, 16).replace('T', ' ') }}</td>
+                </tr>
+                <tr v-if="!publishTasks.length"><td colspan="4" class="empty-state">暂无视频号挂载发布记录</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
-      <div class="grid-2">
-        <div class="card stack">
-          <div class="card-title">POI 挂载地址管理</div>
-          <div class="row">
-            <select v-model.number="poiForm.store_id" class="select" style="width: 150px">
-              <option v-for="s in stores" :key="s.id" :value="s.id">{{ s.name }}</option>
-            </select>
-            <input v-model="poiForm.poi_name" class="input" style="flex: 1" placeholder="挂载门店名称" />
-            <button class="btn btn-primary btn-sm" @click="createPoi">添加 POI</button>
+      <!-- C. 团购视频合成 -->
+      <div v-if="contentSubTab === 'compose'" class="card stack">
+        <div class="card-title">团购视频合成（中段素材必选，片头/片尾可选，按算力计费）</div>
+        <div class="form-grid">
+          <div class="form-field full"><label>任务名称</label><input v-model="videoForm.task_name" class="input" placeholder="如：双人餐团购推广片" /></div>
+          <div class="form-field"><label>视频比例</label><select v-model="videoForm.aspect_ratio" class="select"><option value="9:16">9:16</option><option value="16:9">16:9</option></select></div>
+          <div class="form-field"><label>生成条数</label><input v-model.number="videoForm.quantity" type="number" min="1" max="5" class="input mono" /></div>
+          <div class="form-field full">
+            <label>中间主体素材（必选，来自素材中心）</label>
+            <div class="row" style="flex-wrap: wrap">
+              <label v-for="a in videoAssets" :key="a.id" style="display:flex;gap:4px;font-weight:400;font-size:12px">
+                <input type="checkbox" :value="a.id" v-model="videoForm.middle_asset_ids" /> #{{ a.id }} {{ a.name }}
+              </label>
+              <span v-if="!videoAssets.length" class="field-hint">请先在素材中心上传视频，或去「视频生成」「视频矩阵」生成成片</span>
+            </div>
           </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead><tr><th>挂载名称</th><th>分类</th><th>地址</th></tr></thead>
-              <tbody>
-                <tr v-for="p in pois" :key="p.id">
-                  <td><strong>{{ p.poi_name }}</strong></td>
-                  <td>{{ p.category }}</td>
-                  <td>{{ p.address }}</td>
-                </tr>
-                <tr v-if="!pois.length"><td colspan="3" class="empty-state">暂无 POI 挂载地址</td></tr>
-              </tbody>
-            </table>
-          </div>
+          <div class="form-field full"><label>口播文案（每行一条）</label><textarea v-model="videoForm.scripts_text" class="textarea" rows="2"></textarea></div>
         </div>
+        <button class="btn btn-primary btn-sm" @click="composeGroupBuyVideo">提交团购视频合成</button>
+      </div>
 
-        <div class="card stack">
-          <div class="card-title">团购挂载发布记录（{{ publishTasks.length }} 条）</div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead><tr><th>发布任务号</th><th>标题</th><th>状态</th><th>时间</th></tr></thead>
-              <tbody>
-                <tr v-for="pt in publishTasks" :key="pt.id">
-                  <td class="mono">{{ pt.task_id }}</td>
-                  <td><strong>{{ pt.title }}</strong></td>
-                  <td><span class="badge badge-green">{{ pt.status }}</span></td>
-                  <td class="mono">{{ String(pt.created_at || '').slice(0, 19).replace('T', ' ') }}</td>
-                </tr>
-                <tr v-if="!publishTasks.length"><td colspan="4" class="empty-state">暂无团购发布记录</td></tr>
-              </tbody>
-            </table>
+      <!-- 图 5 右侧抽屉：新增 / 编辑 · POI 挂载地址 -->
+      <div v-if="showPoiDrawer" class="drawer-mask" @click.self="showPoiDrawer = false">
+        <div class="drawer-box">
+          <div class="modal-header">
+            <h3>{{ editingPoiId ? '编辑 · POI 挂载地址' : '新增 · POI 挂载地址' }}</h3>
+            <button class="btn btn-sm" @click="showPoiDrawer = false">关闭</button>
+          </div>
+          <div class="stack" style="gap: 12px; padding: 12px 0; overflow-y: auto; flex: 1">
+            <div class="card-title" style="font-size: 13px">📍 基本资料</div>
+            <div class="form-grid">
+              <div class="form-field">
+                <label>* 挂载名称</label>
+                <input v-model="poiForm.poi_name" class="input" placeholder="如：拾光咖啡南街店 · 双人餐入口" />
+              </div>
+              <div class="form-field">
+                <label>* 挂载分类</label>
+                <select v-model="poiForm.category_id" class="select" @change="syncPoiCategoryName">
+                  <option :value="null">默认分类（不绑定分类项）</option>
+                  <option v-for="c in poiCategories" :key="c.id" :value="c.id">{{ c.name }}</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>关联门店</label>
+                <select v-model.number="poiForm.store_id" class="select">
+                  <option v-for="s in stores" :key="s.id" :value="s.id">{{ s.name }}</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>快捷填入本店小程序商品链接</label>
+                <select class="select" @change="fillPoiMiniappLink(($event.target as HTMLSelectElement).value)">
+                  <option value="">选择商品自动生成小程序路径</option>
+                  <option value="home">本店小程序首页 (pages/index/index)</option>
+                  <option value="menu">本店点单选购页 (pages/menu/menu)</option>
+                  <option v-for="pr in products" :key="pr.id" :value="String(pr.id)">商品页：{{ pr.title }}</option>
+                </select>
+              </div>
+              <div class="form-field full">
+                <label>* 挂载链接（填写平台提供的 POI 或小程序挂载链接）</label>
+                <input v-model="poiForm.poi_link" class="input mono" placeholder="如：pages/product/product?id=1 或 https://map.qq.com/..." />
+              </div>
+              <div class="form-field full">
+                <label>对应小程序跳转路径（选填）</label>
+                <input v-model="poiForm.miniapp_path" class="input mono" placeholder="如：pages/product/product?id=1" />
+              </div>
+            </div>
+
+            <div class="card-title" style="font-size: 13px">🖼️ 图片与展示</div>
+            <div class="form-grid">
+              <div class="form-field full">
+                <label>展示封面图 URL（选填）</label>
+                <input v-model="poiForm.cover_image_url" class="input mono" placeholder="https://... 或 /media/..." />
+              </div>
+              <div class="form-field full">
+                <label>说明</label>
+                <textarea v-model="poiForm.description" class="textarea" rows="2" placeholder="填写该挂载点用于哪些视频推广或活动说明"></textarea>
+              </div>
+              <div class="form-field full">
+                <label>备注</label>
+                <textarea v-model="poiForm.remark" class="textarea" rows="2" placeholder="内部备注信息"></textarea>
+              </div>
+              <div class="form-field">
+                <label>排序（数字越小越靠前）</label>
+                <input v-model.number="poiForm.sort_order" type="number" class="input mono" />
+              </div>
+              <div class="form-field">
+                <label>启用状态</label>
+                <label class="row" style="gap: 6px; padding-top: 8px; font-weight: 400">
+                  <input type="checkbox" v-model="poiForm.enabled" /> 启用此挂载地址
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn" @click="showPoiDrawer = false">取消</button>
+            <button class="btn btn-primary" @click="savePoi">{{ editingPoiId ? '保存修改' : '确认新增 POI' }}</button>
           </div>
         </div>
       </div>
@@ -509,7 +719,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, makeIdempotencyKey } from '@/api/client'
+import { api, getStoredToken, makeIdempotencyKey } from '@/api/client'
 import { pushToast, refreshMerchantSummary, session } from '@/store/session'
 
 const router = useRouter()
@@ -534,7 +744,15 @@ const pois = ref<any[]>([])
 const publishTasks = ref<any[]>([])
 const assets = ref<any[]>([])
 const distCfg = reactive<any>({ enabled: true, commission_rate_pct: 10, settle_node: 'verified' })
-const gbPubForm = reactive({ title: '门店热销双人套餐推荐', asset_id: 0, poi_id: 0, product_id: 0, content: '到店扫码核销立享优惠，随时可退！' })
+const gbPubForm = reactive<any>({
+  mount_mode: 'external_video_link',
+  video_url: '',
+  title: '门店热销双人套餐推荐',
+  asset_id: 0,
+  poi_id: 0,
+  product_id: 0,
+  content: '到店扫码核销立享优惠，随时可退！',
+})
 
 const videoAssets = computed(() => assets.value.filter((a) => (a.asset_type || a.file_type) === 'video'))
 
@@ -549,7 +767,21 @@ const bookingVerify = reactive({ booking_code: '', store_id: 0 })
 const bookingFormCreate = reactive({ service_name: '', store_id: 0 })
 const campForm = reactive({ campaign_type: 'full_reduction', title: '', enabled: true, points_cost: 50, stock: 20 })
 const videoForm = reactive({ task_name: '团购套餐推广短片', aspect_ratio: '9:16', quantity: 1, middle_asset_ids: [] as number[], scripts_text: '双人套餐限时特惠，点击下方门店地址立即抢购！' })
-const poiForm = reactive({ store_id: 0, poi_name: '', category: '美食/本地生活', poi_link: 'https://channels.weixin.qq.com/poi/demo', address: '' })
+const poiForm = reactive<any>({
+  store_id: 0,
+  poi_name: '',
+  category_id: null as number | null,
+  category: '门店定位',
+  poi_link: '',
+  miniapp_path: '',
+  address: '',
+  cover_image_url: '',
+  description: '',
+  remark: '',
+  sort_order: 0,
+  enabled: true,
+  product_id: null,
+})
 
 function fenToYuan(fen?: number) {
   return ((Number(fen || 0)) / 100).toFixed(2)
@@ -707,14 +939,184 @@ async function composeGroupBuyVideo() {
   } catch (e: any) { pushToast(e.message || '团购视频合成失败', 'error') }
 }
 
-async function createPoi() {
-  if (!poiForm.poi_name.trim()) return
+const contentSubTab = ref<'poi' | 'mount' | 'compose'>('poi')
+const poiViewMode = ref<'list' | 'categories'>('list')
+const poiCategories = ref<any[]>([])
+const newPoiCatName = ref('')
+const poiSummary = reactive({ total: 0, enabled: 0, disabled: 0, updated_today: 0 })
+const poiFilter = reactive({ keyword: '', enabled: '', category: '' })
+const showPoiDrawer = ref(false)
+const editingPoiId = ref<number | null>(null)
+const allEnabledPois = ref<any[]>([])
+
+async function fetchAllPages(url: string, extraParams: Record<string, any> = {}) {
+  const all: any[] = []
+  for (let page = 1; page <= 20; page++) {
+    const res = await api.get(url, { ...extraParams, page, page_size: 100 }).catch(() => [])
+    const items = Array.isArray(res) ? res : res?.items || []
+    all.push(...items)
+    const total = typeof res?.total === 'number' ? res.total : items.length
+    if (!items.length || all.length >= total || Array.isArray(res)) break
+  }
+  return all
+}
+
+async function loadAllEnabledPois() {
+  const items = await fetchAllPages('/api/v1/merchant/group-buy/pois', { enabled: 'true' })
+  allEnabledPois.value = items.filter((p: any) => p.enabled !== false)
+  if (!allEnabledPois.value.some((p: any) => p.id === gbPubForm.poi_id)) {
+    gbPubForm.poi_id = allEnabledPois.value[0]?.id || 0
+  }
+}
+
+async function loadAllPoiCategories() {
+  poiCategories.value = await fetchAllPages('/api/v1/merchant/group-buy/poi-categories')
+}
+
+function syncPoiCategoryName() {
+  const cat = poiCategories.value.find((c) => c.id === poiForm.category_id)
+  poiForm.category = cat ? cat.name : '门店定位'
+}
+
+async function loadPois() {
+  const res = await api.get('/api/v1/merchant/group-buy/pois', {
+    keyword: poiFilter.keyword || undefined,
+    enabled: poiFilter.enabled || undefined,
+    category: poiFilter.category || undefined,
+    page: 1,
+    page_size: 50,
+  })
+  pois.value = Array.isArray(res) ? res : res?.items || []
+  if (res?.summary) {
+    Object.assign(poiSummary, res.summary)
+  } else {
+    poiSummary.total = pois.value.length
+    poiSummary.enabled = pois.value.filter((p: any) => p.enabled !== false).length
+    poiSummary.disabled = pois.value.length - poiSummary.enabled
+    poiSummary.updated_today = 0
+  }
+  await loadAllEnabledPois()
+}
+
+function resetPoiFilter() {
+  poiFilter.keyword = ''
+  poiFilter.enabled = ''
+  poiFilter.category = ''
+  loadPois()
+}
+
+function openPoiDrawer(row?: any) {
+  editingPoiId.value = row ? row.id : null
+  const matchedCat = row?.category_id != null
+    ? poiCategories.value.find((c) => c.id === row.category_id)
+    : null
+  Object.assign(poiForm, {
+    store_id: row?.store_id || stores.value[0]?.id || 1,
+    poi_name: row?.poi_name || '',
+    category_id: row ? (row.category_id ?? null) : (poiCategories.value[0]?.id ?? null),
+    category: matchedCat ? matchedCat.name : (row?.category || poiCategories.value[0]?.name || '门店定位'),
+    poi_link: row?.poi_link || '',
+    miniapp_path: row?.miniapp_path || '',
+    address: row?.address || stores.value[0]?.address || '',
+    cover_image_url: row?.cover_image_url || '',
+    description: row?.description || '',
+    remark: row?.remark || '',
+    sort_order: row?.sort_order ?? 0,
+    enabled: row ? row.enabled !== false : true,
+    product_id: row?.product_id || null,
+  })
+  showPoiDrawer.value = true
+}
+
+function fillPoiMiniappLink(val: string) {
+  if (!val) return
+  if (val === 'home') {
+    poiForm.product_id = null
+    poiForm.miniapp_path = `pages/index/index?merchant_id=${session.user?.merchant_id || 1}`
+    poiForm.poi_link = poiForm.miniapp_path
+  } else if (val === 'menu') {
+    poiForm.product_id = null
+    poiForm.miniapp_path = `pages/menu/menu?merchant_id=${session.user?.merchant_id || 1}`
+    poiForm.poi_link = poiForm.miniapp_path
+  } else {
+    const prod = products.value.find((p) => String(p.id) === val)
+    if (prod) {
+      poiForm.product_id = prod.id
+      poiForm.miniapp_path = `pages/product/product?id=${prod.id}`
+      poiForm.poi_link = poiForm.miniapp_path
+      if (!poiForm.poi_name) poiForm.poi_name = `${prod.title} · 小程序团购挂载`
+    }
+  }
+}
+
+async function savePoi() {
+  if (!poiForm.poi_name.trim() || !poiForm.poi_link.trim()) {
+    return pushToast('请填写挂载名称与挂载链接', 'warn')
+  }
   try {
-    await api.post('/api/v1/merchant/group-buy/pois', poiForm)
-    pushToast('POI 挂载地址已保存', 'success')
-    poiForm.poi_name = ''
-    await loadAll()
+    if (editingPoiId.value) {
+      await api.put(`/api/v1/merchant/group-buy/pois/${editingPoiId.value}`, poiForm)
+      pushToast('POI 挂载地址已更新', 'success')
+    } else {
+      await api.post('/api/v1/merchant/group-buy/pois', poiForm)
+      pushToast('POI 挂载地址已新增', 'success')
+    }
+    showPoiDrawer.value = false
+    await loadPois()
   } catch (e: any) { pushToast(e.message || '保存 POI 失败', 'error') }
+}
+
+async function togglePoiEnabled(p: any) {
+  try {
+    await api.put(`/api/v1/merchant/group-buy/pois/${p.id}`, { ...p, enabled: p.enabled === false })
+    pushToast('POI 启用状态已切换', 'success')
+    await loadPois()
+  } catch (e: any) { pushToast(e.message || '切换失败', 'error') }
+}
+
+async function deletePoi(id: number) {
+  if (!confirm('确认删除此 POI 挂载地址？')) return
+  try {
+    await api.delete(`/api/v1/merchant/group-buy/pois/${id}`)
+    pushToast('POI 挂载地址已删除', 'success')
+    await loadPois()
+  } catch (e: any) { pushToast(e.message || '删除失败', 'error') }
+}
+
+async function exportPoisCsv() {
+  try {
+    const res = await fetch('/api/v1/merchant/group-buy/pois/export-csv', {
+      headers: { Authorization: `Bearer ${getStoredToken()}` },
+    })
+    if (!res.ok) throw new Error(`导出失败 (${res.status})`)
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'poi-mounts.csv'
+    a.click()
+    URL.revokeObjectURL(url)
+    pushToast('POI 挂载地址 CSV 已导出', 'success')
+  } catch (e: any) { pushToast(e.message || '导出失败', 'error') }
+}
+
+async function createPoiCategory() {
+  if (!newPoiCatName.value.trim()) return pushToast('请输入分类名称', 'warn')
+  try {
+    await api.post('/api/v1/merchant/group-buy/poi-categories', { name: newPoiCatName.value.trim() })
+    newPoiCatName.value = ''
+    const res = await api.get('/api/v1/merchant/group-buy/poi-categories').catch(() => [])
+    poiCategories.value = Array.isArray(res) ? res : res?.items || []
+    pushToast('挂载分类已新增', 'success')
+  } catch (e: any) { pushToast(e.message || '新增分类失败', 'error') }
+}
+
+async function deletePoiCategory(id: number) {
+  try {
+    await api.delete(`/api/v1/merchant/group-buy/poi-categories/${id}`)
+    poiCategories.value = poiCategories.value.filter((c) => c.id !== id)
+    pushToast('挂载分类已删除', 'success')
+  } catch (e: any) { pushToast(e.message || '删除失败', 'error') }
 }
 
 async function issueMemberCode(m: any) {
@@ -760,18 +1162,30 @@ async function saveDistConfig() {
 }
 
 async function submitGroupBuyPublishTask() {
-  if (!gbPubForm.asset_id || !gbPubForm.poi_id) return pushToast('请选择视频素材与挂载 POI', 'warn')
+  if (!gbPubForm.poi_id) return pushToast('请选择已启用的挂载 POI 地址', 'warn')
+  if (gbPubForm.mount_mode === 'external_video_link') {
+    if (!String(gbPubForm.video_url || '').trim()) return pushToast('请填写微信视频号视频链接', 'warn')
+  } else if (!gbPubForm.asset_id) {
+    return pushToast('请选择要发布的视频素材', 'warn')
+  }
   try {
-    await api.post('/api/v1/merchant/group-buy/publish-tasks', {
+    const payload: any = {
       poi_id: gbPubForm.poi_id,
       product_id: gbPubForm.product_id || null,
-      asset_id: gbPubForm.asset_id,
       title: gbPubForm.title,
       content: gbPubForm.content,
-    }, { idempotencyKey: makeIdempotencyKey('gb_pub') })
-    pushToast('团购挂载发布任务已提交成功', 'success')
+      mount_mode: gbPubForm.mount_mode || 'platform_video',
+    }
+    if (gbPubForm.mount_mode === 'external_video_link') {
+      payload.video_url = String(gbPubForm.video_url || '').trim()
+    } else {
+      payload.asset_id = gbPubForm.asset_id
+    }
+    await api.post('/api/v1/merchant/group-buy/publish-tasks', payload, { idempotencyKey: makeIdempotencyKey('gb_pub') })
+    pushToast('视频号 POI 挂载记录已提交成功', 'success')
+    gbPubForm.video_url = ''
     await loadAll()
-  } catch (e: any) { pushToast(e.message || '发布失败', 'error') }
+  } catch (e: any) { pushToast(e.message || '提交挂载失败', 'error') }
 }
 
 async function loadAll() {
@@ -804,6 +1218,14 @@ async function loadAll() {
     campaigns.value = Array.isArray(cp) ? cp : cp?.items || []
     commissions.value = Array.isArray(cm) ? cm : cm?.items || []
     pois.value = Array.isArray(pi) ? pi : pi?.items || []
+    if (pi?.summary) Object.assign(poiSummary, pi.summary)
+    else {
+      poiSummary.total = pois.value.length
+      poiSummary.enabled = pois.value.filter((p: any) => p.enabled !== false).length
+      poiSummary.disabled = pois.value.length - poiSummary.enabled
+    }
+    await loadAllPoiCategories()
+    await loadAllEnabledPois()
     publishTasks.value = Array.isArray(ptRes) ? ptRes : ptRes?.items || []
     if (dcRes) Object.assign(distCfg, dcRes)
     assets.value = Array.isArray(asRes) ? asRes : asRes?.items || []
@@ -822,3 +1244,20 @@ async function loadAll() {
 
 onMounted(loadAll)
 </script>
+
+<style scoped>
+.mount-mode {
+  flex: 1; display: flex; align-items: center; gap: 6px; padding: 8px 10px;
+  border: 1px solid var(--border-color); border-radius: 8px; cursor: pointer;
+  background: var(--bg-subtle); font-size: 12px; font-weight: 600;
+}
+.mount-mode.active { border-color: var(--brand-red); background: var(--brand-red-soft); color: var(--brand-red); }
+.drawer-mask {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+  display: flex; justify-content: flex-end; z-index: 60;
+}
+.drawer-box {
+  width: 560px; max-width: 96vw; height: 100vh; background: var(--bg-card);
+  padding: 20px; display: flex; flex-direction: column; box-shadow: -8px 0 30px rgba(15, 23, 42, 0.18);
+}
+</style>

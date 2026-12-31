@@ -236,15 +236,15 @@ def check_delete(db, row):
     elif isinstance(row, Category) and db.scalar(select(Product.id).filter_by(merchant_id=mid, category_id=row.id)):
         fail(40001, "请先移出分类下的商品")
     elif isinstance(row, Product):
-        from .group_buy_content import Copywriting, PublishTask
+        from .group_buy_content import Copywriting, Poi, PublishTask
         from .group_buy_distribution import Distribution
 
         config = db.get(Distribution, mid)
         if config and row.id in config.product_ids:
             fail(40001, "请先将商品从分销配置移除")
         if any(db.scalar(select(model.id).filter_by(merchant_id=mid, product_id=row.id).limit(1))
-               for model in (Order, Copywriting, PublishTask)):
-            fail(40001, "已关联订单、文案或发布任务的商品请改为下架")
+               for model in (Order, Copywriting, Poi, PublishTask)):
+            fail(40001, "已关联订单、文案、挂载地址或发布任务的商品请改为下架")
         from .creative import Creation
         for req in db.scalars(select(Creation.request_json).filter_by(merchant_id=mid)):
             if isinstance(req, dict) and req.get("product_id") == row.id:

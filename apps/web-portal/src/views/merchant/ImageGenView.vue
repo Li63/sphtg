@@ -2,8 +2,8 @@
   <div class="stack">
     <div class="page-header">
       <div>
-        <h2>AI 图片生成中心（产品图 · 宣传图 · 电商详情页）</h2>
-        <div class="page-subtitle">所有 AI 大模型与行业保密提示词由平台统一提供，商家只需选择图片类型与行业模板，填一句简单产品描述即可一键生成高转化商业大图</div>
+        <h2>发现适合你的下一份灵感 · AI 图片生成画廊</h2>
+        <div class="page-subtitle">选一个喜欢的商业视觉风格，填一句产品描述即可一键做同款；支持产品主图、活动宣传图与 6 屏商业详情页</div>
       </div>
       <div class="row">
         <button class="btn btn-sm" @click="router.push('/merchant/group-buy')">去团购商品管理</button>
@@ -27,48 +27,89 @@
       <span class="field-hint">{{ currentTypeMeta.desc }}</span>
     </div>
 
+    <!-- 百炼真实 API 生成标杆案例条 -->
+    <div v-if="activeShowcaseItems.length && tab === 'templates'" class="card stack" style="gap: 10px; background: linear-gradient(135deg, #fff8f6, #ffffff)">
+      <div class="row" style="justify-content: space-between">
+        <div>
+          <strong style="font-size: 14px">✨ 真实 AI 大模型生成样片案例（所见即所得，点击看原图或一键做同款）</strong>
+        </div>
+        <span class="badge badge-red">百炼实时 API 实测出图</span>
+      </div>
+      <div class="showcase-strip">
+        <div v-for="sc in activeShowcaseItems" :key="sc.id" class="showcase-card">
+          <img :src="sc.cover_url" class="showcase-img" @click="previewLightbox = sc.media_url || sc.cover_url" />
+          <div class="showcase-body">
+            <div class="row" style="justify-content: space-between">
+              <span class="badge badge-red">{{ sc.category }}</span>
+              <span class="badge badge-gray">{{ sc.provider_label }}</span>
+            </div>
+            <strong style="font-size: 13px; margin-top: 4px">{{ sc.title }}</strong>
+            <div class="field-hint" style="margin-top: 2px">{{ sc.prompt_hint }}</div>
+            <div class="row" style="margin-top: 8px; gap: 6px">
+              <button class="btn btn-sm" @click="previewLightbox = sc.media_url || sc.cover_url">看高清大图</button>
+              <button class="btn btn-primary btn-sm" @click="useShowcaseAsSameStyle(sc)">做同款 ↗</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="tabs-bar">
-      <button class="tab-btn" :class="{ active: tab === 'templates' }" @click="tab = 'templates'">1. 选行业模板（{{ templates.length }} 套）</button>
+      <button class="tab-btn" :class="{ active: tab === 'templates' }" @click="tab = 'templates'">1. 视觉灵感模板（{{ templates.length }} 套）</button>
       <button class="tab-btn" :class="{ active: tab === 'create' }" @click="tab = 'create'">
-        {{ selectedTpl ? `2. 填产品信息出图 · ${selectedTpl.title}` : '2. 自由描述出图' }}
+        {{ selectedTpl ? `2. 填产品信息做同款 · ${selectedTpl.title}` : '2. 自由描述出图' }}
       </button>
       <button class="tab-btn" :class="{ active: tab === 'mine' }" @click="tab = 'mine'">3. 我的图片作品（{{ creations.length }}）</button>
     </div>
 
-    <!-- 1. 行业模板库 -->
-    <div v-if="tab === 'templates'" class="stack">
-      <div class="toolbar">
-        <input v-model="tplSearch" class="input" style="width: 240px" placeholder="搜索餐饮 / 咖啡 / 美业 / 门窗 / 促销等行业" />
-        <select v-model="tplCategory" class="select" style="width: 180px">
-          <option value="">全部行业</option>
-          <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
-        </select>
-        <div class="spacer"></div>
-        <button class="btn btn-sm" @click="selectedTpl = null; tab = 'create'">跳过模板，直接自由描述出图</button>
-      </div>
-
-      <div class="grid-4">
-        <div v-for="t in filteredTemplates" :key="t.id" class="card stack" style="gap: 8px">
-          <div class="row" style="justify-content: space-between">
-            <span class="badge badge-red">{{ t.category }}</span>
-            <span class="badge badge-gray mono">{{ activeApp === 'ecom_detail' ? `${t.page_count || 6} 屏` : (t.aspect_ratio || '1:1') }}</span>
-          </div>
-          <strong>{{ t.title }}</strong>
-          <div class="field-hint">{{ t.style }} · {{ t.sample_script }}</div>
-          <div class="row" style="flex-wrap: wrap; gap: 4px" v-if="(t.tags || []).length">
-            <span v-for="tag in t.tags" :key="tag" class="badge badge-blue">{{ tag }}</span>
+    <!-- 1. 3:4 竖版商业画廊（严格对标图 1） -->
+    <div v-if="tab === 'templates'" class="stack" style="gap: 12px">
+      <div class="card stack" style="gap: 10px; padding: 14px 16px">
+        <div class="pill-bar">
+          <span class="pill-label">商品分类</span>
+          <button class="cat-pill" :class="{ active: tplCategory === '' }" @click="tplCategory = ''">全部</button>
+          <button v-for="c in categories" :key="c" class="cat-pill" :class="{ active: tplCategory === c }" @click="tplCategory = c">{{ c }}</button>
+        </div>
+        <div class="row" style="gap: 12px; flex-wrap: wrap">
+          <div class="row" style="gap: 8px">
+            <span class="pill-label">内容风格</span>
+            <select v-model="tplStyle" class="select" style="width: 150px">
+              <option value="">全部风格</option>
+              <option v-for="st in styles" :key="st" :value="st">{{ st }}</option>
+            </select>
           </div>
           <div class="spacer"></div>
-          <button class="btn btn-primary btn-sm" @click="pickTemplate(t)">选用此模板出图</button>
+          <input v-model="tplSearch" class="input" style="width: 260px; border-radius: 999px" placeholder="🔍 搜索你想创作的内容或行业" />
+          <button class="btn btn-sm" @click="selectedTpl = null; tab = 'create'">跳过模板自由创作</button>
         </div>
-        <div v-if="!filteredTemplates.length" class="empty-state" style="grid-column: 1 / -1">暂无匹配模板</div>
+      </div>
+
+      <div class="gallery-grid">
+        <div v-for="t in filteredTemplates" :key="t.id" class="tpl-card" @click="pickTemplate(t)">
+          <div class="tpl-cover-wrap">
+            <img :src="coverFor(t)" :alt="t.title" class="tpl-cover" loading="lazy" />
+            <span class="tpl-ratio-badge">{{ activeApp === 'ecom_detail' ? `${t.page_count || 6} 屏` : (t.aspect_ratio || '1:1') }}</span>
+          </div>
+          <div class="tpl-meta">
+            <div class="row" style="justify-content: space-between; font-size: 11px; color: var(--text-muted)">
+              <span>{{ t.category }}</span>
+              <span>{{ activeApp === 'ecom_detail' ? `${t.page_count || 6} 张` : '1 张' }}</span>
+            </div>
+            <div class="tpl-title">{{ t.title }}</div>
+            <div class="row" style="justify-content: space-between; margin-top: 8px; align-items: center">
+              <span class="field-hint" style="font-size: 11px">{{ t.style }}</span>
+              <span class="do-same-link">做同款 ↗</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="!filteredTemplates.length" class="empty-state" style="grid-column: 1 / -1">暂无匹配模板，试试切换分类或清空搜索词</div>
       </div>
     </div>
 
     <!-- 2. 极简填参出图 -->
     <div v-if="tab === 'create'" class="card stack">
       <div class="card-title">
-        <span>{{ selectedTpl ? `模板出图：${selectedTpl.title}（已自动加载行业保密提示词）` : `自由生成 · ${currentTypeMeta.label}` }}</span>
+        <span>{{ selectedTpl ? `模板做同款：${selectedTpl.title}（已自动加载行业保密提示词）` : `自由生成 · ${currentTypeMeta.label}` }}</span>
         <div class="row">
           <select v-if="onSaleProducts.length" class="select" style="width: 240px" @change="fillFromProduct(($event.target as HTMLSelectElement).value)">
             <option value="">一键带入自家在售团购商品</option>
@@ -131,7 +172,6 @@
           </div>
         </template>
 
-        <!-- 动态模板变量（极简 2~4 个字段） -->
         <template v-if="selectedTpl && (selectedTpl.variables_schema || []).length">
           <div v-for="v in selectedTpl.variables_schema" :key="v.key" class="form-field">
             <label>{{ v.label }} <span v-if="v.required" style="color: var(--brand-red)">*</span></label>
@@ -139,7 +179,6 @@
           </div>
         </template>
 
-        <!-- 6 屏逐屏编排 -->
         <div v-if="activeApp === 'ecom_detail' && form.spec_key === 'set_6_pages'" class="form-field full stack">
           <label>6 屏商业详情页逐屏编排（可选填自定义每屏标题、卖点及实拍图；全部留空则完全按所选行业模板自动排版）</label>
           <div class="grid-3">
@@ -194,7 +233,7 @@
       <div class="grid-3">
         <div v-for="c in creations" :key="c.id" class="card stack" style="padding: 12px; gap: 8px; background: var(--bg-subtle)">
           <a v-if="c.result_url" :href="c.result_url" target="_blank">
-            <img :src="c.result_url" style="width: 100%; height: 190px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-color); background: #fff" />
+            <img :src="c.result_url" style="width: 100%; height: 210px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-color); background: #fff" />
           </a>
           <div class="row" style="justify-content: space-between">
             <strong>{{ c.title }}</strong>
@@ -207,19 +246,16 @@
           <div class="row" style="flex-wrap: wrap; gap: 6px">
             <a v-if="c.result_url" :href="c.result_url" target="_blank" class="btn btn-sm">看高清原图</a>
             <button v-if="(c.screen_urls || []).length" class="btn btn-sm" @click="previewScreens = c.screen_urls">看 6 屏单图</button>
-            <button
-              v-if="c.result_url && (c.product_id || bindProductId)"
-              class="btn btn-sm btn-primary"
-              @click="bindToProduct(c)"
-            >
+            <button v-if="c.result_url && (c.product_id || bindProductId)" class="btn btn-sm btn-primary" @click="bindToProduct(c)">
               {{ activeApp === 'ecom_detail' ? '设为封面+详情图' : '设为商品封面图' }}
             </button>
           </div>
         </div>
-        <div v-if="!creations.length" class="empty-state" style="grid-column: 1 / -1">暂无图片作品，挑一个行业模板试试看吧</div>
+        <div v-if="!creations.length" class="empty-state" style="grid-column: 1 / -1">暂无图片作品，挑一个视觉灵感模板试试看吧</div>
       </div>
     </div>
 
+    <!-- 6 屏弹窗 -->
     <div v-if="previewScreens.length" class="modal-mask" @click.self="previewScreens = []">
       <div class="modal-box" style="max-width: 900px">
         <div class="modal-header">
@@ -232,6 +268,17 @@
             <span class="field-hint" style="text-align: center">第 {{ i + 1 }} 屏</span>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 案例大图灯箱 -->
+    <div v-if="previewLightbox" class="modal-mask" @click.self="previewLightbox = ''">
+      <div class="modal-box" style="max-width: 560px; text-align: center">
+        <div class="modal-header">
+          <h3>百炼真实 API 案例原图预览</h3>
+          <button class="btn btn-sm" @click="previewLightbox = ''">关闭</button>
+        </div>
+        <img :src="previewLightbox" style="width: 100%; max-height: 72vh; object-fit: contain; border-radius: 10px" />
       </div>
     </div>
   </div>
@@ -260,6 +307,7 @@ const currentTypeMeta = computed(() => IMAGE_TYPES.find((x) => x.code === active
 
 const tab = ref<'templates' | 'create' | 'mine'>('templates')
 const templates = ref<any[]>([])
+const showcaseItems = ref<any[]>([])
 const creations = ref<any[]>([])
 const assets = ref<any[]>([])
 const gbProducts = ref<any[]>([])
@@ -269,9 +317,17 @@ const importedProductId = ref<number | null>(null)
 const stores = ref<any[]>([])
 const tplSearch = ref('')
 const tplCategory = ref('')
+const tplStyle = ref('')
 const selectedTpl = ref<any>(null)
 const submitting = ref(false)
 const previewScreens = ref<string[]>([])
+const previewLightbox = ref('')
+
+const activeShowcaseItems = computed(() => {
+  const exact = showcaseItems.value.filter((x) => x.app_code === activeApp.value)
+  if (exact.length) return exact
+  return showcaseItems.value.filter((x) => x.media_type === 'image')
+})
 
 const SCREEN_PLACEHOLDERS = [
   { heading: '第 1 屏：商品主卖点', copy: '例如核心参数、外观亮点或主推服务' },
@@ -283,11 +339,7 @@ const SCREEN_PLACEHOLDERS = [
 ]
 
 function makeDefaultScreens() {
-  return Array.from({ length: 6 }, () => ({
-    heading: '',
-    copy: '',
-    asset_id: null as number | null,
-  }))
+  return Array.from({ length: 6 }, () => ({ heading: '', copy: '', asset_id: null as number | null }))
 }
 
 const form = reactive<any>({
@@ -304,19 +356,54 @@ const form = reactive<any>({
 
 const imageAssets = computed(() => assets.value.filter((a) => (a.asset_type || a.file_type || a.media_type) === 'image'))
 const categories = computed(() => Array.from(new Set(templates.value.map((t) => t.category).filter(Boolean))))
+const styles = computed(() => Array.from(new Set(templates.value.map((t) => t.style).filter(Boolean))))
 const filteredTemplates = computed(() => {
   const q = tplSearch.value.trim().toLowerCase()
   return templates.value.filter((t) => {
     if (tplCategory.value && t.category !== tplCategory.value) return false
+    if (tplStyle.value && t.style !== tplStyle.value) return false
     if (q && !`${t.title} ${t.category} ${t.style} ${t.sample_script} ${(t.tags || []).join(' ')}`.toLowerCase().includes(q)) return false
     return true
   })
 })
 
+function coverFor(t: any) {
+  if (t.cover_url) return t.cover_url
+  const cat = String(t.category || '')
+  if (cat.includes('咖啡')) return '/showcase/covers/coffee.jpg'
+  if (cat.includes('餐') || cat.includes('美食')) return '/showcase/covers/food.jpg'
+  if (cat.includes('烘') || cat.includes('甜')) return '/showcase/covers/bakery.jpg'
+  if (cat.includes('美妆') || cat.includes('护肤')) return '/showcase/covers/beauty.jpg'
+  if (cat.includes('服') || cat.includes('鞋') || cat.includes('包')) return '/showcase/covers/fashion.jpg'
+  if (cat.includes('门窗') || cat.includes('家居')) return '/showcase/covers/home.jpg'
+  if (cat.includes('数码') || cat.includes('3C') || cat.includes('家电')) return '/showcase/covers/digital.jpg'
+  if (cat.includes('茶')) return '/showcase/covers/tea.jpg'
+  if (cat.includes('促') || cat.includes('大促') || cat.includes('限时')) return '/showcase/covers/promo.jpg'
+  return '/showcase/covers/general.jpg'
+}
+
+function useShowcaseAsSameStyle(sc: any) {
+  const cat = String(sc.category || '')
+  const matched = templates.value.find((t) => t.category === cat && (!t.app_code || t.app_code === activeApp.value))
+  if (matched) {
+    pickTemplate(matched)
+  } else {
+    // 找不到同应用同行业模板时切入自由创作并预填该案例主题，绝不误套其他行业或应用模板
+    selectedTpl.value = null
+    form.title = `${sc.title} · 本店同款`
+    form.prompt = `${sc.category}行业商业视觉，参考「${sc.title}」的棚拍质感与构图风格`
+    tab.value = 'create'
+  }
+}
+
+let loadSeq = 0
 function switchApp(code: ImageAppCode) {
   activeApp.value = code
   selectedTpl.value = null
+  templates.value = []
+  creations.value = []
   tplCategory.value = ''
+  tplStyle.value = ''
   tplSearch.value = ''
   tab.value = 'templates'
   form.aspect_ratio = code === 'promo_image' ? '16:9' : '1:1'
@@ -333,9 +420,7 @@ function pickTemplate(t: any) {
     form.screens = makeDefaultScreens()
   }
   const vars: Record<string, string> = {}
-  for (const v of t.variables_schema || []) {
-    vars[v.key] = v.default || ''
-  }
+  for (const v of t.variables_schema || []) vars[v.key] = v.default || ''
   form.variables = vars
   tab.value = 'create'
 }
@@ -349,19 +434,19 @@ function fillFromProduct(idStr: string) {
   const priceText = `¥${(p.price_fen / 100).toFixed(2)}`
   form.title = `${p.title} · ${currentTypeMeta.value.label}`
   form.price_label = `团购价 ${priceText}`
-  form.prompt = `${p.title}，${p.content_desc || '到店热销人气套餐'}，${p.usage_rules || '未消费随时可退'}`
+  form.prompt = `${p.title}，${p.content_desc || '到店热销人气套餐'}，${p.usage_rules || ''}`
   form.variables.product_name = p.title
   form.variables.product_title = p.title
   form.variables.headline = `${p.title} 限时特惠`
   form.variables.offer_text = `团购价 ${priceText}`
   form.variables.store_name = storeName
-  form.variables.selling_points = p.content_desc || '品质优选，随时可退'
+  form.variables.selling_points = p.content_desc || '品质优选'
   if (activeApp.value === 'ecom_detail') {
     form.screens[0].heading = p.title
-    form.screens[0].copy = p.content_desc || '门店人气精选套餐'
-    form.screens[5].copy = p.usage_rules || '未消费随时可退，支持提前预约'
+    form.screens[0].copy = p.content_desc || '门店人气精选'
+    if (p.usage_rules) form.screens[5].copy = p.usage_rules
   }
-  pushToast(`已自动带入在售商品「${p.title}」信息`, 'success')
+  pushToast(`已带入在售商品「${p.title}」信息`, 'success')
 }
 
 async function submitImage() {
@@ -388,7 +473,6 @@ async function submitImage() {
       if (form.spec_key === 'set_6_pages') {
         const hasCustomScreen = form.screens.some((s: any) => (s.heading || '').trim() || (s.copy || '').trim() || s.asset_id)
         if (hasCustomScreen) {
-          // 仅在商家手动编排了分屏时提交 6 屏，空屏以中性标题兜底避免索引错位；全未填写时交给后端按所选行业模板渲染
           payload.screens = form.screens.map((s: any, idx: number) => ({
             heading: (s.heading || '').trim() || `第 ${idx + 1} 屏`,
             copy: (s.copy || '').trim() || form.prompt.trim() || form.title.trim(),
@@ -415,12 +499,9 @@ async function bindToProduct(c: any) {
   if (c.product_id) {
     prod = onSaleProducts.value.find((p) => p.id === c.product_id) || null
     if (!prod) {
-      // 严禁静默回退到首件商品，防止覆盖错误商品封面/详情图
       if (bindProductId.value && bindProductId.value !== c.product_id) {
         const chosen = onSaleProducts.value.find((p) => p.id === bindProductId.value)
-        if (!chosen || !confirm(`该作品原关联商品 #${c.product_id} 已下架或不存在，是否确认改绑到当前选中的「${chosen.title}」？`)) {
-          return
-        }
+        if (!chosen || !confirm(`原关联商品 #${c.product_id} 已下架或不存在，是否确认改绑到「${chosen.title}」？`)) return
         prod = chosen
       } else {
         return pushToast(`原关联商品 #${c.product_id} 已下架或不在列表中，请先在右上方手动选择目标在售商品`, 'warn')
@@ -432,47 +513,68 @@ async function bindToProduct(c: any) {
   if (!prod) return pushToast('请先在右上方选择要绑定的在售团购商品', 'warn')
   try {
     const cleanUrl = (u: string) => (u ? u.split('?')[0] : '')
-    const payload: any = {
-      cover_image_url: cleanUrl((c.screen_urls && c.screen_urls[0]) || c.result_url),
-    }
+    const payload: any = { cover_image_url: cleanUrl((c.screen_urls && c.screen_urls[0]) || c.result_url) }
     if (activeApp.value === 'ecom_detail') {
-      payload.detail_images = (c.screen_urls && c.screen_urls.length)
-        ? c.screen_urls.map(cleanUrl)
-        : [cleanUrl(c.result_url)]
+      payload.detail_images = (c.screen_urls && c.screen_urls.length) ? c.screen_urls.map(cleanUrl) : [cleanUrl(c.result_url)]
     }
     await api.put(`/api/v1/merchant/group-buy/products/${prod.id}`, payload)
-    pushToast(`已将图片同步到商品「${prod.title}」，前往店铺设计或顾客端即可实时预览`, 'success')
+    pushToast(`已将图片同步到商品「${prod.title}」`, 'success')
   } catch (e: any) {
     pushToast(e.message || '绑定失败', 'error')
   }
 }
 
 async function loadAll() {
-  const [tpls, list, asts, prods, stList] = await Promise.all([
-    api.get(`/api/v1/merchant/creative/${activeApp.value}/templates`).catch(() => []),
-    api.get(`/api/v1/merchant/creative/${activeApp.value}/creations`).catch(() => []),
+  const seq = ++loadSeq
+  const app = activeApp.value
+  const [tpls, list, asts, prods, stList, scRes] = await Promise.all([
+    api.get(`/api/v1/merchant/creative/${app}/templates`).catch(() => []),
+    api.get(`/api/v1/merchant/creative/${app}/creations`).catch(() => []),
     api.get('/api/v1/merchant/assets', { page: 1, page_size: 80 }).catch(() => ({ items: [] })),
     api.get('/api/v1/merchant/group-buy/products', { page: 1, page_size: 50 }).catch(() => ({ items: [] })),
     api.get('/api/v1/merchant/group-buy/stores', { page: 1, page_size: 20 }).catch(() => ({ items: [] })),
+    api.get('/api/v1/merchant/creative/showcase').catch(() => ({ items: [] })),
   ])
+  if (seq !== loadSeq) return
   templates.value = Array.isArray(tpls) ? tpls : tpls?.items || []
   creations.value = Array.isArray(list) ? list : list?.items || []
   assets.value = Array.isArray(asts) ? asts : asts?.items || []
   gbProducts.value = Array.isArray(prods) ? prods : prods?.items || []
   stores.value = Array.isArray(stList) ? stList : stList?.items || []
-  if (!bindProductId.value && onSaleProducts.value.length) {
-    bindProductId.value = onSaleProducts.value[0].id
-  }
+  showcaseItems.value = Array.isArray(scRes) ? scRes : scRes?.items || []
+  if (!bindProductId.value && onSaleProducts.value.length) bindProductId.value = onSaleProducts.value[0].id
 }
 
-watch(
-  () => route.meta.imageApp,
-  (next) => {
-    if (next && next !== activeApp.value) {
-      switchApp(next as ImageAppCode)
-    }
-  },
-)
+watch(() => route.meta.imageApp, (next) => {
+  if (next && next !== activeApp.value) switchApp(next as ImageAppCode)
+})
 
 onMounted(loadAll)
 </script>
+
+<style scoped>
+.showcase-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.showcase-card { display: flex; gap: 12px; padding: 10px; border-radius: 12px; border: 1px solid var(--border-color); background: var(--bg-card); align-items: center; }
+.showcase-img { width: 88px; height: 116px; border-radius: 8px; object-fit: cover; cursor: pointer; flex-shrink: 0; }
+.showcase-body { flex: 1; min-width: 0; }
+.pill-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill-label { font-size: 12px; color: var(--text-muted); font-weight: 600; margin-right: 4px; }
+.cat-pill { border: none; background: transparent; padding: 5px 12px; border-radius: 8px; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+.cat-pill:hover { background: var(--bg-subtle); }
+.cat-pill.active { background: var(--brand-red); color: #fff; font-weight: 700; }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 14px; }
+.tpl-card {
+  border-radius: 14px; overflow: hidden; border: 1px solid var(--border-color); background: var(--bg-card);
+  cursor: pointer; transition: all 0.18s ease; display: flex; flex-direction: column;
+}
+.tpl-card:hover { transform: translateY(-3px); box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08); border-color: var(--brand-red); }
+.tpl-cover-wrap { position: relative; aspect-ratio: 3 / 4; overflow: hidden; background: var(--bg-subtle); }
+.tpl-cover { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tpl-ratio-badge {
+  position: absolute; top: 8px; right: 8px; background: rgba(15, 23, 42, 0.65); color: #fff;
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; backdrop-filter: blur(4px);
+}
+.tpl-meta { padding: 10px 12px 12px; display: flex; flex-direction: column; flex: 1; }
+.tpl-title { font-weight: 700; font-size: 14px; margin-top: 4px; color: var(--text-primary); line-height: 1.35; }
+.do-same-link { font-size: 12px; font-weight: 700; color: var(--brand-red); }
+</style>

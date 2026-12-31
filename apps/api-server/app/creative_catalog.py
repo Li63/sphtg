@@ -1,8 +1,11 @@
 """Shared creative templates, curated by platform admins and readable by authorized merchants."""
+import json
 import re
+from pathlib import Path
 from typing import Annotated, Literal, get_args
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import JSON, ForeignKey, Text, inspect, or_, select, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -15,6 +18,71 @@ router = APIRouter(prefix="/api/v1", tags=["创作模板库"])
 CreativeApp = Literal["shop_review", "short_drama", "ecom_detail", "video_gen", "product_image", "promo_image"]
 AspectRatio = Literal["9:16", "16:9", "1:1"]
 DEFAULT_VIDEO_MODEL = "wan2.6-t2v"
+SHOWCASE = Path(__file__).resolve().parents[1] / "showcase"
+_PUBLIC_MEDIA = re.compile(r"(?:[\w-]+/)*[\w.-]+\.(?:jpe?g|png|webp|gif|mp4|webm|mov)", re.I)
+
+
+class ShowcaseFiles(StaticFiles):
+    """Serve media only. Raw manifests, hidden files and settings are never public."""
+
+    async def get_response(self, path, scope):
+        relative = Path(path).as_posix()
+        if not _PUBLIC_MEDIA.fullmatch(relative) or Path(path).name.startswith("."):
+            raise HTTPException(status_code=404)
+        response = await super().get_response(path, scope)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+_DEFAULT_SHOWCASE = (
+    {"id": "case_product_image", "app_code": "product_image", "category": "咖啡茶饮",
+     "title": "冰拿铁手冲商业棚拍主图", "media_type": "image",
+     "cover_url": "/showcase/covers/coffee.jpg", "media_url": "/showcase/covers/coffee.jpg",
+     "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
+    {"id": "case_promo_image", "app_code": "promo_image", "category": "餐饮美食",
+     "title": "双人团购大促宣传主视觉", "media_type": "image",
+     "cover_url": "/showcase/covers/promo.jpg", "media_url": "/showcase/covers/promo.jpg",
+     "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
+    {"id": "case_ecom_detail", "app_code": "ecom_detail", "category": "美妆护肤",
+     "title": "琥珀精华清透质感详情主图", "media_type": "image",
+     "cover_url": "/showcase/covers/beauty.jpg", "media_url": "/showcase/covers/beauty.jpg",
+     "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
+    {"id": "case_shop_review", "app_code": "shop_review", "category": "餐饮美食",
+     "title": "砂锅揭盖第一秒 · 探店实拍", "media_type": "video",
+     "cover_url": "/showcase/covers/food.jpg", "media_url": "/showcase/cases/shop_review_demo.mp4",
+     "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
+    {"id": "case_short_drama", "app_code": "short_drama", "category": "门窗家居",
+     "title": "窗边静音实测 · 反转带货短剧", "media_type": "video",
+     "cover_url": "/showcase/covers/home.jpg", "media_url": "/showcase/cases/short_drama_demo.mp4",
+     "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
+    {"id": "case_video_gen", "app_code": "video_gen", "category": "咖啡茶饮",
+     "title": "午后手冲咖啡 · 团购爆款短片", "media_type": "video",
+     "cover_url": "/showcase/covers/tea.jpg", "media_url": "/showcase/cases/video_gen_demo.mp4",
+     "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
+)
+
+
+@router.get("/merchant/creative/showcase")
+def showcase():
+    try:
+        manifest = json.loads((SHOWCASE / "manifest.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {"items": [dict(item) for item in _DEFAULT_SHOWCASE]}
+    rows = manifest.get("items") if isinstance(manifest, dict) else manifest
+    items = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or row.get("media_type") not in ("image", "video"):
+            continue
+        # Explicit projection prevents ancillary provider data from being returned to merchants.
+        fields = ("id", "app_code", "category", "title", "media_type", "cover_url", "media_url",
+                  "prompt_hint", "provider_label")
+        item = {key: row.get(key, "") for key in fields}
+        if not all(isinstance(v, str) or (k == "id" and isinstance(v, int)) for k, v in item.items()):
+            continue
+        if all(url.startswith("/showcase/") and _PUBLIC_MEDIA.fullmatch(url.removeprefix("/showcase/"))
+               for url in (item["cover_url"], item["media_url"])):
+            items.append(item)
+    return {"items": items}
 
 
 class CreativeTemplate(Base):
@@ -34,6 +102,7 @@ class CreativeTemplate(Base):
     model_code: Mapped[str] = mapped_column(default=DEFAULT_VIDEO_MODEL)
     aspect_ratio: Mapped[str] = mapped_column(default="9:16")
     cover_url: Mapped[str] = mapped_column(default="")
+    sample_video_url: Mapped[str] = mapped_column(default="")
     tags: Mapped[list] = mapped_column(JSON, default=list)
 
 
@@ -43,6 +112,7 @@ def migrate(db):
         ("system_prompt", "TEXT NOT NULL DEFAULT ''"), ("variables_schema", "JSON NOT NULL DEFAULT '[]'"),
         ("model_code", "VARCHAR NOT NULL DEFAULT 'wan2.6-t2v'"), ("aspect_ratio", "VARCHAR NOT NULL DEFAULT '9:16'"),
         ("cover_url", "VARCHAR NOT NULL DEFAULT ''"), ("tags", "JSON NOT NULL DEFAULT '[]'"),
+        ("sample_video_url", "VARCHAR NOT NULL DEFAULT ''"),
     ):
         if name not in columns:
             db.execute(text(f"ALTER TABLE creative_templates ADD COLUMN {name} {spec}"))
@@ -106,6 +176,7 @@ class TemplateInput(BaseModel):
     model_code: Name = DEFAULT_VIDEO_MODEL
     aspect_ratio: AspectRatio = "9:16"
     cover_url: str = Field(default="", max_length=4096)
+    sample_video_url: str = Field(default="", max_length=4096)
     tags: list[Name] = Field(default_factory=list, max_length=40)
 
     @field_validator("variables_schema")
@@ -245,8 +316,28 @@ def merchant_templates(app_code: CreativeApp, db: DB, category: str = "", style:
                    CreativeTemplate.sample_script)
         query = query.where(or_(*(column.icontains(keyword.strip(), autoescape=True) for column in columns)))
     public = ("id", "app_code", "category", "title", "style", "sample_script", "duration_sec", "page_count",
-              "enabled", "variables_schema", "model_code", "aspect_ratio", "cover_url", "tags")
+              "enabled", "variables_schema", "model_code", "aspect_ratio", "cover_url", "sample_video_url", "tags")
     return [{key: getattr(row, key) for key in public} for row in db.scalars(query)]
+
+
+# Ordered matches keep a category stable across database IDs and Python processes.
+_COVER_RULES = (
+    ("bakery", "烘焙|甜品"), ("coffee", "咖啡|下午茶"), ("tea", "茶叶|茶饮"),
+    ("fresh", "生鲜|果蔬"), ("food", "餐饮|美食|零食|厨房|双人餐"),
+    ("home", "家居|家具|门窗|建材|收纳|家纺"), ("beauty", "美妆|护肤|个护"),
+    ("care", "美发|美容|美业|丽人|养护|清洁"), ("fashion", "服饰|鞋靴|鞋包|穿搭"),
+    ("digital", "数码|3C"), ("kids", "亲子|母婴|玩具"), ("fitness", "运动|健身|户外"),
+    ("hotel", "酒店|民宿|旅行"), ("pet", "宠物"), ("flower", "花艺|绿植"),
+    ("opening", "开业"), ("promo", "团购|大促|促销|限时|新品|会员|宣传"),
+    ("local", "同城|休闲|娱乐|书店|门店"),
+)
+
+
+def _cover_slug(app_code, category):
+    for slug, pattern in _COVER_RULES:
+        if re.search(pattern, category):
+            return slug
+    return {"shop_review": "local", "promo_image": "promo", "video_gen": "local"}.get(app_code, "general")
 
 
 def seed(db):
@@ -259,6 +350,11 @@ def seed(db):
         db.add(CatalogSeed(version=2))
     if not db.get(CatalogSeed, 3):
         _seed_commercial(db)
+    if not db.get(CatalogSeed, 4):
+        db.flush()
+        for row in db.scalars(select(CreativeTemplate).filter_by(cover_url="")):
+            row.cover_url = f"/showcase/covers/{_cover_slug(row.app_code, row.category)}.jpg"
+        db.add(CatalogSeed(version=4))
 
 
 def _seed_commercial(db):
