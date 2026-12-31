@@ -13,11 +13,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from . import ai_http
 from .commerce import fields
-from .core import Base, BusinessError, Project, fail, project_config, stamp
+from .core import Base, BusinessError, Project, Receipt, fail, project_config, stamp
 from .identity import DB, Principal
 from .matrix_provider import bailian_base_url
 
 PREFIX = "/api/v1/admin/ai-providers"
+SENSITIVE_HEADER = re.compile(r"session|cookie|cred|secret|token|key|auth|pass|sign|bearer", re.I)
 router = APIRouter(prefix=PREFIX, tags=["AI 模型供应商"])
 DEFAULT_URL = "https://dashscope.aliyuncs.com/api/v1"
 DEFAULTS = {
@@ -69,6 +70,25 @@ def initialize(db):
         row.label = row.label or label
         row.default_model = row.default_model or model
         row.updated_at = row.updated_at or stamp()
+    _scrub_provider_receipts(db)
+
+
+def _masked_headers(headers, key=""):
+    return {name: "****" if SENSITIVE_HEADER.search(name) or (key and key in value) else value
+            for name, value in headers.items()}
+
+
+def _scrub_provider_receipts(db):
+    # The route is hashed in the fingerprint. Identify legacy PUT responses by their
+    # capability and header map, and keep their business data and replay key intact.
+    query = select(Receipt).where(Receipt.payload[("data", "capability")].as_string().in_(tuple(DEFAULTS)))
+    for receipt in db.scalars(query.execution_options(yield_per=100)):
+        data = receipt.payload["data"]
+        headers = data.get("extra_headers")
+        if isinstance(headers, dict):
+            cleaned = _masked_headers(headers)
+            if cleaned != headers:
+                receipt.payload = {**receipt.payload, "data": {**data, "extra_headers": cleaned}}
 
 
 def _row(db, capability):
@@ -122,10 +142,7 @@ def _public(row):
     result = fields(row)
     key = result.pop("api_key")
     result["api_key_masked"] = ("****" + (key[-4:] if len(key) > 4 else "")) if key else ""
-    result["extra_headers"] = {
-        k: "****" if re.search("cred|secret|token|key|auth|pass|sign|bearer", k, re.I) or (key and key in v) else v
-        for k, v in row.extra_headers.items()
-    }
+    result["extra_headers"] = _masked_headers(row.extra_headers, key)
     return result
 
 

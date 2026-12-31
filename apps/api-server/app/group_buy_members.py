@@ -1,7 +1,7 @@
 """Membership, prepaid balances, campaigns and stock-backed point redemptions."""
 from datetime import timedelta
 from decimal import Decimal
-from secrets import compare_digest, token_urlsafe
+from secrets import compare_digest, token_hex, token_urlsafe
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body
@@ -9,10 +9,10 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictBool, Val
 from sqlalchemy import BigInteger, ForeignKey, JSON, Numeric, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .commerce import Fen, Id, Name, TenantRow, add, cash_entry, fields, listing, owned
+from .commerce import Fen, Id, Name, TenantRow, add, cash_entry, fields, listing, masked, owned
 from .core import Base, Merchant, beijing, check_app, fail, now, stamp
 from .group_buy_models import Store
-from .group_buy_sales import require_verifier
+from .group_buy_sales import check_mock_payment, customer_key, require_verifier
 from .identity import DB, Principal, demo_mode
 
 router = APIRouter(prefix="/api/v1/merchant/group-buy", tags=["团购会员与营销"])
@@ -41,6 +41,16 @@ class Member(TenantRow, Base):
     growth_value: Mapped[int]
     balance_fen: Mapped[int] = mapped_column(BigInteger)
     points: Mapped[int]
+
+
+class MemberSession(Base):
+    """One current membership per merchant and visitor. Demo lookups never establish production proof."""
+    __tablename__ = "group_buy_member_sessions"
+    merchant_id: Mapped[int] = mapped_column(ForeignKey("merchants.id"), primary_key=True)
+    visitor_key: Mapped[str] = mapped_column(primary_key=True)
+    member_id: Mapped[int] = mapped_column(ForeignKey("group_buy_members.id"))
+    proof: Mapped[str]
+    expires_at: Mapped[str]
 
 
 class RechargePackage(TenantRow, Base):
@@ -121,6 +131,24 @@ class Recharge(Form):
     package_id: Id | None = Field(default=None, validation_alias=AliasChoices("package_id", "recharge_package_id"))
     amount_fen: Fen | None = Field(default=None, validation_alias=AliasChoices("amount_fen", "pay_fen"))
     gift_fen: Fen | None = None
+
+
+Phone = Annotated[str, Field(pattern=r"^[0-9]{6,20}$")]
+
+
+class Identify(Form):
+    merchant_id: Id
+    phone: Phone
+    nickname: str = Field(default="", max_length=200)
+    member_code: str | None = Field(default=None, max_length=200)
+
+
+class CustomerRecharge(Form):
+    merchant_id: Id
+    member_id: Id
+    phone: Phone
+    member_code: Name
+    package_id: Id
 
 
 class CampaignIn(Form):
@@ -240,10 +268,15 @@ def recharge(id: int, body: Recharge, db: DB, user: Principal):
                 or body.gift_fen is not None and body.gift_fen != pkg.gift_fen):
             fail(40001, "充值套餐不可用或金额不符")
         amount, gift = pkg.pay_fen, pkg.gift_fen
-    if not amount or row.balance_fen + amount + gift > 9_999_999_999_999_999:
+    return _credit_balance(db, row, amount, gift)
+
+
+def _credit_balance(db, row, amount, gift):
+    mid = row.merchant_id
+    if not amount or amount < 0 or gift < 0 or row.balance_fen + amount + gift > 9_999_999_999_999_999:
         fail(40001, "充值金额无效")
     row.balance_fen += amount + gift
-    log = add(db, BalanceLog(merchant_id=mid, member_id=id, amount_fen=amount, gift_fen=gift,
+    log = add(db, BalanceLog(merchant_id=mid, member_id=row.id, amount_fen=amount, gift_fen=gift,
                              balance_fen=row.balance_fen, event="recharge"))
     cash_entry(db, mid, "group_buy", "recharge", log.id, amount)
     return {**fields(log), "delta_fen": amount + gift}
@@ -313,19 +346,106 @@ def records(db: DB, user: Principal, campaign_type: Kind | None = None, member_i
                    Activity.member_id == member_id if member_id is not None else True)
 
 
+def _active_campaigns(db, mid, kind):
+    at = stamp()
+    return db.scalars(select(Campaign).filter_by(merchant_id=mid, campaign_type=kind, enabled=True).where(
+        Campaign.start_at <= at, Campaign.end_at > at).order_by(Campaign.id))
+
+
+def public_benefits(db, merchant_id):
+    levels = db.scalars(select(MemberLevel).filter_by(merchant_id=merchant_id).order_by(
+        MemberLevel.required_growth, MemberLevel.id))
+    packages = db.scalars(select(RechargePackage).filter_by(merchant_id=merchant_id, enabled=True).order_by(
+        RechargePackage.pay_fen, RechargePackage.id))
+    return {
+        "member_levels": [fields(row) for row in levels],
+        "points_items": [{"id": row.id, "title": row.title, "campaign_id": row.id,
+                          "points": row.config_json["points"], "stock": row.config_json["stock"]}
+                         for row in _active_campaigns(db, merchant_id, "points_item")],
+        "recharge_packages": [{"id": row.id, "pay_fen": row.pay_fen, "gift_fen": row.gift_fen,
+                               "rules_desc": row.rules_desc} for row in packages],
+    }
+
+
 def storefront(db, merchant_id, member_id=None):
-    levels = db.scalars(select(MemberLevel).filter_by(merchant_id=merchant_id).order_by(MemberLevel.required_growth))
-    active = db.scalars(select(Campaign).filter_by(merchant_id=merchant_id, campaign_type="points_item",
-                                                   enabled=True).where(Campaign.start_at <= stamp(), Campaign.end_at > stamp()))
-    items = [{"id": row.id, "title": row.title, "campaign_id": row.id,
-              "points": row.config_json["points"], "stock": row.config_json["stock"]} for row in active]
     member = None
     if member_id is not None:
         row = owned(db, Member, merchant_id, member_id)
         member = {"id": row.id, "nickname": row.nickname[:1] + "**", "level_id": row.level_id}
         if demo_mode():
             member["points"] = row.points
-    return {"points_items": items, "member_levels": [fields(row) for row in levels], "member": member}
+    return {**public_benefits(db, merchant_id), "member": member}
+
+
+@customer_router.post("/member/identify")
+def identify_member(db: DB, body: Identify):
+    mid = body.merchant_id
+    check_app(db, db.get(Merchant, mid), "group_buy")
+    visitor = db.info["visitor_id"]
+    visitor_key = customer_key(mid, visitor)
+    binding = db.get(MemberSession, (mid, visitor_key))
+    member = db.scalar(select(Member).filter_by(merchant_id=mid, phone=body.phone))
+    benefits = public_benefits(db, mid)
+    levels = benefits.pop("member_levels")
+    demo = demo_mode()
+    bound = (binding and member and binding.member_id == member.id and binding.expires_at > stamp()
+             and compare_digest(binding.proof, customer_key(mid, member.member_code, visitor)))
+    if member is None:
+        member = _register(db, mid, MemberIn(phone=body.phone, nickname=body.nickname or "新会员",
+                                             points=100, level_id=levels[0]["id"] if levels else None))
+    else:
+        if body.member_code:
+            if not compare_digest(body.member_code.encode(), member.member_code.encode()):
+                fail(10003, "请先核验会员码")
+        elif not (demo or bound):
+            fail(10003, "请先核验会员码")
+    if not demo and not bound:
+        # Anonymous handles can originate from a retry key. Never promote a caller-chosen handle.
+        visitor = db.info["visitor_id"] = token_hex(16)
+        db.info["set_visitor_cookie"] = True
+        visitor_key = customer_key(mid, visitor)
+        if binding:
+            binding.visitor_key = visitor_key
+    if not binding:
+        binding = MemberSession(merchant_id=mid, visitor_key=visitor_key)
+        db.add(binding)
+    binding.member_id = member.id
+    binding.proof = "" if demo else customer_key(mid, member.member_code, visitor)
+    binding.expires_at = (now() + timedelta(days=180)).isoformat(timespec="seconds")
+
+    current = next((level for level in levels if level["id"] == member.level_id), {})
+    threshold = max(member.growth_value, current.get("required_growth", 0))
+    upcoming = next((level for level in levels if level["required_growth"] > threshold), {})
+    coupons = [masked(fields(row)) for row in _active_campaigns(db, mid, "coupon")
+               if row.config_json.get("stock") != 0]
+    phone = member.phone
+    return {
+        "member_id": member.id, "nickname": member.nickname, "member_code": member.member_code,
+        "phone_masked": phone[:3] + "****" + phone[-4:] if len(phone) >= 11 else "****" + phone[-2:],
+        "level_name": current.get("name", ""), "next_level_name": upcoming.get("name", ""),
+        "next_level_growth": upcoming.get("required_growth"), "growth_value": member.growth_value,
+        "balance_fen": member.balance_fen, "points": member.points, "coupon_count": len(coupons),
+        "coupons": coupons, **benefits,
+    }
+
+
+class Logout(Form):
+    merchant_id: Id
+
+
+@customer_router.post("/member/logout")
+def logout_member(db: DB, body: Logout):
+    mid = body.merchant_id
+    check_app(db, db.get(Merchant, mid), "group_buy")
+    visitor = db.info.get("visitor_id", "")
+    if visitor:
+        binding = db.get(MemberSession, (mid, customer_key(mid, visitor)))
+        if binding:
+            db.delete(binding)
+    # Rotate the browser cookie so the next user on a shared device cannot reuse the prior session.
+    db.info["visitor_id"] = token_hex(16)
+    db.info["set_visitor_cookie"] = True
+    return {"logged_out": True}
 
 
 def check_redeem(db, body):
@@ -335,6 +455,22 @@ def check_redeem(db, body):
             not compare_digest(body.member_code.encode(), member.member_code.encode())):
         fail(10003, "会员凭证或手机号无效")
     return member
+
+
+def check_recharge(db, body):
+    member = check_redeem(db, body)
+    package = owned(db, RechargePackage, body.merchant_id, body.package_id)
+    if not package.enabled:
+        fail(40001, "充值套餐不可用")
+    return member, package
+
+
+@customer_router.post("/recharge")
+def customer_recharge(body: CustomerRecharge, db: DB):
+    check_mock_payment()
+    member, package = check_recharge(db, body)
+    log = _credit_balance(db, member, package.pay_fen, package.gift_fen)
+    return {"balance_fen": member.balance_fen, "log": log}
 
 
 @customer_router.post("/points/redeem")

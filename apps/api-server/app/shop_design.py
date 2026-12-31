@@ -5,19 +5,19 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter
-from fastapi.responses import StreamingResponse
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from fastapi.responses import Response, StreamingResponse
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from sqlalchemy import JSON, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column
 
-from . import assets, group_buy
+from . import assets, group_buy, platform_settings
 from .commerce import Name, add, fields, masked
-from .core import Base, Merchant, check_app, fail, stamp
+from .core import Base, BusinessError, Merchant, check_app, fail, stamp
 from .group_buy_members import Campaign
 from .group_buy_models import Product, Store
 from .identity import DB, Principal
-from .shop_package import miniapp_zip
-from .shop_presets import STYLES, default_preset, preset
+from .shop_package import config_js, miniapp_zip
+from .shop_presets import STYLES, TAB_BAR, default_preset, preset
 
 MINIAPP_ROOT = Path(__file__).resolve().parents[3] / "apps" / "wechat-miniapp"
 DESIGN = "/api/v1/merchant/shop-design"
@@ -41,18 +41,33 @@ class ShopDesign(Base):
 
 class TabItem(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
-    pagePath: Literal["pages/index/index", "pages/booking/booking", "pages/member/member",
-                      "pages/orders/orders", "pages/product/product"]
+    pagePath: Literal["pages/index/index", "pages/menu/menu", "pages/orders/orders", "pages/mine/mine"]
     text: Name
 
 
-class MiniappInput(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-    app_id: str = Field(default="", max_length=128)
-    api_base_url: str = Field(default="http://127.0.0.1:8000", max_length=2048)
-    nav_title: str = Field(default="", max_length=200)
+def _default_tabs():
+    return [{"pagePath": f"pages/{item['target']}/{item['target']}", "text": item["label"]} for item in TAB_BAR]
 
-    tab_bar: list[TabItem] | None = Field(default=None, min_length=2, max_length=5)
+
+class WechatPay(BaseModel):
+    enabled: StrictBool = False
+    mchid: str = Field(default="", max_length=128)
+    cert_serial_no: str = Field(default="", max_length=256)
+    api_v3_key: platform_settings.Secret = ""
+    private_key: str | None = Field(default="", max_length=32768)
+
+
+class MiniappInput(BaseModel):
+    access_mode: Literal["platform_public", "merchant_own"] = "platform_public"
+    app_id: str = Field(default="", max_length=128)
+    app_secret: platform_settings.Secret = ""
+    qr_code_url: platform_settings.ImageURL = ""
+    logo_url: platform_settings.ImageURL = ""
+    default_avatar_url: platform_settings.ImageURL = ""
+    api_base_url: str = Field(default="", max_length=2048)
+    nav_title: str = Field(default="", max_length=200)
+    wechat_pay: WechatPay = Field(default_factory=WechatPay)
+    tab_bar: list[TabItem] = Field(default_factory=_default_tabs, validate_default=True, min_length=2, max_length=4)
     tab_selected_color: str | None = Field(default=None, pattern=r"^#[a-fA-F0-9]{6}$")
 
     @field_validator("tab_bar", mode="wrap")
@@ -61,25 +76,34 @@ class MiniappInput(BaseModel):
         try:
             tabs = handler(value)
         except ValidationError:
-            fail(40001, "底部导航须配置 2 至 5 个有效的小程序页面")
-        if not tabs or len({tab.pagePath for tab in tabs}) != len(tabs):
-            fail(40001, "底部导航不能为空或包含重复页面")
+            fail(40001, "底部导航须配置 2 至 4 个有效的小程序页面")
+        if len({tab.pagePath for tab in tabs}) != len(tabs):
+            fail(40001, "底部导航不能包含重复页面")
         return tabs
 
     @field_validator("api_base_url")
     @classmethod
     def api_url(cls, value):
-        parsed = urlsplit(value)
-        if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None
-                or parsed.query or parsed.fragment or any(c.isspace() for c in value)):
-            raise ValueError("请填写完整的 HTTP(S) 服务地址")
-        return value.rstrip("/")
+        return platform_settings.api_url(value) if value else ""
+
+
+class LayoutTab(BaseModel):
+    target: Literal["index", "menu", "orders", "mine"]
+    label: Name
 
 
 class Layout(BaseModel):
     model_config = ConfigDict(extra="allow")
     components: list[dict] = Field(max_length=100)
-    tab_bar: list[dict] = Field(default_factory=list, max_length=10)
+    tab_bar: list[LayoutTab | TabItem] = Field(default_factory=list, min_length=2, max_length=4)
+
+    @field_validator("tab_bar")
+    @classmethod
+    def unique_tabs(cls, tabs):
+        targets = {tab.target if isinstance(tab, LayoutTab) else tab.pagePath.split("/")[1] for tab in tabs}
+        if len(targets) != len(tabs):
+            fail(40001, "底部导航不能包含重复页面")
+        return tabs
 
     @field_validator("components")
     @classmethod
@@ -134,22 +158,96 @@ def _initial(merchant):
                       published_meta=deepcopy(meta), version=1, published_at=stamp())
 
 
+def _legacy_tabs(values, *, layout=False):
+    tabs = values.get("tab_bar")
+    if isinstance(tabs, list) and any(
+        isinstance(tab, dict) and (tab.get("pagePath") in ("pages/booking/booking", "pages/member/member")
+                                   or tab.get("target") in ("booking", "member")) for tab in tabs
+    ):
+        return {**values, "tab_bar": deepcopy(TAB_BAR) if layout else _default_tabs()}
+    return values
+
+
+def _upgrade_miniapp(saved):
+    saved = _legacy_tabs(saved)
+    for key in ("qr_code_url", "logo_url", "default_avatar_url"):
+        url = saved.get(key)
+        if isinstance(url, str) and url.startswith("/media/") and ("?" in url or "#" in url):
+            saved = {**saved, key: urlsplit(url).path}
+    if "access_mode" not in saved:
+        # v3/v4 persisted localhost even when the merchant never supplied an override.
+        saved = {**saved, "access_mode": "merchant_own" if saved.get("app_id") else "platform_public"}
+        if saved.get("api_base_url") == platform_settings.DEFAULT_API:
+            saved["api_base_url"] = ""
+    return saved
+
+
 def _current(db, merchant):
-    return db.get(ShopDesign, merchant.id) or add(db, _initial(merchant))
+    row = db.get(ShopDesign, merchant.id) or add(db, _initial(merchant))
+    row.miniapp = _upgrade_miniapp(row.miniapp)
+    row.draft_schema = _legacy_tabs(row.draft_schema, layout=True)
+    row.published_schema = _legacy_tabs(row.published_schema, layout=True)
+    return row
 
 
-def _config(row):
-    return {key: getattr(row, key) for key in ("merchant_id", "shop_name", "theme", "miniapp",
-            "draft_schema", "published_schema", "version", "published_at")}
+def _miniapp_view(db, merchant_id, saved, theme, *, public=False):
+    platform = platform_settings.defaults(db, merchant_id)
+    common = platform["public_miniapp"]
+    values = {**MiniappInput().model_dump(), **_upgrade_miniapp(saved)}
+    # Explicit allowlist shared by customer reads and both download paths.
+    view = {name: values[name] for name in ("access_mode", "app_id", "qr_code_url", "logo_url",
+                                           "default_avatar_url", "nav_title")}
+    try:
+        view["tab_bar"] = [tab.model_dump() for tab in MiniappInput(tab_bar=values["tab_bar"]).tab_bar]
+    except BusinessError:
+        # Keep old invalid drafts readable. Publishing and exporting still require a valid saved list.
+        view["tab_bar"] = _default_tabs()
+    view["api_base_url"] = values["api_base_url"] or platform["api_base_url"]
+    view["tab_selected_color"] = values["tab_selected_color"] or theme.get("primary_color") or "#c62d33"
+    if public:
+        view["public_entry_path"] = common["entry_path"]
+        if view["access_mode"] == "platform_public":
+            view["app_id"] = common["app_id"]
+            view["qr_code_url"] = common["qr_code_url"] or view["qr_code_url"]
+        return view
+
+    pay = {**WechatPay().model_dump(), **(saved.get("wechat_pay") or {})}
+    view["app_secret_masked"] = platform_settings.mask(values["app_secret"])
+    view["wechat_pay"] = {
+        "enabled": pay["enabled"], "mchid": pay["mchid"], "cert_serial_no": pay["cert_serial_no"],
+        "api_v3_key_masked": platform_settings.mask(pay["api_v3_key"]),
+        "private_key_masked": "****" if pay["private_key"] else "",
+    }
+    return view
 
 
-def _edit(row, body):
+def _config(db, row):
+    result = {key: getattr(row, key) for key in ("merchant_id", "shop_name", "theme",
+              "draft_schema", "published_schema", "version", "published_at")}
+    result["miniapp"] = _miniapp_view(db, row.merchant_id, row.miniapp, row.theme)
+    return result
+
+
+def _edit(db, row, body):
     if body.shop_name is not None:
         row.shop_name = body.shop_name
     if body.theme is not None:
         row.theme = {**row.theme, **body.theme}
     if body.miniapp is not None:
-        row.miniapp = {**row.miniapp, **body.miniapp.model_dump(exclude_unset=True)}
+        patch = body.miniapp.model_dump(exclude_unset=True, exclude_none=True)
+        platform_settings.merge_secret(patch, "app_secret")
+        if "wechat_pay" in patch:
+            pay = patch["wechat_pay"]
+            for key in ("api_v3_key", "private_key"):
+                platform_settings.merge_secret(pay, key)
+            patch["wechat_pay"] = {**(row.miniapp.get("wechat_pay") or {}), **pay}
+        if patch.get("app_id") and "access_mode" not in patch:
+            # Old clients supplied only their own app_id, before access_mode existed.
+            patch["access_mode"] = "merchant_own"
+        if "api_base_url" in patch and not row.miniapp.get("api_base_url"):
+            if patch["api_base_url"] == platform_settings.defaults(db, row.merchant_id)["api_base_url"]:
+                patch["api_base_url"] = ""  # A form round-trip must not pin an inherited URL.
+        row.miniapp = {**row.miniapp, **patch}
     if body.draft_schema is not None:
         row.draft_schema = body.draft_schema.model_dump(exclude_unset=True)
 
@@ -158,12 +256,22 @@ def _check_saved_tabs(row):
     # A publish without a request body can reuse drafts saved before page validation.
     if "tab_bar" in row.miniapp:
         MiniappInput(tab_bar=row.miniapp["tab_bar"])
+    if "tab_bar" in row.draft_schema:
+        try:
+            Layout(components=[], tab_bar=row.draft_schema["tab_bar"])
+        except ValidationError:
+            fail(40001, "请检查底部导航配置")
 
 
 def _save(db, row):
     _check_saved_tabs(row)
     # Retain images used by either version until both draft and published views release them.
     paths = set()
+    for miniapp in (row.miniapp, row.published_meta.get("miniapp", {})):
+        for key in ("qr_code_url", "logo_url", "default_avatar_url"):
+            url = miniapp.get(key)
+            if isinstance(url, str) and url.startswith("/media/"):
+                paths.add(urlsplit(url).path)
     for schema in (row.draft_schema, row.published_schema):
         for block in (schema or {}).get("components", []):
             if block["type"] != "banner":
@@ -178,16 +286,16 @@ def _save(db, row):
         images = list(db.scalars(select(assets.Asset).filter_by(merchant_id=mid, media_type="image")
                                  .where(assets.Asset.url.in_(paths))))
         if len(images) != len(paths):
-            fail(40004, "轮播图片素材不存在")
+            fail(40004, "店铺图片素材不存在")
         for image in images:
             assets.check_product_access(db, db.info["actor"], image.id)
             assets.reference(db, mid, image.id, "shop_design", mid)
-    return _config(row)
+    return _config(db, row)
 
 
 @router.get(DESIGN + "/config")
 def config(db: DB, user: Principal):
-    return _config(_current(db, user.merchant))
+    return _config(db, _current(db, user.merchant))
 
 
 @router.get(DESIGN + "/presets")
@@ -203,7 +311,7 @@ def presets(user: Principal):
 @router.put(DESIGN + "/draft")
 def draft(body: DesignInput, db: DB, user: Principal):
     row = _current(db, user.merchant)
-    _edit(row, body)
+    _edit(db, row, body)
     return _save(db, row)
 
 
@@ -211,9 +319,11 @@ def draft(body: DesignInput, db: DB, user: Principal):
 def publish(db: DB, user: Principal, body: DesignInput | None = None):
     row = _current(db, user.merchant)
     if body is not None:
-        _edit(row, body)
+        _edit(db, row, body)
     row.published_schema = deepcopy(row.draft_schema)
-    row.published_meta = {"shop_name": row.shop_name, "theme": deepcopy(row.theme), "miniapp": deepcopy(row.miniapp)}
+    # A published snapshot needs neither WeChat credentials nor the current platform defaults.
+    miniapp = {key: deepcopy(value) for key, value in row.miniapp.items() if key not in ("app_secret", "wechat_pay")}
+    row.published_meta = {"shop_name": row.shop_name, "theme": deepcopy(row.theme), "miniapp": miniapp}
     row.version += 1
     row.published_at = stamp()
     return _save(db, row)
@@ -233,9 +343,19 @@ def package(db: DB, user: Principal):
     row = _current(db, user.merchant)
     _check_saved_tabs(row)
     name = f"laike-miniapp-merchant-{row.merchant_id}.zip"
-    stream = miniapp_zip(MINIAPP_ROOT, row.merchant_id, row.shop_name, row.miniapp, row.theme)
+    miniapp = _miniapp_view(db, row.merchant_id, row.miniapp, row.theme, public=True)
+    stream = miniapp_zip(MINIAPP_ROOT, row.merchant_id, row.shop_name, miniapp, row.theme)
     return StreamingResponse(stream, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store"})
+
+
+@router.get(DESIGN + "/config-js", response_class=Response)
+def download_config(db: DB, user: Principal):
+    row = _current(db, user.merchant)
+    _check_saved_tabs(row)
+    miniapp = _miniapp_view(db, row.merchant_id, row.miniapp, row.theme, public=True)
+    return Response(config_js(row.merchant_id, row.shop_name, miniapp), media_type="text/javascript", headers={
+        "Content-Disposition": 'attachment; filename="config.js"', "Cache-Control": "private, no-store"})
 
 
 def _reviews(schema):
@@ -279,8 +399,15 @@ def storefront(db: DB, merchant_id: int):
             continue
         target = coupons if campaign.campaign_type == "coupon" else campaigns
         target.append(masked(fields(campaign)))
+    meta = row.published_meta
+    levels = ("id", "name", "required_growth", "discount_rate", "perks_desc")
     return {
-        "merchant_id": merchant_id, **row.published_meta, "schema": row.published_schema,
+        "merchant_id": merchant_id, "shop_name": meta["shop_name"], "theme": meta["theme"],
+        "miniapp": _miniapp_view(db, merchant_id, meta.get("miniapp", {}), meta["theme"], public=True),
+        "schema": _legacy_tabs(row.published_schema, layout=True),
+        "categories": [{k: item[k] for k in ("id", "name", "sort_order")} for item in shop["categories"]],
+        "member_levels": [{k: level[k] for k in levels} for level in shop["member_levels"]],
+        "points_items": shop["points_items"], "recharge_packages": shop["recharge_packages"], "payment_mode": "mock",
         "stores": shop["stores"], "products": shop["products"], "coupons": coupons, "campaigns": campaigns,
         "booking_forms": list(_open_forms(shop["booking_forms"])), "reviews": list(_reviews(row.published_schema)),
     }

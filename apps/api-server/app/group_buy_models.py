@@ -41,7 +41,7 @@ class Category(TenantRow, Base):
 
 class Product(TenantRow, Base):
     __tablename__ = "group_buy_products"
-    __table_args__ = (CheckConstraint("stock >= 0 AND price_fen > 0 AND valid_days > 0"),)
+    __table_args__ = (CheckConstraint("stock >= 0 AND price_fen > 0 AND valid_days > 0"), {"sqlite_autoincrement": True})
     category_id: Mapped[int | None] = mapped_column(ForeignKey("group_buy_categories.id"))
     title: Mapped[str]
     content_desc: Mapped[str] = mapped_column(default="")

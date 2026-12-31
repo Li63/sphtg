@@ -4,7 +4,7 @@ Page({
   data: {
     loading: true,
     shopName: api.config.SHOP_NAME,
-    theme: { primary_color: '#e11d48', bg_color: '#f6f7f9' },
+    theme: { primary_color: '#c62d33', bg_color: '#f6f7f9' },
     components: [],
     products: [],
     filteredProducts: [],
@@ -14,7 +14,10 @@ Page({
     keyword: ''
   },
 
-  onLoad() {
+  onLoad(options) {
+    if (options && options.merchant_id) {
+      api.setActiveMerchantId(options.merchant_id)
+    }
     this.loadShop()
   },
 
@@ -25,7 +28,7 @@ Page({
   async loadShop() {
     this.setData({ loading: true })
     try {
-      const data = await api.get(`/api/v1/customer/shop/${api.config.MERCHANT_ID}`)
+      const data = await api.get(`/api/v1/customer/shop/${api.getMerchantId()}`)
       const products = (data.products || []).map((p) => ({
         ...p,
         cover_image_url: api.resolveUrl(p.cover_image_url),
@@ -76,25 +79,24 @@ Page({
 
   onOpenProduct(e) {
     const id = e.currentTarget.dataset.id
-    wx.navigateTo({ url: `/pages/product/product?id=${id}` })
+    api.navigateSmart(`/pages/product/product?id=${id}`)
   },
 
   onQuickNav(e) {
     const target = e.currentTarget.dataset.target
-    if (target === 'booking') wx.switchTab({ url: '/pages/booking/booking' })
-    else if (target === 'member') wx.switchTab({ url: '/pages/member/member' })
-    else if (target === 'orders') wx.switchTab({ url: '/pages/orders/orders' })
-    else wx.showToast({ title: '已定位热门团购区', icon: 'none' })
+    if (target === 'menu' || target === 'products') api.navigateSmart('/pages/menu/menu')
+    else if (target === 'booking') api.navigateSmart('/pages/booking/booking')
+    else if (target === 'member' || target === 'mine') api.navigateSmart('/pages/mine/mine')
+    else if (target === 'orders') api.navigateSmart('/pages/orders/orders')
+    else api.navigateSmart('/pages/menu/menu')
   },
 
   onGoTab(e) {
-    wx.switchTab({ url: e.currentTarget.dataset.url })
+    api.navigateSmart(e.currentTarget.dataset.url)
   },
 
   onBannerTap() {
-    if (this.data.products.length) {
-      wx.navigateTo({ url: `/pages/product/product?id=${this.data.products[0].id}` })
-    }
+    api.navigateSmart('/pages/menu/menu')
   },
 
   onCallStore() {

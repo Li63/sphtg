@@ -165,6 +165,7 @@ const navGroups = computed(() => {
         items: [
           { path: '/admin/apps-pricing', title: '应用中心与定价', icon: AppWindow },
           { path: '/admin/templates', title: '创作模板库', icon: Layers },
+          { path: '/admin/system-settings', title: '平台系统设置', icon: Settings },
         ],
       },
     ]
@@ -199,9 +200,9 @@ const navGroups = computed(() => {
   const coreChainApps = [
     has('group_buy') && { path: '/merchant/group-buy', title: '视频号团购', icon: ShoppingBag, tag: '主链路' },
     has('group_buy') && { path: '/merchant/shop-design', title: '店铺设计(小程序)', icon: Palette, tag: '装修' },
+    (has('ecom_detail') || has('group_buy') || has('matrix')) && { path: '/merchant/image-gen', title: '图片生成', icon: Image, tag: '产品/宣传' },
+    (has('matrix') || has('group_buy') || has('shop_review') || has('short_drama')) && { path: '/merchant/video-gen', title: '视频生成', icon: Clapperboard, tag: '探店/短剧' },
     has('matrix') && { path: '/merchant/matrix', title: '视频剪辑', icon: Film },
-    (has('matrix') || has('group_buy') || has('shop_review')) && { path: '/merchant/video-gen', title: '视频生成(模板库)', icon: Clapperboard, tag: '模板' },
-    has('ecom_detail') && { path: '/merchant/ecom-detail', title: 'AI 电商详情页', icon: Image },
     has('map_leads') && { path: '/merchant/map-leads', title: '地图获客(高德)', icon: MapPin, tag: '找电话' },
     has('moments_ad') && { path: '/merchant/moments-ad', title: '朋友圈广告', icon: Megaphone, tag: '投流' },
   ].filter(Boolean)

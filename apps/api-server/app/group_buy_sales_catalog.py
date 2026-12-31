@@ -245,6 +245,10 @@ def check_delete(db, row):
         if any(db.scalar(select(model.id).filter_by(merchant_id=mid, product_id=row.id).limit(1))
                for model in (Order, Copywriting, PublishTask)):
             fail(40001, "已关联订单、文案或发布任务的商品请改为下架")
+        from .creative import Creation
+        for req in db.scalars(select(Creation.request_json).filter_by(merchant_id=mid)):
+            if isinstance(req, dict) and req.get("product_id") == row.id:
+                fail(40001, "已关联图片或视频创作作品的商品请改为下架")
 
 
 def resource(path, model, schema):

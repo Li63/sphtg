@@ -3,16 +3,16 @@ import re
 from typing import Annotated, Literal, get_args
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import JSON, ForeignKey, Text, inspect, or_, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .commerce import Id, Name, add, fields
-from .core import Base, check_app, fail, stamp
+from .core import IMAGE_GEN_APPS, Base, check_app, fail, stamp
 from .identity import DB
 
 router = APIRouter(prefix="/api/v1", tags=["创作模板库"])
-CreativeApp = Literal["shop_review", "short_drama", "ecom_detail", "video_gen"]
+CreativeApp = Literal["shop_review", "short_drama", "ecom_detail", "video_gen", "product_image", "promo_image"]
 AspectRatio = Literal["9:16", "16:9", "1:1"]
 DEFAULT_VIDEO_MODEL = "wan2.6-t2v"
 
@@ -118,20 +118,13 @@ class TemplateInput(BaseModel):
         return [v.model_dump(exclude_unset=True) for v in variables]
 
 
-class TemplateBatch(BaseModel):
-    items: list[TemplateInput]
-    exported_at: str | None = None
-    count: int | None = None
+TemplateList = Annotated[list[TemplateInput], Field(max_length=1000)]
 
-    @model_validator(mode="after")
-    def check_size(self):
-        # A full catalog backup can be empty or larger than a manual batch.
-        if self.exported_at:
-            if self.count != len(self.items):
-                raise ValueError("备份模板数量不一致")
-        elif not 1 <= len(self.items) <= 500:
-            raise ValueError("请一次导入 1 至 500 个模板")
-        return self
+
+class TemplateBatch(BaseModel):
+    items: TemplateList
+    exported_at: str | None = None
+    count: int | None = Field(default=None, strict=True, ge=0)
 
 
 class TemplateEdit(TemplateInput):
@@ -150,8 +143,17 @@ def _validate(row):
     if row.app_code == "ecom_detail":
         if row.page_count not in (1, 6):
             fail(40001, "详情页模板仅支持单张或整套六屏")
-    elif row.duration_sec < 1:
+    elif row.app_code not in IMAGE_GEN_APPS and row.duration_sec < 1:
         fail(40001, "视频模板时长须为 1 至 30 秒")
+
+
+def _new_template(body):
+    if body.app_code in IMAGE_GEN_APPS:
+        defaults = dict(duration_sec=0, page_count=1, aspect_ratio="1:1", model_code="image")
+        data = body.model_dump()
+        data.update({k: v for k, v in defaults.items() if k not in body.model_fields_set})
+        return CreativeTemplate(**data)
+    return CreativeTemplate(**body.model_dump())
 
 
 def _get(db, key):
@@ -171,14 +173,19 @@ def admin_templates(db: DB, app_code: CreativeApp | Literal[""] | None = None):
 
 @router.post("/admin/templates")
 def create_template(body: TemplateInput, db: DB):
-    row = CreativeTemplate(**body.model_dump())
+    row = _new_template(body)
     _validate(row)
     return fields(add(db, row))
 
 
 @router.post("/admin/templates/batch-import")
-def import_templates(body: TemplateBatch, db: DB):
-    rows = [CreativeTemplate(**item.model_dump()) for item in body.items]
+def import_templates(body: TemplateBatch | TemplateList, db: DB):
+    batch = body if isinstance(body, TemplateBatch) else TemplateBatch(items=body)
+    if not batch.items and not (batch.exported_at and batch.count == 0):
+        fail(40001, "导入列表为空，请至少包含 1 条模板")
+    if batch.exported_at and batch.count is not None and batch.count != len(batch.items):
+        fail(40001, "备份模板数量不一致")
+    rows = [_new_template(item) for item in batch.items]
     for row in rows:
         _validate(row)
     db.add_all(rows)
@@ -250,6 +257,28 @@ def seed(db):
         from .creative_presets import video_templates
         db.add_all(CreativeTemplate(**item) for item in video_templates())
         db.add(CatalogSeed(version=2))
+    if not db.get(CatalogSeed, 3):
+        _seed_commercial(db)
+
+
+def _seed_commercial(db):
+    from .creative_presets import commercial_templates, video_instructions
+
+    # Identify the original seed by its public script as well as its name. Admin-created
+    # templates without a system prompt must remain editable as free-form scripts.
+    originals = {(code, title, script) for code, entries in (("shop_review", REVIEWS), ("short_drama", DRAMAS))
+                 for _, title, _, _, script in entries}
+    query = select(CreativeTemplate).where(CreativeTemplate.app_code.in_(("shop_review", "short_drama")),
+                                            CreativeTemplate.system_prompt == "")
+    for row in db.scalars(query):
+        if (row.app_code, row.title, row.sample_script) in originals:
+            prompt, schema = video_instructions(row.app_code, row.sample_script)
+            row.system_prompt = prompt
+            if not row.variables_schema:
+                # Original clients still send a complete script without form variables.
+                row.variables_schema = [{**field, "required": False} for field in schema]
+    db.add_all(CreativeTemplate(**item) for item in commercial_templates())
+    db.add(CatalogSeed(version=3))
 
 
 def _seed_original(db):

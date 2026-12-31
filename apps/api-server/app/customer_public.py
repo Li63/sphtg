@@ -17,10 +17,15 @@ for module in (group_buy, group_buy_members, nfc, store_qr):
 
 
 COOKIE = "laike_visitor"
+MEMBER_IDENTIFY = PREFIX + "group-buy/member/identify"
+MEMBER_LOGOUT = PREFIX + "group-buy/member/logout"
 
 
 def identify(request, db):
-    if request.method == "POST" and request.url.path.rstrip("/") == PREFIX + "group-buy/orders":
+    path = request.url.path.rstrip("/")
+    if request.method == "POST" and path in {
+        PREFIX + "group-buy/orders", PREFIX + "group-buy/cart-checkout", PREFIX + "group-buy/recharge",
+    }:
         # Check before validation and before any earlier development receipt can be replayed.
         group_buy_sales.check_mock_payment()
     # A random browser handle supports guest claims without treating a nickname as identity.
@@ -28,7 +33,7 @@ def identify(request, db):
     if not re.fullmatch(r"[a-f0-9]{32}", visitor):
         # A retry can arrive before the first Set-Cookie response, e.g. after a network timeout.
         key = request.headers.get("x-idempotency-key", "").strip()
-        if key and request.method == "POST":
+        if key and request.method == "POST" and path not in {MEMBER_IDENTIFY, MEMBER_LOGOUT}:
             seed = f"laike-guest\n{request.url.path.rstrip('/')}\n{key}".encode()
             visitor = hmac.new(identity.SECRET.encode(), seed, hashlib.sha256).hexdigest()[:32]
         else:
@@ -58,6 +63,12 @@ async def receipt_slot(request, path, key):
     if family == "group-buy" and code in {"orders", "points"}:
         phone = body.get("phone") or body.get("customer_phone")
         identity = [request.state.db.info["visitor_id"], phone or identity]
+    elif family == "group-buy" and code == "cart-checkout":
+        # Keep mutable contact fields in the fingerprint, never in the checkout scope.
+        identity = ["cart-checkout", request.state.db.info["visitor_id"]]
+    elif family == "group-buy" and code == "recharge":
+        # Credentials are rechecked on every replay. A lost cookie must not double-credit a member.
+        identity = ["recharge", body.get("member_id")]
     scope = json.dumps([family, tenant, identity], sort_keys=True).encode()
     return ("customer:" + hashlib.sha256(scope).hexdigest(), key), body
 
@@ -73,5 +84,9 @@ def check_replay(db, path, body, prior_data):
         store_qr.resolve(db, code)
     elif path.endswith("/points/redeem"):
         group_buy_members.check_redeem(db, group_buy_members.Redeem.model_validate(body))
+    elif path == PREFIX + "group-buy/cart-checkout":
+        group_buy_sales.cart_products(db, group_buy_sales.CartCheckout.model_validate(body))
+    elif path == PREFIX + "group-buy/recharge":
+        group_buy_members.check_recharge(db, group_buy_members.CustomerRecharge.model_validate(body))
     else:
         group_buy.check_replay(db, path, body)

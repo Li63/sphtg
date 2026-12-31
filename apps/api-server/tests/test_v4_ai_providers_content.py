@@ -834,9 +834,9 @@ def test_v4_tabs_publish_rechecks_previously_saved_draft(client, login):
 
 def test_v4_tabs_package_preserves_all_pages_in_merchant_order(client, login):
     shop = login("coffee_direct")
-    pages = ["product", "member", "orders", "index", "booking"]
+    pages = ["menu", "mine", "orders", "index"]
     tabs = [{"pagePath": f"pages/{page}/{page}", "text": f"门店{i}"} for i, page in enumerate(pages)]
-    for size in range(2, 6):
+    for size in range(2, 5):
         payload = {"miniapp": {"tab_bar": tabs[:size]}}
         data(client.put(DESIGN + "/draft", headers=shop, json=payload))
         assert data(client.post(DESIGN + "/publish", headers=shop))["miniapp"]["tab_bar"] == tabs[:size]

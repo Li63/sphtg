@@ -67,7 +67,7 @@ def _configure_app(manifest, shop_name, miniapp, theme):
     if not tabs and not manifest.get("tabBar"):
         return
     tab_bar = manifest.setdefault("tabBar", {})
-    color = (theme or {}).get("primary_color") or miniapp.get("tab_selected_color")
+    color = miniapp.get("tab_selected_color") or (theme or {}).get("primary_color")
     if isinstance(color, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", color):
         tab_bar["selectedColor"] = color
 
@@ -79,13 +79,20 @@ def _configure_app(manifest, shop_name, miniapp, theme):
         tab_bar["list"] = [{**existing.get(tab["pagePath"], {}), **tab} for tab in tabs]
 
 
+def config_js(merchant_id, shop_name, miniapp):
+    app_id = miniapp["app_id"] or "wx_replace_with_your_appid"
+    tabs = [tab["pagePath"] for tab in (miniapp.get("tab_bar") or []) if isinstance(tab, dict) and tab.get("pagePath")]
+    if not tabs:
+        tabs = ["pages/index/index", "pages/menu/menu", "pages/orders/orders", "pages/mine/mine"]
+    settings = {"MERCHANT_ID": merchant_id, "API_BASE_URL": miniapp["api_base_url"],
+                "SHOP_NAME": shop_name, "APP_ID": app_id, "TAB_PAGES": tabs}
+    # JSON literals safely escape quotes, backslashes and line breaks in user-provided strings.
+    return "module.exports = {\n" + ",\n".join(
+        f"  {key}: {json.dumps(value, ensure_ascii=False)}" for key, value in settings.items()) + "\n}\n"
+
+
 def miniapp_zip(root, merchant_id, shop_name, miniapp, theme=None):
     app_id = miniapp["app_id"] or "wx_replace_with_your_appid"
-    settings = {"MERCHANT_ID": merchant_id, "API_BASE_URL": miniapp["api_base_url"],
-                "SHOP_NAME": shop_name, "APP_ID": app_id}
-    # JSON literals safely escape quotes, backslashes and line breaks in user-provided strings.
-    config = "module.exports = {\n" + ",\n".join(
-        f"  {key}: {json.dumps(value, ensure_ascii=False)}" for key, value in settings.items()) + "\n}\n"
     files = dict(_files(root)) if root.is_dir() else {}
     project = files.get("project.config.json")
     metadata = json.loads(project.read_text("utf-8-sig")) if project else {"compileType": "miniprogram"}
@@ -99,10 +106,17 @@ def miniapp_zip(root, merchant_id, shop_name, miniapp, theme=None):
         files = {}
         generated = _minimal_project()
         manifest = json.loads(generated.pop("app.json"))
+        # A standalone backend without the native source can still export a shop preview.
+        for tab in miniapp.get("tab_bar", []):
+            page = tab["pagePath"]
+            if page not in manifest["pages"]:
+                manifest["pages"].append(page)
+                generated[page + ".js"] = generated["pages/index/index.js"]
+                generated[page + ".wxml"] = generated["pages/index/index.wxml"]
     _configure_app(manifest, shop_name, miniapp, theme)
     generated["app.json"] = json.dumps(manifest, ensure_ascii=False, indent=2)
     generated["project.config.json"] = json.dumps(metadata, ensure_ascii=False, indent=2)
-    generated["config.js"] = config
+    generated["config.js"] = config_js(merchant_id, shop_name, miniapp)
     return _stream(files, generated)
 
 

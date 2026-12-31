@@ -58,6 +58,8 @@ def install_schema(service, public, required, customer_prefix):
                 valid = {"description": "成功", **deepcopy(envelope)}
                 if path.endswith("/ledgers/export"):
                     valid = {"description": "导出明细", "content": {"text/csv": {"schema": {"type": "string"}}}}
+                elif path.endswith("/shop-design/config-js"):
+                    valid = {"description": "下载 config.js", "content": {"text/javascript": {"schema": {"type": "string"}}}}
                 elif path.endswith("/miniapp-package.zip") or ("/phone-packs/" in path and path.endswith("/export")):
                     types = ["application/zip"]
                     if "/phone-packs/" in path:

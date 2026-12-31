@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+import subprocess
 from tempfile import TemporaryDirectory
 import time
 import wave
@@ -63,7 +64,8 @@ def _poll(client, config, prefix, task_id, *, envelope=None, status="status"):
 
 
 def _bailian(client, config, prompt, video=None):
-    params = {"size": "1024*1024", "n": 1}
+    size = {"9:16": "720*1280", "16:9": "1280*720"}.get(config.get("aspect_ratio"), "1024*1024")
+    params = {"size": size, "n": 1}
     endpoint = "/services/aigc/text2image/image-synthesis"
     if video:
         size = {"16:9": "1280*720", "9:16": "720*1280", "1:1": "960*960"}[video["aspect_ratio"]]
@@ -79,6 +81,8 @@ def _kling(client, config, prompt, video=None):
     payload = {"model_name": config["default_model"], "prompt": prompt}
     if video:
         payload.update(duration=str(video["duration_sec"]), aspect_ratio=video["aspect_ratio"])
+    elif config.get("aspect_ratio"):
+        payload["aspect_ratio"] = config["aspect_ratio"]
     path = "/videos/text2video" if video else "/images/generations"
     job = _request(client, config, path, payload)["data"]
     result = _poll(client, config, path, job["task_id"], envelope="data", status="task_status")
@@ -94,8 +98,12 @@ def generate_image(config, prompt):
             image = _media(client, adapter(client, config, prompt), 24 * MB)
         else:
             payload = {"model": config["default_model"], "prompt": prompt}
+            ratio = config.get("aspect_ratio")
             if kind == "jimeng":
-                payload.update(response_format="url", size="2K", watermark=False)
+                size = {"9:16": "1440x2560", "16:9": "2560x1440", "1:1": "2048x2048"}.get(ratio, "2K")
+                payload.update(response_format="url", size=size, watermark=False)
+            elif ratio:
+                payload["size"] = {"9:16": "1024x1536", "16:9": "1536x1024", "1:1": "1024x1024"}[ratio]
             item = _request(client, config, "/images/generations", payload)["data"][0]
             image = (b64decode(item["b64_json"], validate=True) if item.get("b64_json")
                      else _media(client, item["url"], 24 * MB))
@@ -159,8 +167,21 @@ def wav_sample_rate(content: bytes) -> int:
             source.setpos(frames - 1)
             if len(source.readframes(1)) != channels * width:
                 raise ValueError("配音音频帧不完整")
-            return rate
-    except (wave.Error, EOFError, RuntimeError) as exc:
+        with TemporaryDirectory() as folder:
+            candidate = Path(folder, "speech.wav")
+            candidate.write_bytes(content)
+            streams, duration = probe(candidate)
+            if "audio" not in streams or duration <= 0:
+                raise ValueError("配音缺少有效音频流")
+            decoded = subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "wav", "-i", str(candidate), "-f", "null", "-"],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+            )
+            # Some decoders log damaged packets but still exit successfully.
+            if decoded.returncode or decoded.stderr.strip():
+                raise ValueError("配音音频帧解码失败")
+        return rate
+    except (wave.Error, EOFError, RuntimeError, OSError, subprocess.SubprocessError, ArithmeticError) as exc:
         raise ValueError("语音合成未返回有效 WAV 音频") from exc
 
 

@@ -189,9 +189,10 @@ def test_v2_upgrade_preserves_data_and_reseeds_only_new_catalog(client):
         conn.execute("ALTER TABLE v2_audiences RENAME TO moments_audiences")
         conn.execute("UPDATE group_buy_products SET title='保留原套餐' WHERE id=1")
         conn.execute("UPDATE merchant_settings SET browser_key='example-browser' WHERE merchant_id=1")
-        conn.execute("DELETE FROM creative_templates WHERE app_code='video_gen'")
-        conn.execute("DELETE FROM creative_catalog_seeds WHERE version=2")
-        conn.execute("DELETE FROM apps WHERE app_code='video_gen'")
+        # Only the first 48 templates existed in v2, before both subsequent seed batches.
+        conn.execute("DELETE FROM creative_templates WHERE id > 48")
+        conn.execute("DELETE FROM creative_catalog_seeds WHERE version IN (2, 3)")
+        conn.execute("DELETE FROM apps WHERE app_code IN ('video_gen', 'product_image', 'promo_image')")
         conn.execute("DROP TABLE shop_designs")
         for table, names in columns.items():
             if table == "moments_audiences":
@@ -212,10 +213,15 @@ def test_v2_upgrade_preserves_data_and_reseeds_only_new_catalog(client):
         assert (item.title, item.cover_image_url, item.detail_images) == ("保留原套餐", "", [])
         assert db.get(Order, 1).customer_id_key is None
         templates = db.scalars(select(CreativeTemplate)).all()
-        old = [row for row in templates if row.app_code != "video_gen"]
-        assert len(old) == 48 and len(templates) == 60
-        assert all(t.system_prompt == t.cover_url == "" and t.variables_schema == t.tags == []
-                   and t.aspect_ratio == "9:16" and t.model_code == "wan2.6-t2v" for t in old)
+        old = [row for row in templates if row.id <= 48]
+        assert len(old) == 48 and len(templates) == 108
+        assert all(t.cover_url == "" and t.tags == [] and t.aspect_ratio == "9:16"
+                   and t.model_code == "wan2.6-t2v" for t in old)
+        for row in old:
+            if row.app_code == "ecom_detail":
+                assert row.system_prompt == "" and row.variables_schema == []
+            else:
+                assert row.system_prompt and row.variables_schema
 
 
 def test_binary_download_openapi(client):
@@ -796,7 +802,7 @@ def test_admin_can_submit_full_catalog_without_granting_video_independently(clie
     for endpoint, key in (("merchants", "authorized_app_codes"), ("agents", "allowed_app_codes")):
         path = f"/api/v1/admin/{endpoint}/1"
         saved = response_data(client.patch(path, headers=admin, json={key: values}))
-        assert saved[key] == [code for code in values if code != "video_gen"]
+        assert saved[key] == [code for code in values if code not in {"video_gen", "product_image", "promo_image"}]
         assert client.patch(path, headers=admin, json={key: ["crm", "video_gen"]}).status_code == 400
 
 

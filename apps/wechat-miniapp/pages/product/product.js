@@ -14,7 +14,7 @@ Page({
     const id = Number(options.id)
     if (!id) return
     try {
-      const p = await api.get(`/api/v1/customer/shop/${api.config.MERCHANT_ID}/products/${id}`)
+      const p = await api.get(`/api/v1/customer/shop/${api.getMerchantId()}/products/${id}`)
       this.setData({
         product: {
           ...p,
@@ -39,7 +39,7 @@ Page({
     this.setData({ submitting: true })
     try {
       const order = await api.post('/api/v1/customer/group-buy/orders', {
-        merchant_id: api.config.MERCHANT_ID,
+        merchant_id: api.getMerchantId(),
         product_id: this.data.product.id,
         quantity: 1,
         customer_name: this.data.buyerName || '微信顾客',
@@ -47,15 +47,15 @@ Page({
         promoter_code: this.data.promoterCode.trim()
       }, { idempotencyKey: api.makeIdempotencyKey('wx_ord') })
 
-      const saved = wx.getStorageSync('laike_orders') || []
+      const saved = api.getMerchantStorage('orders', []) || []
       saved.unshift(order)
-      wx.setStorageSync('laike_orders', saved.slice(0, 30))
+      api.setMerchantStorage('orders', saved.slice(0, 30))
 
       wx.showModal({
         title: '抢购成功',
         content: `电子团购券码：${order.voucher_code}\n到店出示给前台核销即可！`,
         showCancel: false,
-        success: () => wx.switchTab({ url: '/pages/orders/orders' })
+        success: () => api.navigateSmart('/pages/orders/orders')
       })
     } finally {
       this.setData({ submitting: false })

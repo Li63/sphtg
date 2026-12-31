@@ -205,6 +205,181 @@ def _hero(source, size, palette, index):
         return cut.convert("RGB")
 
 
+_COMMERCIAL_SIZES = {"1:1": (1080, 1080), "9:16": (1080, 1620), "16:9": (1620, 1080)}
+
+
+# Commercial demo art stays local. Each scene is composed on a transparent square
+# so a wide banner and a tall poster can share a motif without letterboxing.
+def _product_art(category, size, palette):
+    _, ink, brand, paper, panel, highlight = palette
+    backdrop = ImageOps.colorize(Image.radial_gradient("L").resize(size), highlight, brand)
+    art = Image.new("RGBA", (760, 680))
+    draw = ImageDraw.Draw(art)
+    draw.ellipse((94, 524, 666, 609), fill=ink + "48")
+    if category in {"咖啡茶饮", "下午茶套餐宣传"}:
+        draw.ellipse((470, 203, 661, 437), outline=paper, width=36)
+        draw.rounded_rectangle((130, 142, 557, 560), 134, fill=paper)
+        draw.rectangle((130, 143, 557, 327), fill=paper)
+        draw.ellipse((130, 73, 557, 240), fill=panel)
+        draw.ellipse((154, 88, 533, 224), fill="#663B25")
+        draw.ellipse((177, 101, 510, 216), fill="#B87643")
+        for i in range(4):
+            r = i * 12
+            draw.arc((238 + r, 113 + r, 449 - r, 194), 0, 180, fill=paper, width=8)
+        draw.line((343, 118, 343, 207), fill=paper, width=7)
+    elif category in {"餐饮美食", "团购大促主图"}:
+        draw.pieslice((94, 37, 666, 575), 0, 180, fill=paper)
+        draw.ellipse((94, 179, 666, 416), fill=panel)
+        draw.ellipse((115, 195, 645, 396), fill="#9B4226")
+        for i in range(5):
+            draw.arc((172 + 12*i, 237, 492 - 8*i, 365 - 10*i), 0, 180, fill="#FFDC89", width=8)
+        draw.ellipse((392, 232, 555, 327), fill="#FFF5DD")
+        draw.ellipse((438, 249, 512, 309), fill="#F6A52A")
+        for x, y in ((282, 249), (536, 340), (352, 276)):
+            draw.ellipse((x-29, y-12, x+29, y+12), fill="#669348")
+        for dx in (0, 38):
+            draw.line((274 + dx, 285, 539 + dx, 62), fill=ink, width=14)
+    elif category == "烘焙甜品":
+        draw.ellipse((72, 401, 688, 600), fill=panel)
+        draw.polygon([(153, 219), (602, 198), (602, 462), (153, 496)], fill="#DE854C")
+        for y in (216, 317, 417):
+            draw.polygon([(153, y), (602, y-21), (602, y+17), (153, y+38)], fill=paper)
+        draw.polygon([(153, 225), (372, 112), (602, 204)], fill=panel)
+        for x, y in ((364, 126), (449, 156), (286, 169)):
+            draw.ellipse((x-42, y-50, x+42, y+42), fill="#B9252D")
+            draw.ellipse((x-30, y-40, x-7, y-24), fill="#FFB2A3")
+    elif category in {"美妆护肤", "美业新人体验"}:
+        for x, w, y in ((340, 200, 186), (166, 236, 350)):
+            draw.rounded_rectangle((x+22, y-100, x+w-22, y+25), 16, fill=ink)
+            draw.rounded_rectangle((x, y, x+w, 569), 38, fill=panel)
+            draw.rounded_rectangle((x+18, y+18, x+32, 531), 7, fill=paper)
+            draw.ellipse((x+w//2-25, y+72, x+w//2+25, y+122), fill=brand)
+    elif category == "数码3C":
+        draw.rounded_rectangle((205, 52, 555, 565), 55, fill=ink, outline=paper, width=7)
+        draw.rounded_rectangle((226, 75, 534, 542), 38, fill=brand)
+        for r in (70, 103, 136):
+            draw.ellipse((380-r, 334-r, 380+r, 334+r), outline=highlight, width=9)
+        draw.rounded_rectangle((327, 89, 433, 108), 10, fill=ink)
+    elif category in {"门窗家居", "门窗量尺邀约", "酒店特惠房"}:
+        draw.rectangle((149, 94, 611, 558), fill="#A8D5E8", outline=ink, width=27)
+        draw.ellipse((436, 173, 521, 258), fill="#FFE7A1")
+        draw.polygon([(176, 404), (275, 310), (584, 476), (584, 530), (176, 530)], fill="#5F9481")
+        draw.rectangle((365, 95, 395, 545), fill=ink)
+        draw.rectangle((149, 265, 611, 286), fill=ink)
+        draw.rectangle((100, 552, 660, 575), fill=paper)
+    elif category == "生鲜果蔬":
+        for x, y, color in ((285, 325, "#E49126"), (491, 385, "#EFAC29"), (293, 442, "#F5BA43")):
+            draw.ellipse((x-142, y-142, x+142, y+142), fill=color)
+            draw.ellipse((x-10, y-165, x+96, y-130), fill="#306B43")
+        draw.ellipse((169, 318, 417, 566), fill="#F89629", outline=paper, width=12)
+        for angle in range(0, 360, 45):
+            draw.pieslice((179, 328, 407, 556), angle, angle+45, outline=paper, width=5)
+    elif category in {"母婴玩具", "亲子周末活动"}:
+        for i, color in enumerate(("#395D84", "#91AF68", "#FBBB4B", "#EE7F50")):
+            w, top = 245 - i*42, 455 - i*101
+            draw.rounded_rectangle((380-w, top, 380+w, top+110), 55, fill=color)
+        draw.ellipse((314, 52, 446, 184), fill=paper)
+    elif category == "花艺绿植":
+        for x, y in ((218, 259), (502, 240), (374, 131)):
+            draw.line((380, 460, x, y), fill="#2D6139", width=14)
+            for dx, dy in ((0, 62), (0, -62), (62, 0), (-62, 0)):
+                draw.ellipse((x+dx-53, y+dy-53, x+dx+53, y+dy+53), fill=paper)
+            draw.ellipse((x-38, y-38, x+38, y+38), fill="#E9A02F")
+        draw.polygon([(213, 377), (547, 377), (486, 568), (274, 568)], fill="#AC6241")
+        draw.rounded_rectangle((189, 364, 571, 418), 15, fill="#E79B74")
+    else:
+        # A gift box, shopping bag or a pet food bag.
+        bag = category in {"服饰鞋包", "宠物用品"}
+        if bag:
+            draw.arc((255, 62, 505, 330), 180, 360, fill=paper, width=30)
+        draw.rounded_rectangle((152, 196, 608, 566), 26, fill=paper)
+        if category == "宠物用品":
+            draw.ellipse((296, 365, 464, 484), fill=brand)
+            for x, y in ((269, 350), (342, 301), (418, 301), (491, 350)):
+                draw.ellipse((x-31, y-37, x+31, y+37), fill=brand)
+        elif not bag:
+            for x in (303, 457):
+                draw.ellipse((x-73, 86, x+73, 227), outline=paper, width=24)
+            draw.rounded_rectangle((128, 182, 632, 273), 16, fill=panel)
+            draw.rectangle((348, 182, 412, 566), fill=brand)
+    art = ImageOps.contain(art, size, method=Image.Resampling.LANCZOS)
+    backdrop.paste(art, ((size[0]-art.width)//2, (size[1]-art.height)//2), art)
+    return backdrop
+
+
+def commercial_image(app_code, title, prompt, variables, aspect_ratio, *, refs=(), theme_style="food_red",
+                     key_visual=None, category=""):
+    """Use the provider's finished creative, or lay out merchant copy and photography locally."""
+    promo = app_code == "promo_image"
+    name = "营销宣传图.png" if promo else "商业产品图.png"
+    size = _COMMERCIAL_SIZES[aspect_ratio]
+    if theme_style is None:
+        if category in {"数码3C", "门窗家居", "门窗量尺邀约", "酒店特惠房", "健身体验课"}:
+            theme_style = "tech_blue"
+        elif category in {"花艺绿植", "母婴玩具", "生鲜果蔬", "宠物用品", "亲子周末活动"}:
+            theme_style = "fresh_craft"
+        elif category in {"服饰鞋包", "茶叶礼盒", "会员储值活动"}:
+            theme_style = "luxury_gold"
+        else:
+            theme_style = "food_red"
+    palette = _THEMES[theme_style]
+    if key_visual:
+        return _png(_hero(key_visual, size, palette, 0), name)
+    if refs and not promo:
+        return _png(_hero(refs[0], size, palette, 0), name)
+
+    def field(key):
+        value = variables.get(key, "")
+        return ("、".join(value) if isinstance(value, list) else str(value)).strip()
+
+    # Never typeset the private system prompt, even after a failed online request.
+    headline = field("headline" if promo else "product_name") or title
+    subtitle = (field("product_name") if promo else field("selling_points")) or prompt
+    offer = field("offer_text") if promo else ""
+    shop = field("store_name") if promo else ""
+    w, h = size
+    landscape = w > h
+    paper, ink, brand, contrast, panel, _ = palette
+    page = ImageOps.colorize(Image.linear_gradient("L").resize(size), paper, panel)
+    draw = ImageDraw.Draw(page)
+    x = 72
+    copy_width = 670 if landscape else w - 2 * x
+    photo_box = (810, 60, 750, 960) if landscape else (60, 60, w - 120, h - 580)
+    left, top, width, height = photo_box
+    if refs:
+        photo = _hero(refs[0], (width, height), palette, 0)
+    else:
+        photo = _product_art(category, (width, height), palette)
+    mask = Image.new("L", (width, height))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), 48, fill=255)
+    page.paste(photo, (left, top), mask)
+
+    y = 140 if landscape else top + height + 55
+    if shop:
+        face = font(34)
+        draw.text((x, y), _wrap(shop, face, copy_width, 1)[0], font=face, fill=brand, anchor="lm")
+        y += 84 if landscape else 68
+    else:
+        draw.line((x, y, x + 110, y), fill=brand, width=8)
+        y += 78 if landscape else 56
+    face = font(92 if landscape else 76)
+    for line in _wrap(headline, face, copy_width, 2):
+        draw.text((x, y), line, font=face, fill=ink, anchor="lm", stroke_width=2)
+        y += 114 if landscape else 88
+    if subtitle and subtitle != headline:
+        face = font(40 if landscape else 36)
+        for line in _wrap(subtitle, face, copy_width, 4 if landscape else 2):
+            draw.text((x, y), line, font=face, fill=ink, anchor="lm")
+            y += 59 if landscape else 48
+    if offer:
+        face = font(45)
+        label = _wrap(offer, face, copy_width - 88, 1)[0]
+        bottom = h - (120 if landscape else 48)
+        draw.rounded_rectangle((x, bottom - 100, x + int(face.getlength(label)) + 88, bottom), 50, fill=brand)
+        draw.text((x + 44, bottom - 51), label, font=face, fill=contrast, anchor="lm", stroke_width=1)
+    return _png(page, name)
+
+
 def _poster_page(title, heading, copy, photo, palette, price, index, count, backdrop=None):
     paper, ink, brand, contrast, panel, _ = palette
     page = Image.new("RGB", _PAGE_SIZE, paper)
@@ -287,7 +462,7 @@ def poster(title, text, page_count, refs=(), *, theme_style="food_red", price_la
 
 
 def video(title, text, duration_sec, *, subtitle="", preset="modern", refs=(), audio=None,
-          avatar=None, loop_extend=False):
+          avatar=None, loop_extend=False, aspect_ratio="9:16"):
     # Vary the caption cards as the script advances. User text is rasterized
     # with Pillow and never interpolated into a command or filter expression.
     seconds = int(duration_sec)
@@ -298,6 +473,9 @@ def video(title, text, duration_sec, *, subtitle="", preset="modern", refs=(), a
         for i in range(count):
             caption = text[i * span:(i + 1) * span] or text
             card = _card(title, caption, subtitle, preset, refs, i, count)
+            if aspect_ratio != "9:16":
+                size = (1280, 720) if aspect_ratio == "16:9" else (960, 960)
+                card = ImageOps.pad(card, size, color=_PALETTES[preset][0], method=Image.Resampling.LANCZOS)
             card.save(root / f"card{i}.png")
         inputs = ["-framerate", f"{count}/{seconds}", "-loop", "1", "-i", str(root / "card%d.png")]
         filters = "[0:v]fps=15"

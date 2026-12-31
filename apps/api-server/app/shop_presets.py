@@ -2,8 +2,8 @@
 from .identity import demo_mode
 
 TAB_BAR = [
-    {"label": "首页", "target": "index"}, {"label": "预约", "target": "booking"},
-    {"label": "会员", "target": "member"}, {"label": "我的券", "target": "orders"},
+    {"label": "首页", "target": "index"}, {"label": "选购", "target": "menu"},
+    {"label": "订单", "target": "orders"}, {"label": "我的", "target": "mine"},
 ]
 
 # The order of sections follows the customer journey for each industry.

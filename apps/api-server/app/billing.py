@@ -13,7 +13,8 @@ from .live_studio.config import DEFAULT_VC_MODEL
 from .billing_models import AgentLedger, MerchantLedger, PriceChange, PriceOverride, Settlement, Spec, Task
 from .billing_queries import router as reports, task_data, task_for_merchant, trends
 from .core import (
-    VIDEO_GEN_GRANTS, Actor, Agent, App, Merchant, Project, User as Account, actor, check_app, fail, money,
+    IMAGE_GEN_APPS, IMAGE_GEN_GRANTS, VIDEO_GEN_GRANTS, Actor, Agent, App, Merchant, Project, User as Account,
+    actor, check_app, fail, money,
     page as paginate, parse_points, project_config, session,
 )
 
@@ -252,6 +253,8 @@ def _agent_price_codes(agent):
     codes = set(agent.allowed_app_codes)
     if codes & VIDEO_GEN_GRANTS:
         codes.add("video_gen")
+    if codes & IMAGE_GEN_GRANTS:
+        codes.update(IMAGE_GEN_APPS)
     return codes
 
 
@@ -543,6 +546,8 @@ def seed_catalog(db: Session):
         ("short_drama", "video", "render", "带货短剧制作", "second", "6.00", 12),
         ("ecom_detail", "image", "single_poster", "商品卖点海报", "image", "8.00", 12),
         ("ecom_detail", "image", "set_6_pages", "整套六屏商品详情图", "call", "36.00", 12),
+        ("product_image", "image", "single_image", "商业产品图生成", "image", "6.00", 12),
+        ("promo_image", "image", "single_image", "营销宣传图生成", "image", "6.00", 12),
     ]
     for app, service, key, label, unit, price, refs in local_specs:
         model = f"local-{key}"

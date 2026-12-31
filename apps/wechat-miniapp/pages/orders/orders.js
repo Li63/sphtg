@@ -7,7 +7,7 @@ Page({
   },
 
   onShow() {
-    const list = (wx.getStorageSync('laike_orders') || []).map((o) => ({
+    const list = (api.getMerchantStorage('orders', []) || []).map((o) => ({
       ...o,
       amount_yuan: ((o.amount_fen || 0) / 100).toFixed(2)
     }))
@@ -20,9 +20,11 @@ Page({
     const no = this.data.queryNo.trim()
     if (!no) return
     try {
-      const o = await api.get(`/api/v1/customer/group-buy/orders/${no}`)
+      const o = await api.get(`/api/v1/customer/group-buy/orders/${encodeURIComponent(no)}`, {
+        merchant_id: api.getMerchantId()
+      })
       const list = [o, ...this.data.orders.filter((x) => x.order_no !== o.order_no)]
-      wx.setStorageSync('laike_orders', list)
+      api.setMerchantStorage('orders', list)
       this.onShow()
       wx.showToast({ title: '已刷新订单状态', icon: 'success' })
     } catch (e) {}

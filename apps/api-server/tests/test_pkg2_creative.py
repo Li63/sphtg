@@ -60,11 +60,11 @@ def test_admin_catalog_and_merchant_filters(client, login):
     h, admin = login("coffee_direct"), login("admin")
     denied(client.get(ADMIN, headers=h))
     denied(client.get(ADMIN, headers=login("agent_oem")))
-    assert len(data(client.get(ADMIN + "?app_code=", headers=admin))) == 60
+    assert len(data(client.get(ADMIN + "?app_code=", headers=admin))) == 108
     for code in APPS:
         url = CR + code + "/templates"
         rows = data(client.get(url, headers=h))
-        assert len(rows) == len({r["title"] for r in rows}) == 16
+        assert len(rows) == len({r["title"] for r in rows}) == (16 if code == "ecom_detail" else 28)
         assert all(r["app_code"] == code and r["enabled"] and r["sample_script"] for r in rows)
         filters = {k: rows[0][k] for k in ("category", "style")}
         filtered = data(client.get(url, headers=h, params={**filters, "keyword": rows[0]["title"]}))
@@ -180,18 +180,18 @@ def test_template_crud_scoping_and_reseed(client, login):
                 sample_script="剪一枝洋桔梗", duration_sec=15, page_count=6)
     row = data(client.post(ADMIN, headers=a, json=body))
     url = ADMIN + "/" + str(row["id"])
-    assert len(data(client.get(ADMIN + "?app_code=shop_review", headers=a))) == 17
+    assert len(data(client.get(ADMIN + "?app_code=shop_review", headers=a))) == 29
     denied(client.delete(url, headers=h))
     creation = dict(FREE, template_id=row["id"], mode="template")
     assert client.post(CR + "short_drama/creations", headers=h, json=creation).status_code in (400, 404)
     assert not data(client.put(url, headers=a, json={"title": "花店招牌", "enabled": False}))["enabled"]
-    assert len(data(client.get(CR + "shop_review/templates", headers=h))) == 16
+    assert len(data(client.get(CR + "shop_review/templates", headers=h))) == 28
     assert client.post(CR + "shop_review/creations", headers=h, json=creation).status_code in (400, 404)
     data(client.delete(url, headers=a))
     original = data(client.get(ADMIN, headers=a))[0]
     data(client.delete(ADMIN + "/" + str(original["id"]), headers=a))
     main.initialize()
-    assert len(data(client.get(ADMIN, headers=a))) == 59
+    assert len(data(client.get(ADMIN, headers=a))) == 107
 
 
 def test_bad_spec_and_foreign_assets_cannot_be_charged(client, login):

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from . import assets, billing, core, identity, live, matrix, organizations, overview
 from . import customer_public, group_buy, group_buy_content, group_buy_distribution, group_buy_members, nfc, offline, store_qr
 from . import ai_providers, creative, creative_catalog, digital_human, viral_clone
-from . import group_buy_models, shop_design
+from . import group_buy_models, platform_settings, shop_design
 from . import crm, geo, geo_bridge, geo_embed, map_leads, merchant_settings, moments_ad
 from .api_schema import install_schema
 from .privacy import install_filters
@@ -31,7 +31,7 @@ log = logging.getLogger("laike")
 REQUIRED = ("/credits/adjust", "/refund-simulate", "/matrix/generations", "/matrix/mashups",
             "/publish/immediate", "/publish/plans", "/live/config/ai-polish", "/live/voices/clone",
             "/customer/group-buy/orders", "/points/redeem", "/recharge", "/group-buy/videos/compose",
-            "/group-buy/publish-tasks")
+            "/group-buy/publish-tasks", "/customer/group-buy/cart-checkout")
 MEDIA_JOBS = {"/api/v1/merchant/matrix/generations", "/api/v1/merchant/matrix/mashups",
               "/api/v1/merchant/group-buy/videos/compose"}
 CREATIVE_MEDIA = re.compile(
@@ -55,6 +55,7 @@ def initialize():
         group_buy_models.migrate(db)
         creative_catalog.migrate(db)
         ai_providers.initialize(db)
+        platform_settings.initialize(db)
         demo_shops = identity.bootstrap(db)
         if db.get(matrix.MatrixPolicy, 1) is None:
             matrix.seed(db)
@@ -109,14 +110,18 @@ async def lifespan(app):
         core.engine.dispose()
 
 
-SHOP_READS_WITH_INIT = {"/api/v1/merchant/shop-design/config", "/api/v1/merchant/shop-design/miniapp-package.zip"}
+SHOP_READS_WITH_INIT = {"/api/v1/merchant/shop-design/config", "/api/v1/merchant/shop-design/miniapp-package.zip",
+                        "/api/v1/merchant/shop-design/config-js"}
+V5_INPUT_PATHS = ("/api/v1/admin/system-settings", "/api/v1/merchant/shop-design/",
+                  "/api/v1/customer/group-buy/cart-checkout", "/api/v1/customer/group-buy/recharge",
+                  customer_public.MEMBER_IDENTIFY)
 POI_SEARCH = "/api/v1/merchant/map-leads/search-pois"
 
 
 def needs_writer(method, path):
     if ai_providers.is_probe(path):
         return False
-    # Only the two lazy shop reads may initialize a row. A remote POI search must never hold
+    # Only lazy shop reads may initialize a row. A remote POI search must never hold
     # the global writer lock while awaiting geocoding and up to four pages from the vendor.
     return (path in SHOP_READS_WITH_INIT or
             (method not in {"GET", "HEAD", "OPTIONS"} and path not in MEDIA_JOBS and path != POI_SEARCH))
@@ -155,7 +160,8 @@ def prepare(request, db, path, write):
     request.state.db = db
     db.info["actor"] = user
     # Pure lookups must re-check current scope and must not persist credentials in receipts.
-    cacheable = write and not ai_providers.is_probe(path) and path != POI_SEARCH and not path.endswith("/issue-code")
+    cacheable = (write and not ai_providers.is_probe(path) and path not in {POI_SEARCH, customer_public.MEMBER_IDENTIFY}
+                 and not path.endswith("/issue-code"))
     key = request.headers.get("x-idempotency-key", "").strip() if cacheable else ""
     if (not key and request.method == "POST" and path.endswith(REQUIRED)) or len(key) > 200:
         fail(40001, "请提供有效的 X-Idempotency-Key")
@@ -221,7 +227,7 @@ async def handle(request, call_next, db, path, rid):
         result = await call_next(request)
         if result.status_code >= 400:
             status = result.status_code
-            if status == 422 and path.startswith(CREATIVE_PATHS):
+            if status == 422 and path.startswith(CREATIVE_PATHS + V5_INPUT_PATHS):
                 status = 400
             code = 40004 if status == 404 else 40001
             return respond(rid, code=code, status=status, message=core.ERRORS[code]), False
@@ -292,7 +298,7 @@ def create_app():
 
     # FastAPI includes routers lazily. Resolve the short-deadline GEO probe before heavier workflows.
     for module in (identity, geo_bridge, geo_embed, organizations, overview, billing, assets, matrix, live,
-                   group_buy, group_buy_members, shop_design,
+                   group_buy, group_buy_members, shop_design, platform_settings,
                    group_buy_distribution, group_buy_content, store_qr, nfc, customer_public,
                    digital_human, viral_clone, creative_catalog, creative, ai_providers,
                    crm, map_leads, merchant_settings, moments_ad, geo):

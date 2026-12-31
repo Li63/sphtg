@@ -53,6 +53,20 @@ class Purchase(Visitor):
     promoter_code: str | None = Field(default=None, max_length=120)
 
 
+class CartItem(Input):
+    product_id: Id
+    quantity: int = Field(strict=True, ge=1, le=100)
+
+
+class CartCheckout(Input):
+    merchant_id: Id
+    store_id: Id
+    items: list[CartItem] = Field(min_length=1, max_length=20)
+    customer_name: str = Field(default="", max_length=200)
+    customer_phone: str = Field(default="", max_length=200)
+    promoter_code: str = Field(default="", max_length=120)
+
+
 class Refund(Input):
     merchant_id: Id | None = None
     customer_id: Name | Id | None = Field(
@@ -166,7 +180,7 @@ def purchase(db, product, body, *, demo_code=None):
         customer_id_key=customer_key(mid, body.customer_id, order_no) if body.customer_id is not None else None,
         merchant_id=mid, product_id=product.id, store_id=store.id, member_id=body.member_id,
         customer_key=customer_key(mid, identity, visitor), order_no=order_no,
-        voucher_code=demo_code or "V-" + token_hex(10).upper(), product_title=product.title,
+        voucher_code=demo_code or "V-" + token_hex(16).upper(), product_title=product.title,
         usage_rules=product.usage_rules, applicable_store_ids=list(product.applicable_store_ids),
         quantity=body.quantity, unit_price_fen=product.price_fen, amount_fen=product.price_fen * body.quantity,
         paid_at=paid.isoformat(timespec="seconds"), expires_at=(paid + timedelta(days=product.valid_days)).isoformat(
@@ -180,6 +194,35 @@ def purchase(db, product, body, *, demo_code=None):
 def place_order(db: DB, body: Purchase):
     product = public_resource(db, Product, body.product_id, body.merchant_id, body.member_id)
     return order_view(purchase(db, product, body), public=True)
+
+
+def cart_products(db, body):
+    """Replay checks ownership but never re-checks stock already consumed by this receipt."""
+    mid = body.merchant_id
+    check_app(db, db.get(Merchant, mid), "group_buy")
+    owned(db, Store, mid, body.store_id)
+    ids = {item.product_id for item in body.items}
+    if len(ids) != len(body.items):
+        fail(40001, "购物车中商品重复，请合并数量后提交")
+    products = {row.id: row for row in db.scalars(select(Product).where(
+        Product.merchant_id == mid, Product.id.in_(ids)))}
+    if len(products) != len(ids):
+        fail(40004)
+    return products
+
+
+@customer_router.post("/cart-checkout")
+def cart_checkout(db: DB, body: CartCheckout):
+    check_mock_payment()
+    products = cart_products(db, body)
+    orders = []
+    for item in body.items:
+        sale = Purchase(merchant_id=body.merchant_id, store_id=body.store_id, product_id=item.product_id,
+                        quantity=item.quantity, phone=body.customer_phone or None, promoter_code=body.promoter_code)
+        orders.append(order_view(purchase(db, products[item.product_id], sale), public=True))
+    return {"merchant_id": body.merchant_id, "payment_mode": "mock", "orders": orders,
+            "total_amount_fen": sum(order["amount_fen"] for order in orders),
+            "total_quantity": sum(order["quantity"] for order in orders)}
 
 
 @customer_router.get("/orders/{order_no}")

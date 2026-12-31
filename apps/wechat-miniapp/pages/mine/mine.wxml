@@ -1,0 +1,114 @@
+<view class="mine-page">
+  <view class="hero-card" style="background: linear-gradient(135deg, {{primaryColor}}, #1e293b);">
+    <view class="hero-top">
+      <view class="avatar">👤</view>
+      <view class="user-meta">
+        <view class="user-name">{{member ? member.nickname : '欢迎来到 ' + shopName}}</view>
+        <view class="user-sub">
+          <text class="level-tag">{{member ? (member.level_name || '普通会员') : '未绑定会员'}}</text>
+          <text wx:if="{{member}}" class="phone-txt">{{member.phone_masked}}</text>
+        </view>
+      </view>
+      <view wx:if="{{member}}" class="code-btn" bindtap="onOpenCode">会员码</view>
+    </view>
+
+    <view wx:if="{{member}}" class="growth-wrap">
+      <view class="growth-label">
+        <text>成长值 {{member.growth_value}}</text>
+        <text wx:if="{{member.next_level_name}}">距 {{member.next_level_name}} 还需 {{member.next_level_growth}} 成长值</text>
+      </view>
+      <view class="growth-track">
+        <view class="growth-fill" style="width: {{member.progress_pct}}%;"></view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{!member}}" class="login-card">
+    <view class="card-title">手机号一键绑定会员</view>
+    <view class="card-sub">绑定后可查看余额、积分、领券并享到店核销优惠</view>
+    <input class="field-input" type="number" maxlength="11" placeholder="输入 11 位手机号（演示如 13800000001）" value="{{phoneInput}}" bindinput="onPhoneInput" />
+    <input class="field-input" placeholder="昵称（新会员选填）" value="{{nicknameInput}}" bindinput="onNicknameInput" />
+    <input class="field-input" placeholder="会员码（老会员换机核验时填，新会员可留空）" value="{{memberCodeInput}}" bindinput="onMemberCodeInput" />
+    <button class="primary-btn" style="background:{{primaryColor}}" loading="{{loggingIn}}" bindtap="onBindMember">立即绑定 / 登录</button>
+  </view>
+
+  <view class="asset-grid">
+    <view class="asset-item" bindtap="onOpenRecharge">
+      <view class="asset-val">¥{{member ? member.balance_yuan : '0.00'}}</view>
+      <view class="asset-label">储值余额</view>
+      <view class="asset-link" style="color:{{primaryColor}}">去充值 ›</view>
+    </view>
+    <view class="asset-item" bindtap="onOpenPoints">
+      <view class="asset-val">{{member ? member.points : 0}}</view>
+      <view class="asset-label">可用积分</view>
+      <view class="asset-link" style="color:{{primaryColor}}">兑好礼 ›</view>
+    </view>
+    <view class="asset-item" bindtap="onGoMenu">
+      <view class="asset-val">{{coupons.length}}</view>
+      <view class="asset-label">优惠券</view>
+      <view class="asset-link" style="color:{{primaryColor}}">去使用 ›</view>
+    </view>
+  </view>
+
+  <view class="menu-card">
+    <view class="menu-row" bindtap="onGoOrders">
+      <text>🎟 我的团购券与订单</text>
+      <text class="row-right">{{orderCount}} 笔 ›</text>
+    </view>
+    <view class="menu-row" bindtap="onGoBooking">
+      <text>📅 我的到店预约</text>
+      <text class="row-right">查看 / 预约 ›</text>
+    </view>
+    <view class="menu-row" bindtap="onNavStore">
+      <text>📍 门店导航 · {{primaryStore ? primaryStore.name : '主门店'}}</text>
+      <text class="row-right">一键路线 ›</text>
+    </view>
+    <view class="menu-row" bindtap="onCallStore">
+      <text>📞 联系门店客服</text>
+      <text class="row-right">{{primaryStore && primaryStore.phone ? primaryStore.phone : '拨打'}} ›</text>
+    </view>
+    <view wx:if="{{member}}" class="menu-row" bindtap="onLogoutMember">
+      <text style="color:#64748b">切换手机号</text>
+      <text class="row-right">退出 ›</text>
+    </view>
+  </view>
+
+  <view wx:if="{{showCodeModal && member}}" class="modal-mask" bindtap="onCloseCode">
+    <view class="modal-card" catchtap="">
+      <view class="modal-title">到店出示会员码</view>
+      <view class="code-box">{{member.member_code}}</view>
+      <view class="card-sub">结算或核销时向店员展示即可累计成长值与积分</view>
+      <button class="primary-btn" style="background:{{primaryColor}}" bindtap="onCloseCode">关闭</button>
+    </view>
+  </view>
+
+  <view wx:if="{{showRechargeModal}}" class="modal-mask" bindtap="onCloseRecharge">
+    <view class="modal-card" catchtap="">
+      <view class="modal-title">会员余额储值</view>
+      <view wx:if="{{!rechargePackages.length}}" class="card-sub">商家暂未配置储值档位</view>
+      <view wx:for="{{rechargePackages}}" wx:key="id" class="pkg-row">
+        <view>
+          <view class="pkg-title">充 ¥{{item.pay_fen / 100}} 赠 ¥{{item.gift_fen / 100}}</view>
+          <view class="card-sub">{{item.rules_desc || '储值余额长期有效'}}</view>
+        </view>
+        <button class="mini-btn" style="background:{{primaryColor}}" loading="{{actionLoading}}" data-id="{{item.id}}" bindtap="onDoRecharge">充值</button>
+      </view>
+      <button class="ghost-btn" bindtap="onCloseRecharge">关闭</button>
+    </view>
+  </view>
+
+  <view wx:if="{{showPointsModal}}" class="modal-mask" bindtap="onClosePoints">
+    <view class="modal-card" catchtap="">
+      <view class="modal-title">积分兑换好礼（当前 {{member ? member.points : 0}} 积分）</view>
+      <view wx:if="{{!pointsItems.length}}" class="card-sub">暂无可兑换礼品</view>
+      <view wx:for="{{pointsItems}}" wx:key="id" class="pkg-row">
+        <view>
+          <view class="pkg-title">{{item.title}}</view>
+          <view class="card-sub">{{item.points}} 积分 · 剩余库存 {{item.stock}}</view>
+        </view>
+        <button class="mini-btn" style="background:{{primaryColor}}" loading="{{actionLoading}}" data-id="{{item.campaign_id || item.id}}" bindtap="onRedeemItem">兑换</button>
+      </view>
+      <button class="ghost-btn" bindtap="onClosePoints">关闭</button>
+    </view>
+  </view>
+</view>

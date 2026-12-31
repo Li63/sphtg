@@ -1,0 +1,129 @@
+<view class="menu-page">
+  <view class="top-bar">
+    <picker wx:if="{{stores.length}}" range="{{stores}}" range-key="name" value="{{selectedStoreIdx}}" bindchange="onStoreChange">
+      <view class="store-pill">
+        <text class="store-name">📍 {{stores[selectedStoreIdx].name}}</text>
+        <text class="store-arrow">切换 ▾</text>
+      </view>
+    </picker>
+    <input class="search-input" placeholder="搜索套餐 / 商品名称" value="{{keyword}}" bindinput="onKeywordInput" />
+  </view>
+
+  <view class="split-body">
+    <scroll-view scroll-y class="cat-sidebar">
+      <view
+        wx:for="{{categories}}"
+        wx:key="id"
+        class="cat-item {{activeCategoryId === item.id ? 'active' : ''}}"
+        style="{{activeCategoryId === item.id ? 'border-left-color:' + primaryColor + ';color:' + primaryColor : ''}}"
+        data-id="{{item.id}}"
+        bindtap="onCategoryTap"
+      >
+        {{item.name}}
+      </view>
+    </scroll-view>
+
+    <scroll-view scroll-y class="prod-list">
+      <view wx:if="{{loading}}" class="empty-tip">正在加载菜单…</view>
+      <view wx:elif="{{!visibleProducts.length}}" class="empty-tip">该分类暂无在售商品</view>
+      <view wx:for="{{visibleProducts}}" wx:key="id" class="prod-card">
+        <image
+          wx:if="{{item.cover_image_url}}"
+          class="prod-img"
+          src="{{item.cover_image_url}}"
+          mode="aspectFill"
+          data-id="{{item.id}}"
+          bindtap="onOpenDetail"
+        />
+        <view wx:else class="prod-img prod-placeholder" data-id="{{item.id}}" bindtap="onOpenDetail">团购</view>
+
+        <view class="prod-info">
+          <view class="prod-title" data-id="{{item.id}}" bindtap="onOpenDetail">{{item.title}}</view>
+          <view class="prod-desc">{{item.content_desc || '到店出示电子券码即可核销'}}</view>
+          <view class="prod-meta">库存 {{item.stock}} · 有效期 {{item.valid_days || 30}} 天</view>
+          <view class="prod-bottom">
+            <view class="price-box">
+              <text class="price-now" style="color:{{primaryColor}}">¥{{item.price_yuan}}</text>
+              <text wx:if="{{item.orig_yuan}}" class="price-orig">¥{{item.orig_yuan}}</text>
+            </view>
+            <view class="stepper">
+              <view wx:if="{{cart[item.id] > 0}}" class="step-btn sub" data-id="{{item.id}}" bindtap="onSubCart">-</view>
+              <text wx:if="{{cart[item.id] > 0}}" class="step-num">{{cart[item.id]}}</text>
+              <view class="step-btn add" style="background:{{primaryColor}}" data-id="{{item.id}}" bindtap="onAddCart">+</view>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view style="height: 140rpx;"></view>
+    </scroll-view>
+  </view>
+
+  <view wx:if="{{cartCount > 0}}" class="cart-capsule">
+    <view class="capsule-left" bindtap="onToggleCartSheet">
+      <view class="bag-badge" style="background:{{primaryColor}}">{{cartCount}}</view>
+      <view>
+        <view class="capsule-price">¥{{cartTotalYuan}}</view>
+        <view class="capsule-sub">点击查看已选清单</view>
+      </view>
+    </view>
+    <view class="capsule-btn" style="background:{{primaryColor}}" bindtap="onOpenCheckout">去结算</view>
+  </view>
+
+  <view wx:if="{{showCartSheet}}" class="sheet-mask" bindtap="onToggleCartSheet">
+    <view class="sheet-panel" catchtap="">
+      <view class="sheet-head">
+        <text class="sheet-title">已选商品 ({{cartCount}})</text>
+        <text class="sheet-clear" bindtap="onClearCart">清空</text>
+      </view>
+      <scroll-view scroll-y class="sheet-list">
+        <view wx:for="{{cartList}}" wx:key="id" class="sheet-row">
+          <view class="sheet-name">{{item.title}}</view>
+          <view class="sheet-right">
+            <text class="sheet-price">¥{{item.price_yuan}}</text>
+            <view class="step-btn sub" data-id="{{item.id}}" bindtap="onSubCart">-</view>
+            <text class="step-num">{{item.qty}}</text>
+            <view class="step-btn add" style="background:{{primaryColor}}" data-id="{{item.id}}" bindtap="onAddCart">+</view>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <view wx:if="{{detailProduct}}" class="sheet-mask" bindtap="onCloseDetail">
+    <view class="detail-panel" catchtap="">
+      <view class="sheet-head">
+        <text class="sheet-title">{{detailProduct.title}}</text>
+        <text class="sheet-clear" bindtap="onCloseDetail">关闭</text>
+      </view>
+      <scroll-view scroll-y class="detail-scroll">
+        <image wx:if="{{detailProduct.cover_image_url}}" class="detail-cover" src="{{detailProduct.cover_image_url}}" mode="widthFix" />
+        <view class="detail-price-row">
+          <text class="price-now" style="color:{{primaryColor}}">¥{{detailProduct.price_yuan}}</text>
+          <text wx:if="{{detailProduct.orig_yuan}}" class="price-orig">¥{{detailProduct.orig_yuan}}</text>
+        </view>
+        <view class="detail-text">{{detailProduct.content_desc}}</view>
+        <view wx:if="{{detailProduct.usage_rules}}" class="detail-rules">使用须知：{{detailProduct.usage_rules}}</view>
+        <block wx:for="{{detailProduct.detail_images}}" wx:key="*this">
+          <image class="detail-long-img" src="{{item}}" mode="widthFix" />
+        </block>
+      </scroll-view>
+      <view class="detail-foot">
+        <button class="checkout-confirm" style="background:{{primaryColor}}" data-id="{{detailProduct.id}}" bindtap="onAddCart">加入选购车</button>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{showCheckoutModal}}" class="sheet-mask" bindtap="onCloseCheckout">
+    <view class="checkout-panel" catchtap="">
+      <view class="sheet-head">
+        <text class="sheet-title">确认下单 · 合计 ¥{{cartTotalYuan}}</text>
+        <text class="sheet-clear" bindtap="onCloseCheckout">取消</text>
+      </view>
+      <input class="form-input" placeholder="联系人姓名（选填）" value="{{customerName}}" bindinput="onNameInput" />
+      <input class="form-input" type="number" maxlength="11" placeholder="11 位手机号（接收电子券码）" value="{{customerPhone}}" bindinput="onPhoneInput" />
+      <button class="checkout-confirm" style="background:{{primaryColor}}" loading="{{submitting}}" bindtap="onSubmitCheckout">
+        立即支付并出券
+      </button>
+    </view>
+  </view>
+</view>

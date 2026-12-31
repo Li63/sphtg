@@ -5,6 +5,7 @@ import asyncio
 import logging
 import mimetypes
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated
@@ -97,7 +98,30 @@ def reserve(db, merchant, size):
     storage_event(db, merchant, "reserve", size)
 
 
+def _infer_oss_region(endpoint: str) -> str:
+    match = re.search(r"oss-([a-z0-9-]+)\.aliyuncs\.com", endpoint or "", re.I)
+    return match.group(1) if match else ""
+
+
 def oss_config(db):
+    from .platform_settings import PlatformSetting
+
+    setting = db.get(PlatformSetting, 1)
+    storage = (setting.storage or {}) if setting else {}
+    if storage.get("mode") == "oss":
+        endpoint = storage.get("oss_endpoint") or ""
+        return {
+            "oss_endpoint": endpoint,
+            "oss_bucket": storage.get("oss_bucket") or "",
+            "oss_access_key_id": storage.get("oss_access_key_id") or "",
+            "oss_access_key_secret": storage.get("oss_access_key_secret") or "",
+            "oss_region": _infer_oss_region(endpoint),
+            "oss_public_domain": storage.get("oss_public_domain") or "",
+            "oss_enabled": os.getenv("LAIKE_OFFLINE") != "1",
+        }
+    if storage.get("mode") == "local" and any(storage.get(k) for k in ("oss_endpoint", "oss_bucket", "oss_access_key_id")):
+        return {"oss_endpoint": "", "oss_bucket": "", "oss_access_key_id": "",
+                "oss_access_key_secret": "", "oss_region": "", "oss_public_domain": "", "oss_enabled": False}
     cfg = db.get(App, "matrix").service_config
     result = {key: cfg.get(key) or os.environ.get(key.upper(), "") for key in
               ("oss_endpoint", "oss_bucket", "oss_access_key_id", "oss_access_key_secret", "oss_region")}

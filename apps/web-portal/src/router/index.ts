@@ -6,6 +6,7 @@ import AdminAgentsView from '@/views/admin/AdminAgentsView.vue'
 import AdminMerchantsView from '@/views/admin/AdminMerchantsView.vue'
 import AdminAppsPricingView from '@/views/admin/AdminAppsPricingView.vue'
 import AdminTemplatesView from '@/views/admin/AdminTemplatesView.vue'
+import AdminSystemSettingsView from '@/views/admin/AdminSystemSettingsView.vue'
 import AgentOverviewView from '@/views/agent/AgentOverviewView.vue'
 import AgentMerchantsView from '@/views/agent/AgentMerchantsView.vue'
 import AgentPricingView from '@/views/agent/AgentPricingView.vue'
@@ -16,12 +17,12 @@ import MatrixView from '@/views/merchant/MatrixView.vue'
 import LiveStudioView from '@/views/merchant/LiveStudioView.vue'
 import GroupBuyView from '@/views/merchant/GroupBuyView.vue'
 import ShopDesignView from '@/views/merchant/ShopDesignView.vue'
+import ImageGenView from '@/views/merchant/ImageGenView.vue'
 import VideoGenView from '@/views/merchant/VideoGenView.vue'
 import StoreQrView from '@/views/merchant/StoreQrView.vue'
 import NfcView from '@/views/merchant/NfcView.vue'
 import DigitalHumanView from '@/views/merchant/DigitalHumanView.vue'
 import ViralCloneView from '@/views/merchant/ViralCloneView.vue'
-import CreativeTemplatesView from '@/views/merchant/CreativeTemplatesView.vue'
 import CrmView from '@/views/merchant/CrmView.vue'
 import MapLeadsView from '@/views/merchant/MapLeadsView.vue'
 import MomentsAdView from '@/views/merchant/MomentsAdView.vue'
@@ -59,6 +60,7 @@ const router = createRouter({
         { path: 'admin/merchants', component: AdminMerchantsView, meta: { title: '终端客户', role: 'admin' } },
         { path: 'admin/apps-pricing', component: AdminAppsPricingView, meta: { title: '应用中心与定价', role: 'admin' } },
         { path: 'admin/templates', component: AdminTemplatesView, meta: { title: '创作模板库', role: 'admin' } },
+        { path: 'admin/system-settings', component: AdminSystemSettingsView, meta: { title: '平台系统设置', role: 'admin' } },
         // Agent
         { path: 'agent/overview', component: AgentOverviewView, meta: { title: '代理工作台', role: 'agent' } },
         { path: 'agent/merchants', component: AgentMerchantsView, meta: { title: '客户经营与开户', role: 'agent' } },
@@ -72,14 +74,15 @@ const router = createRouter({
         { path: 'merchant/live', component: LiveStudioView, meta: { title: '实景无人直播', role: 'merchant' } },
         { path: 'merchant/group-buy', component: GroupBuyView, meta: { title: '视频号团购', role: 'merchant' } },
         { path: 'merchant/shop-design', component: ShopDesignView, meta: { title: '店铺设计(小程序)', role: 'merchant' } },
-        { path: 'merchant/video-gen', component: VideoGenView, meta: { title: '视频生成(模板库)', role: 'merchant' } },
+        { path: 'merchant/image-gen', component: ImageGenView, meta: { title: '图片生成(产品/宣传/详情)', role: 'merchant', imageApp: 'product_image' } },
+        { path: 'merchant/video-gen', component: VideoGenView, meta: { title: '视频生成(探店/短剧)', role: 'merchant', videoApp: 'shop_review' } },
         { path: 'merchant/store-qr', component: StoreQrView, meta: { title: '视频号爆店码', role: 'merchant' } },
         { path: 'merchant/nfc', component: NfcView, meta: { title: 'NFC 碰一碰', role: 'merchant' } },
         { path: 'merchant/digital-human', component: DigitalHumanView, meta: { title: 'AI 数字人克隆', role: 'merchant' } },
         { path: 'merchant/viral-clone', component: ViralCloneView, meta: { title: '一键追爆', role: 'merchant' } },
-        { path: 'merchant/shop-review', component: CreativeTemplatesView, meta: { title: 'AI 探店视频', role: 'merchant', creativeCode: 'shop_review' } },
-        { path: 'merchant/short-drama', component: CreativeTemplatesView, meta: { title: 'AI 短剧带货', role: 'merchant', creativeCode: 'short_drama' } },
-        { path: 'merchant/ecom-detail', component: CreativeTemplatesView, meta: { title: 'AI 电商详情页', role: 'merchant', creativeCode: 'ecom_detail' } },
+        { path: 'merchant/shop-review', component: VideoGenView, meta: { title: 'AI 探店视频', role: 'merchant', videoApp: 'shop_review' } },
+        { path: 'merchant/short-drama', component: VideoGenView, meta: { title: 'AI 短剧带货', role: 'merchant', videoApp: 'short_drama' } },
+        { path: 'merchant/ecom-detail', component: ImageGenView, meta: { title: 'AI 电商详情页', role: 'merchant', imageApp: 'ecom_detail' } },
         { path: 'merchant/crm', component: CrmView, meta: { title: 'CRM 客户线索', role: 'merchant' } },
         { path: 'merchant/map-leads', component: MapLeadsView, meta: { title: '地图获客', role: 'merchant' } },
         { path: 'merchant/moments-ad', component: MomentsAdView, meta: { title: '朋友圈广告', role: 'merchant' } },

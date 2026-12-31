@@ -17,7 +17,7 @@ Page({
 
   async onShow() {
     try {
-      const data = await api.get(`/api/v1/customer/shop/${api.config.MERCHANT_ID}`)
+      const data = await api.get(`/api/v1/customer/shop/${api.getMerchantId()}`)
       const forms = data.booking_forms || []
       this.setData({
         forms,
