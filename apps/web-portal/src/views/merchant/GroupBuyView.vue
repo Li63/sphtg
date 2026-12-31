@@ -6,6 +6,7 @@
         <div class="page-subtitle">门店/核销员、套餐商品、团购与预约双核销、退款佣金冲回、会员储值、8 类营销活动及 POI 内容发布（现金与算力绝对分账）</div>
       </div>
       <div class="row">
+        <button class="btn btn-primary btn-sm" @click="router.push('/merchant/shop-design')">装修小程序店铺 & 下载代码包</button>
         <button class="btn btn-soft btn-sm" @click="openCustomerH5">打开顾客端 H5 选店下单</button>
         <button class="btn btn-sm" @click="loadAll">刷新团购数据</button>
       </div>
@@ -188,7 +189,20 @@
       </div>
 
       <div class="card">
-        <div class="card-title">团购订单列表（支持退款并自动冲回分销佣金）</div>
+        <div class="card-title">
+          <span>团购订单列表（共 {{ ordersTotal }} 笔 · 支持退款并自动冲回分销佣金）</span>
+          <div class="row">
+            <select v-model="orderRefundFilter" class="select" style="width: 140px" @change="orderPage = 1; loadOrders()">
+              <option value="">全部售后状态</option>
+              <option value="refunding">仅看待退款</option>
+              <option value="refunded">已退款</option>
+              <option value="none">未申请退款</option>
+            </select>
+            <button class="btn btn-sm" :disabled="orderPage <= 1" @click="orderPage -= 1; loadOrders()">上一页</button>
+            <span class="mono field-hint">第 {{ orderPage }} 页</span>
+            <button class="btn btn-sm" :disabled="orderPage * 20 >= ordersTotal" @click="orderPage += 1; loadOrders()">下一页</button>
+          </div>
+        </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>订单号 / 券码</th><th>套餐</th><th>实付(元)</th><th>份数(已用/总)</th><th>付款 / 退款 / 使用状态</th><th>操作</th></tr></thead>
@@ -284,7 +298,12 @@
                 <td class="mono">{{ m.growth_value }}</td>
                 <td class="mono">¥{{ fenToYuan(m.balance_fen) }}</td>
                 <td class="mono">{{ m.points }}</td>
-                <td><button class="btn btn-sm" :disabled="rechargingMemberId === m.id" @click="rechargeMember(m)">{{ rechargingMemberId === m.id ? '入账中...' : '模拟充 100 送 10' }}</button></td>
+                <td>
+                  <div class="row">
+                    <button class="btn btn-sm" :disabled="rechargingMemberId === m.id" @click="rechargeMember(m)">{{ rechargingMemberId === m.id ? '入账中...' : '模拟充 100 送 10' }}</button>
+                    <button class="btn btn-sm btn-soft" @click="issueMemberCode(m)">查看/发兑换码</button>
+                  </div>
+                </td>
               </tr>
               <tr v-if="!members.length"><td colspan="5" class="empty-state">暂无会员记录</td></tr>
             </tbody>
@@ -414,8 +433,11 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, refreshMerchantSummary, session } from '@/store/session'
+
+const router = useRouter()
 
 const tab = ref<'overview' | 'stores' | 'products' | 'orders' | 'bookings' | 'members' | 'marketing' | 'content'>('overview')
 const overview = ref<any>(null)
@@ -425,6 +447,9 @@ const dashboardStoreId = ref('')
 const dashboardRows = ref<any[]>([])
 const products = ref<any[]>([])
 const orders = ref<any[]>([])
+const ordersTotal = ref(0)
+const orderPage = ref(1)
+const orderRefundFilter = ref('')
 const bookings = ref<any[]>([])
 const members = ref<any[]>([])
 const memberLevels = ref<any[]>([])
@@ -521,7 +546,9 @@ async function refundOrder(orderNo: string) {
 async function createBookingForm() {
   if (!bookingFormCreate.service_name.trim()) return
   try {
-    const dynamicDates = Array.from({ length: 7 }, (_, i) => new Date(Date.now() + i * 86400000).toISOString().slice(0, 10))
+    // 严格按北京时间（UTC+8）计算今天起未来 7 天
+    const bjNow = Date.now() + 8 * 3600 * 1000
+    const dynamicDates = Array.from({ length: 7 }, (_, i) => new Date(bjNow + i * 86400000).toISOString().slice(0, 10))
     await api.post('/api/v1/merchant/group-buy/booking-forms', {
       service_name: bookingFormCreate.service_name,
       store_id: bookingFormCreate.store_id,
@@ -532,7 +559,7 @@ async function createBookingForm() {
       ],
       required_fields: ['customer_name', 'customer_phone'],
     })
-    pushToast('预约项目已创建（已自动配置未来 7 天可约日期）', 'success')
+    pushToast('预约项目已创建（已自动配置北京时间未来 7 天可约日期）', 'success')
     bookingFormCreate.service_name = ''
     await loadAll()
   } catch (e: any) { pushToast(e.message || '创建失败', 'error') }
@@ -612,6 +639,25 @@ async function createPoi() {
   } catch (e: any) { pushToast(e.message || '保存 POI 失败', 'error') }
 }
 
+async function issueMemberCode(m: any) {
+  try {
+    const res = await api.post(`/api/v1/merchant/group-buy/members/${m.id}/issue-code`, {})
+    alert(`会员 #${m.id}（${m.nickname}）积分兑换凭证：\n手机号：${m.phone}\n兑换码：${res.member_code}\n请发给老客本人用于小程序/H5 积分兑换。`)
+  } catch (e: any) {
+    pushToast(e.message || '获取兑换码失败', 'error')
+  }
+}
+
+async function loadOrders() {
+  const od = await api.get('/api/v1/merchant/group-buy/orders', {
+    page: orderPage.value,
+    page_size: 20,
+    refund_status: orderRefundFilter.value || undefined,
+  })
+  orders.value = Array.isArray(od) ? od : od?.items || []
+  ordersTotal.value = od?.total ?? orders.value.length
+}
+
 async function loadAll() {
   try {
     const [ov, st, vf, pr, od, bk, mb, lv, cp, cm, pi, asRes] = await Promise.all([
@@ -619,7 +665,7 @@ async function loadAll() {
       api.get('/api/v1/merchant/group-buy/stores'),
       api.get('/api/v1/merchant/group-buy/verifiers'),
       api.get('/api/v1/merchant/group-buy/products'),
-      api.get('/api/v1/merchant/group-buy/orders'),
+      api.get('/api/v1/merchant/group-buy/orders', { page: orderPage.value, page_size: 20, refund_status: orderRefundFilter.value || undefined }),
       api.get('/api/v1/merchant/group-buy/bookings'),
       api.get('/api/v1/merchant/group-buy/members'),
       api.get('/api/v1/merchant/group-buy/member-levels'),
@@ -633,6 +679,7 @@ async function loadAll() {
     verifiers.value = Array.isArray(vf) ? vf : vf?.items || []
     products.value = Array.isArray(pr) ? pr : pr?.items || []
     orders.value = Array.isArray(od) ? od : od?.items || []
+    ordersTotal.value = od?.total ?? orders.value.length
     bookings.value = Array.isArray(bk) ? bk : bk?.items || []
     members.value = Array.isArray(mb) ? mb : mb?.items || []
     memberLevels.value = Array.isArray(lv) ? lv : lv?.items || []

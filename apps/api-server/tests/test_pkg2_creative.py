@@ -59,7 +59,7 @@ def test_admin_catalog_and_merchant_filters(client, login):
     h, admin = login("coffee_direct"), login("admin")
     denied(client.get(ADMIN, headers=h))
     denied(client.get(ADMIN, headers=login("agent_oem")))
-    assert len(data(client.get(ADMIN + "?app_code=", headers=admin))) == 48
+    assert len(data(client.get(ADMIN + "?app_code=", headers=admin))) == 60
     for code in APPS:
         url = CR + code + "/templates"
         rows = data(client.get(url, headers=h))
@@ -121,7 +121,7 @@ def test_catalog_units_admin_agent_and_historical_charge(client, login, idem):
     assert {r["id"] for r in rows} == {r["id"] for r in agent_rows}
     for code, units in (
         ("digital_human", ["call", "second"]), ("viral_clone", ["call", "call", "call", "second"]),
-        ("shop_review", ["second"]), ("short_drama", ["second"]), ("ecom_detail", ["call", "image"]),
+        ("video_gen", ["second"]), ("shop_review", ["second"]), ("short_drama", ["second"]), ("ecom_detail", ["call", "image"]),
     ):
         specs = [r for r in rows if r["app_code"] == code]
         assert sorted(r["billing_unit"] for r in specs) == units
@@ -190,7 +190,7 @@ def test_template_crud_scoping_and_reseed(client, login):
     original = data(client.get(ADMIN, headers=a))[0]
     data(client.delete(ADMIN + "/" + str(original["id"]), headers=a))
     main.initialize()
-    assert len(data(client.get(ADMIN, headers=a))) == 47
+    assert len(data(client.get(ADMIN, headers=a))) == 59
 
 
 def test_bad_spec_and_foreign_assets_cannot_be_charged(client, login):

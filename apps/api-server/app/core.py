@@ -254,7 +254,8 @@ def session(request: Request) -> Session:
     return request.state.db
 
 
-CREATIVE_APPS = frozenset({"digital_human", "viral_clone", "shop_review", "short_drama", "ecom_detail"})
+CREATIVE_APPS = frozenset({"digital_human", "viral_clone", "shop_review", "short_drama", "ecom_detail", "video_gen"})
+VIDEO_GEN_GRANTS = frozenset({"matrix", "group_buy", "shop_review"})
 
 
 def check_app(db, merchant, app_code):
@@ -263,7 +264,11 @@ def check_app(db, merchant, app_code):
     parent = db.get(Agent, merchant.agent_id) if merchant.agent_id else None
     if merchant.status != "active" or (parent and parent.status != "active"):
         fail(10002)
-    if app_code not in merchant.authorized_app_codes or (parent and app_code not in parent.allowed_app_codes):
+    # Video generation is a shared capability. The same grant must be valid at both levels.
+    grants = set(merchant.authorized_app_codes)
+    if parent:
+        grants.intersection_update(parent.allowed_app_codes)
+    if not (VIDEO_GEN_GRANTS & grants if app_code == "video_gen" else app_code in grants):
         fail(10003 if app_code in CREATIVE_APPS else 20001)
     if beijing(merchant.expires_at) <= now():
         fail(20002)

@@ -1,0 +1,167 @@
+<view class="shop-page" style="background: {{theme.bg_color || '#f6f7f9'}};">
+  <view wx:if="{{loading}}" class="empty-box">正在加载店铺装修...</view>
+
+  <block wx:else>
+    <block wx:for="{{components}}" wx:key="id" wx:for-item="comp">
+      <!-- 1. 搜索栏 -->
+      <view wx:if="{{comp.type === 'search' && comp.visible !== false}}" class="block-pad">
+        <view class="search-bar">
+          <text class="search-icon">🔍</text>
+          <input class="search-input" placeholder="{{comp.props.placeholder || '搜索团购套餐 / 服务项目'}}" value="{{keyword}}" bindinput="onSearchInput" />
+        </view>
+      </view>
+
+      <!-- 2. 轮播图 Banner -->
+      <view wx:if="{{comp.type === 'banner' && comp.visible !== false}}" class="block-pad">
+        <swiper class="banner-swiper" indicator-dots autoplay circular interval="3500" indicator-active-color="{{theme.primary_color || '#e11d48'}}">
+          <swiper-item wx:for="{{comp.props.items || []}}" wx:key="index">
+            <view class="banner-slide" style="background: {{item.bg || theme.primary_color || '#e11d48'}};" bindtap="onBannerTap" data-link="{{item.link}}">
+              <image wx:if="{{item.image_url}}" class="banner-img" src="{{item.image_url}}" mode="aspectFill" />
+              <view class="banner-overlay">
+                <view class="banner-tag">{{item.tag || '团购特惠'}}</view>
+                <view class="banner-title">{{item.title || shopName}}</view>
+                <view class="banner-sub">{{item.subtitle || '点击查看门店热门套餐'}}</view>
+              </view>
+            </view>
+          </swiper-item>
+        </swiper>
+      </view>
+
+      <!-- 3. 公告栏 -->
+      <view wx:if="{{comp.type === 'notice' && comp.visible !== false}}" class="block-pad">
+        <view class="notice-bar" style="background: {{comp.props.bg_color || '#fff7ed'}}; color: {{comp.props.text_color || '#c2410c'}};">
+          <text class="notice-badge">公告</text>
+          <text class="notice-text">{{comp.props.text || '欢迎光临，视频号团购专享到店好礼！'}}</text>
+        </view>
+      </view>
+
+      <!-- 4. 金刚区快捷导航 -->
+      <view wx:if="{{comp.type === 'quick_nav' && comp.visible !== false}}" class="block-pad">
+        <view class="card quick-grid">
+          <view wx:for="{{comp.props.items || []}}" wx:key="index" class="quick-item" bindtap="onQuickNav" data-target="{{item.target}}">
+            <view class="quick-circle" style="background: {{item.color || '#fff1f2'}};">{{item.icon || '🎁'}}</view>
+            <text class="quick-label">{{item.label}}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 5. 门店名片（一键导航 + 一键拨号） -->
+      <view wx:if="{{comp.type === 'store_card' && comp.visible !== false && primaryStore}}" class="block-pad">
+        <view class="card">
+          <view class="row-between">
+            <view>
+              <view class="store-name">{{primaryStore.name}}</view>
+              <view class="muted">营业时间：{{primaryStore.business_hours || '09:00-22:00'}}</view>
+              <view class="muted" style="margin-top: 6rpx;">📍 {{primaryStore.address || '欢迎到店体验'}}</view>
+            </view>
+            <view class="store-actions">
+              <view class="btn-soft" bindtap="onCallStore">📞 拨号</view>
+              <view class="btn-soft" style="margin-top: 10rpx;" bindtap="onNavStore">🧭 导航</view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 6. 优惠券领取条 -->
+      <view wx:if="{{comp.type === 'coupon_bar' && comp.visible !== false && coupons.length}}" class="block-pad">
+        <view class="card">
+          <view class="section-title">{{comp.props.title || '进店先领券'}}</view>
+          <scroll-view scroll-x class="coupon-scroll">
+            <view class="coupon-list">
+              <view wx:for="{{coupons}}" wx:key="id" class="coupon-ticket" style="border-color: {{theme.primary_color || '#e11d48'}};" bindtap="onClaimCoupon" data-title="{{item.title}}">
+                <view class="coupon-title">{{item.title}}</view>
+                <view class="coupon-btn" style="background: {{theme.primary_color || '#e11d48'}};">立即领券</view>
+              </view>
+            </view>
+          </scroll-view>
+        </view>
+      </view>
+
+      <!-- 7. 团购商品列表（支持 double / large / list） -->
+      <view wx:if="{{comp.type === 'product_list' && comp.visible !== false}}" class="block-pad">
+        <view class="row-between" style="margin-bottom: 16rpx;">
+          <text class="section-title" style="margin-bottom: 0;">{{comp.props.title || '热门团购套餐'}}</text>
+          <text class="muted">共 {{filteredProducts.length}} 款在售</text>
+        </view>
+        <view class="prod-wrap prod-{{comp.props.layout || 'double'}}">
+          <view wx:for="{{filteredProducts}}" wx:key="id" class="prod-card" bindtap="onOpenProduct" data-id="{{item.id}}">
+            <image wx:if="{{item.cover_image_url}}" class="prod-cover" src="{{item.cover_image_url}}" mode="aspectFill" />
+            <view wx:else class="prod-cover prod-placeholder" style="background: linear-gradient(135deg, {{theme.primary_color || '#e11d48'}}, #fb7185);">
+              <text class="placeholder-txt">{{item.title}}</text>
+            </view>
+            <view class="prod-body">
+              <view class="prod-title">{{item.title}}</view>
+              <view class="muted prod-desc">{{item.content_desc || item.usage_rules}}</view>
+              <view class="row-between" style="margin-top: 12rpx;">
+                <view>
+                  <text class="price" style="color: {{theme.primary_color || '#e11d48'}};">¥{{item.price_yuan}}</text>
+                  <text class="orig-price" wx:if="{{item.orig_yuan}}">¥{{item.orig_yuan}}</text>
+                </view>
+                <view class="buy-pill" style="background: {{theme.primary_color || '#e11d48'}};">抢购</view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 8. 限时秒杀 / 拼团特惠 -->
+      <view wx:if="{{comp.type === 'flash_sale' && comp.visible !== false}}" class="block-pad">
+        <view class="card flash-card" style="border-left: 8rpx solid {{theme.primary_color || '#e11d48'}};">
+          <view class="row-between">
+            <view>
+              <view class="section-title" style="margin-bottom: 6rpx;">🔥 {{comp.props.title || '限时秒杀 · 拼团特惠'}}</view>
+              <view class="muted">{{comp.props.subtitle || '视频号团购专享低价，库存有限先到先得'}}</view>
+            </view>
+            <view class="badge">热抢中</view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 9. 到店预约入口 -->
+      <view wx:if="{{comp.type === 'booking_entry' && comp.visible !== false}}" class="block-pad">
+        <view class="card row-between" bindtap="onGoTab" data-url="/pages/booking/booking">
+          <view>
+            <view class="section-title" style="margin-bottom: 4rpx;">📅 {{comp.props.title || '在线预约到店服务'}}</view>
+            <view class="muted">{{comp.props.subtitle || '选定日期与时段，到店免排队优先接待'}}</view>
+          </view>
+          <view class="btn-soft">去预约 →</view>
+        </view>
+      </view>
+
+      <!-- 10. 会员储值与积分入口 -->
+      <view wx:if="{{comp.type === 'member_banner' && comp.visible !== false}}" class="block-pad">
+        <view class="card member-card" bindtap="onGoTab" data-url="/pages/member/member">
+          <view class="row-between">
+            <view>
+              <view class="member-title">👑 {{comp.props.title || '加入会员 · 储值享赠金与积分兑礼'}}</view>
+              <view class="member-sub">{{comp.props.subtitle || '笔笔消费累计成长值，老客积分好礼随时兑'}}</view>
+            </view>
+            <view class="member-btn">去看看</view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 11. 顾客晒单评价墙 -->
+      <view wx:if="{{comp.type === 'reviews' && comp.visible !== false && reviews.length}}" class="block-pad">
+        <view class="card">
+          <view class="section-title">{{comp.props.title || '顾客真实好评'}}</view>
+          <view wx:for="{{reviews}}" wx:key="index" class="review-item">
+            <view class="row-between">
+              <text class="review-user">{{item.user}}</text>
+              <text class="review-star">★★★★★</text>
+            </view>
+            <view class="muted" style="margin-top: 6rpx;">{{item.content}}</view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 12. 富文本 / 品牌故事 -->
+      <view wx:if="{{comp.type === 'rich_text' && comp.visible !== false}}" class="block-pad">
+        <view class="card">
+          <view class="section-title">{{comp.props.title || '门店品牌介绍'}}</view>
+          <view class="muted" style="line-height: 1.7;">{{comp.props.content || '严选品质与贴心服务，欢迎到店核销体验！'}}</view>
+        </view>
+      </view>
+    </block>
+  </block>
+</view>

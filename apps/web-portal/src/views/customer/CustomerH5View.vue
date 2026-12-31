@@ -10,24 +10,35 @@
         <div class="alert alert-red">{{ pageError }}</div>
       </div>
 
-      <!-- 1. 视频号团购顾客端 -->
-      <div v-else-if="mode === 'group-buy'" class="phone-body stack">
+      <!-- 1. 视频号团购顾客端（按商家「店铺设计」实时动态渲染） -->
+      <div v-else-if="mode === 'group-buy'" class="phone-body stack" :style="{ background: shopTheme.bg_color || 'var(--bg-page)' }">
+        <div v-if="shopDesignBanner" class="card" :style="{ background: shopDesignBanner.bg || shopTheme.primary_color, color: '#fff', border: 'none' }">
+          <span class="badge" style="background: rgba(255,255,255,0.22); color: #fff">{{ shopDesignBanner.tag || '视频号团购专享' }}</span>
+          <div style="font-size: 18px; font-weight: 800; margin-top: 6px">{{ shopDesignBanner.title || shopDesignName || gbData?.merchant_name }}</div>
+          <div style="font-size: 12px; opacity: 0.9; margin-top: 4px">{{ shopDesignBanner.subtitle || '小程序装修实时同步 · 随时退过期退' }}</div>
+        </div>
+        <div v-if="shopNoticeText" class="alert alert-info" style="margin: 0">📢 {{ shopNoticeText }}</div>
         <div v-if="gbData" class="stack">
           <div class="card stack">
-            <div class="card-title">{{ gbData.merchant_name }} · 在售团购套餐</div>
+            <div class="card-title">{{ shopDesignName || gbData.merchant_name }} · 在售团购套餐</div>
             <div class="row">
               <input v-model="gbBuyer.customer_name" class="input" style="flex: 1" placeholder="顾客姓名" />
               <input v-model="gbBuyer.customer_phone" class="input mono" style="flex: 1" placeholder="联系手机号" />
             </div>
             <div v-for="p in gbData.products || []" :key="p.id" class="stat-card" style="margin-bottom: 8px">
+              <img v-if="p.cover_image_url" :src="p.cover_image_url" style="width: 100%; height: 140px; object-fit: cover; border-radius: 8px; margin-bottom: 8px" />
               <div class="row" style="justify-content: space-between">
                 <strong>{{ p.title }}</strong>
-                <span class="mono" style="color: var(--brand-red); font-weight: 700">¥{{ (p.price_fen / 100).toFixed(2) }}</span>
+                <span class="mono" :style="{ color: shopTheme.primary_color, fontWeight: 700 }">¥{{ (p.price_fen / 100).toFixed(2) }}</span>
               </div>
               <div class="field-hint">{{ p.content_desc }} · {{ p.usage_rules }}</div>
+              <div v-if="(p.detail_images || []).length" class="stack" style="margin-top: 8px; gap: 6px">
+                <div class="field-hint">商品详情图（来自 AI 电商详情页）：</div>
+                <img v-for="(img, idx) in p.detail_images" :key="idx" :src="img" style="width: 100%; border-radius: 8px" />
+              </div>
               <div class="row" style="margin-top: 8px">
                 <input v-model="gbBuyer.promoter_code" class="input" style="flex: 1" placeholder="可选：达人推广码" />
-                <button class="btn btn-primary btn-sm" :disabled="submittingOrder" @click="buyPackage(p)">
+                <button class="btn btn-primary btn-sm" :style="{ background: shopTheme.primary_color, borderColor: shopTheme.primary_color }" :disabled="submittingOrder" @click="buyPackage(p)">
                   {{ submittingOrder ? '下单中...' : '立即模拟支付抢购' }}
                 </button>
               </div>
@@ -153,6 +164,19 @@ function nextDateStr(offsetDays = 1) {
 }
 
 const pageError = ref('')
+const shopDesign = ref<any>(null)
+const shopTheme = computed(() => shopDesign.value?.theme || { primary_color: '#e11d48', bg_color: '#f6f7f9' })
+const shopDesignName = computed(() => shopDesign.value?.shop_name || '')
+const shopDesignBanner = computed(() => {
+  const comps = shopDesign.value?.schema?.components || []
+  const b = comps.find((c: any) => c.type === 'banner' && c.visible !== false)
+  return b?.props?.items?.[0] || null
+})
+const shopNoticeText = computed(() => {
+  const comps = shopDesign.value?.schema?.components || []
+  const n = comps.find((c: any) => c.type === 'notice' && c.visible !== false)
+  return n?.props?.text || ''
+})
 
 // Group-buy
 const gbData = ref<any>(null)
@@ -283,7 +307,12 @@ async function drawNfcLottery() {
 onMounted(async () => {
   try {
     if (mode.value === 'group-buy') {
-      gbData.value = await api.get(`/api/v1/customer/group-buy/store/${route.params.merchantId}`)
+      const [gb, shop] = await Promise.all([
+        api.get(`/api/v1/customer/group-buy/store/${route.params.merchantId}`),
+        api.get(`/api/v1/customer/shop/${route.params.merchantId}`).catch(() => null),
+      ])
+      shopDesign.value = shop
+      gbData.value = shop?.products?.length ? { ...gb, products: shop.products } : gb
       if (gbData.value?.booking_forms?.[0]) {
         bookingSubmit.form_id = gbData.value.booking_forms[0].id
         syncBookingDefaults()

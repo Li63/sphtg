@@ -1,0 +1,37 @@
+<view class="page-pad" wx:if="{{product}}">
+  <image wx:if="{{product.cover_image_url}}" class="hero-img" src="{{product.cover_image_url}}" mode="aspectFill" />
+  <view class="card">
+    <view class="row-between">
+      <view>
+        <text class="price">¥{{product.price_yuan}}</text>
+        <text class="orig-price" wx:if="{{product.orig_yuan}}">¥{{product.orig_yuan}}</text>
+      </view>
+      <text class="muted">剩余库存 {{product.stock}}</text>
+    </view>
+    <view class="prod-name">{{product.title}}</view>
+    <view class="muted" style="margin-top: 8rpx;">{{product.content_desc}}</view>
+    <view class="muted" style="margin-top: 8rpx;">使用规则：{{product.usage_rules || '随时可退，过期自动退'}}</view>
+  </view>
+
+  <view class="card" wx:if="{{detailImages.length}}">
+    <view class="section-title">商品图文详情（来自 AI 电商详情页）</view>
+    <image wx:for="{{detailImages}}" wx:key="index" src="{{item}}" mode="widthFix" class="detail-img" />
+  </view>
+
+  <view class="card">
+    <view class="section-title">填写下单信息</view>
+    <input class="field-input" placeholder="您的称呼" value="{{buyerName}}" bindinput="onNameInput" />
+    <input class="field-input" placeholder="联系手机号（必填）" type="number" value="{{buyerPhone}}" bindinput="onPhoneInput" />
+    <input class="field-input" placeholder="达人推广码（选填）" value="{{promoterCode}}" bindinput="onPromoterInput" />
+  </view>
+
+  <view class="bottom-bar">
+    <view>
+      <text class="muted">实付：</text>
+      <text class="price">¥{{product.price_yuan}}</text>
+    </view>
+    <button class="btn-primary" disabled="{{submitting}}" bindtap="onBuyNow">
+      {{submitting ? '提交中...' : '立即抢购领券'}}
+    </button>
+  </view>
+</view>

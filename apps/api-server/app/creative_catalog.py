@@ -2,8 +2,8 @@
 from typing import Literal, get_args
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from sqlalchemy import ForeignKey, or_, select
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from sqlalchemy import JSON, ForeignKey, Text, inspect, or_, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .commerce import Id, Name, add, fields
@@ -11,7 +11,9 @@ from .core import Base, check_app, fail
 from .identity import DB
 
 router = APIRouter(prefix="/api/v1", tags=["创作模板库"])
-CreativeApp = Literal["shop_review", "short_drama", "ecom_detail"]
+CreativeApp = Literal["shop_review", "short_drama", "ecom_detail", "video_gen"]
+AspectRatio = Literal["9:16", "16:9", "1:1"]
+DEFAULT_VIDEO_MODEL = "wan2.6-t2v"
 
 
 class CreativeTemplate(Base):
@@ -26,12 +28,38 @@ class CreativeTemplate(Base):
     duration_sec: Mapped[int]
     page_count: Mapped[int]
     enabled: Mapped[bool] = mapped_column(default=True)
+    system_prompt: Mapped[str] = mapped_column(Text, default="")
+    variables_schema: Mapped[list] = mapped_column(JSON, default=list)
+    model_code: Mapped[str] = mapped_column(default=DEFAULT_VIDEO_MODEL)
+    aspect_ratio: Mapped[str] = mapped_column(default="9:16")
+    cover_url: Mapped[str] = mapped_column(default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+
+
+def migrate(db):
+    columns = {col["name"] for col in inspect(db.connection()).get_columns("creative_templates")}
+    for name, spec in (
+        ("system_prompt", "TEXT NOT NULL DEFAULT ''"), ("variables_schema", "JSON NOT NULL DEFAULT '[]'"),
+        ("model_code", "VARCHAR NOT NULL DEFAULT 'wan2.6-t2v'"), ("aspect_ratio", "VARCHAR NOT NULL DEFAULT '9:16'"),
+        ("cover_url", "VARCHAR NOT NULL DEFAULT ''"), ("tags", "JSON NOT NULL DEFAULT '[]'"),
+    ):
+        if name not in columns:
+            db.execute(text(f"ALTER TABLE creative_templates ADD COLUMN {name} {spec}"))
 
 
 class CatalogSeed(Base):
     """Keep the initial import separate from user data, even when the last template is deleted."""
     __tablename__ = "creative_catalog_seeds"
     version: Mapped[int] = mapped_column(primary_key=True)
+
+
+class Variable(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    key: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
+    label: Name | None = None
+    placeholder: str = Field(default="", max_length=500)
+    required: StrictBool = False
+    type: Name | None = None
 
 
 class TemplateInput(BaseModel):
@@ -44,6 +72,25 @@ class TemplateInput(BaseModel):
     duration_sec: int = Field(default=15, strict=True, ge=0, le=30)
     page_count: int = Field(default=6, strict=True, ge=0, le=6)
     enabled: StrictBool = True
+    system_prompt: str = Field(default="", max_length=10000)
+    variables_schema: list[dict] = Field(default_factory=list, max_length=40)
+    model_code: Name = DEFAULT_VIDEO_MODEL
+    aspect_ratio: AspectRatio = "9:16"
+    cover_url: str = Field(default="", max_length=4096)
+    tags: list[Name] = Field(default_factory=list, max_length=40)
+
+    @field_validator("variables_schema")
+    @classmethod
+    def check_variables(cls, value):
+        variables = [Variable.model_validate(item) for item in value]
+        names = {v.key for v in variables}
+        if len(names) != len(variables) or "system_prompt" in names:
+            raise ValueError("变量名重复或使用了保留字段")
+        return [v.model_dump(exclude_unset=True) for v in variables]
+
+
+class TemplateBatch(BaseModel):
+    items: list[TemplateInput] = Field(min_length=1, max_length=500)
 
 
 class TemplateEdit(TemplateInput):
@@ -88,6 +135,24 @@ def create_template(body: TemplateInput, db: DB):
     return fields(add(db, row))
 
 
+@router.post("/admin/templates/batch-import")
+def import_templates(body: TemplateBatch, db: DB):
+    rows = [CreativeTemplate(**item.model_dump()) for item in body.items]
+    for row in rows:
+        _validate(row)
+    db.add_all(rows)
+    db.flush()
+    return {"count": len(rows), "items": [fields(row) for row in rows]}
+
+
+@router.get("/admin/templates/batch-export")
+def export_templates(db: DB, app_code: CreativeApp | Literal[""] | None = None):
+    items = admin_templates(db, app_code)
+    for item in items:
+        del item["id"]
+    return {"count": len(items), "items": items}
+
+
 @router.put("/admin/templates/{id}")
 def update_template(id: int, body: TemplateEdit, db: DB):
     row = _get(db, id)
@@ -120,10 +185,18 @@ def merchant_templates(app_code: CreativeApp, db: DB, category: str = "", style:
         columns = (CreativeTemplate.title, CreativeTemplate.category, CreativeTemplate.style,
                    CreativeTemplate.sample_script)
         query = query.where(or_(*(column.icontains(keyword.strip(), autoescape=True) for column in columns)))
-    return [fields(row) for row in db.scalars(query)]
+    public = ("id", "app_code", "category", "title", "style", "sample_script", "duration_sec", "page_count",
+              "enabled", "variables_schema", "model_code", "aspect_ratio", "cover_url", "tags")
+    return [{key: getattr(row, key) for key in public} for row in db.scalars(query)]
 
 
 def seed(db):
+    # Catalog versions are independent so old databases receive only the new video templates.
+    if not db.get(CatalogSeed, 2):
+        from .creative_presets import video_templates
+        db.add_all(CreativeTemplate(**item) for item in video_templates())
+        db.add(CatalogSeed(version=2))
+
     if db.get(CatalogSeed, 1):
         return
     for app_code, scripts in (("shop_review", REVIEWS), ("short_drama", DRAMAS)):

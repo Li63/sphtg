@@ -4,13 +4,14 @@ from uuid import uuid4
 
 from fastapi import APIRouter
 from pydantic import AliasChoices, Field
-from sqlalchemy import JSON, ForeignKey, select
+from sqlalchemy import JSON, ForeignKey, inspect, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import assets, billing, creative_media
 from .core import Base, fail, money
 from .creative_jobs import get_asset
-from .crm import Phone, marketing_list, opt_out_count, withdrawn_phones
+from .crm import marketing_list, withdrawn_phones
+from .map_phones import split_phones
 from .merchant_settings import DEFAULT_APPROVAL_FEN, MerchantSettings
 from .offline import (
     DB, Identifier, Input, Name, Owned, PositiveFen, Principal, add, owned, safe_link, scoped, view,
@@ -41,6 +42,24 @@ class Audience(Owned, Base):
     excluded_opt_out_count: Mapped[int]
     count: Mapped[int] = mapped_column(default=0)
     filtered_phones: Mapped[list | None] = mapped_column(JSON)
+    valid_mobile_count: Mapped[int] = mapped_column(default=0)
+    source_pack_id: Mapped[int | None] = mapped_column(ForeignKey("map_packs.id"))
+    user_id_type: Mapped[str] = mapped_column(default="")
+
+
+def migrate(db):
+    existing = {column["name"] for column in inspect(db.connection()).get_columns("moments_audiences")}
+    for name, ddl in (("valid_mobile_count", "INTEGER NOT NULL DEFAULT 0"),
+                      ("source_pack_id", "INTEGER REFERENCES map_packs(id)"),
+                      ("user_id_type", "VARCHAR NOT NULL DEFAULT ''")):
+        if name not in existing:
+            db.execute(text(f"ALTER TABLE moments_audiences ADD COLUMN {name} {ddl}"))
+    if "valid_mobile_count" not in existing:
+        for row in db.scalars(select(Audience)):
+            if row.filtered_phones is None:
+                row.excluded_opt_out_count = 0
+            else:
+                row.valid_mobile_count = len(split_phones(row.filtered_phones)[0])
 
 
 class Campaign(Owned, Base):
@@ -91,7 +110,7 @@ class AudienceInput(Input):
     name: Name
     region: str = ""
     count: int = Field(default=0, strict=True, ge=0, le=2_147_483_647)
-    phones: list[Phone] | None = None
+    phones: list[str] | None = Field(default=None, max_length=100000)
 
 
 class CampaignInput(Input):
@@ -146,16 +165,30 @@ def create_wechat_app(body: WechatInput, db: DB, user: Principal):
 
 @router.get("/audiences")
 def audiences(db: DB, user: Principal):
-    # A customer may withdraw after a package is saved. Always reflect the current suppression list.
+    # Suppress numbers withdrawn since import, including those in older, unnormalized lists.
     withdrawn = withdrawn_phones(db, user.merchant_id)
-    return [{**view(row), **marketing_list(row.filtered_phones, row.count, withdrawn, row.excluded_opt_out_count)}
+    return [{**view(row), **_summary(row.filtered_phones, row.count, withdrawn, row.excluded_opt_out_count)}
             for row in db.scalars(scoped(Audience, user.merchant_id))]
+
+
+def _summary(phones, count, withdrawn, excluded=0):
+    if phones is None:
+        # A reported total alone gives no evidence that even one withdrawn number was included.
+        return {"filtered_phones": None, "count": count, "valid_mobile_count": 0, "excluded_opt_out_count": 0}
+    result = marketing_list(split_phones(phones)[0], count, withdrawn, excluded)
+    return {**result, "valid_mobile_count": result["count"]}
+
+
+def save_audience(db, mid, name, region, summary, source_pack_id=None):
+    return view(add(db, Audience, mid, name=name, region=region, source_pack_id=source_pack_id,
+                    user_id_type="SHA256_MOBILE_PHONE" if summary["filtered_phones"] is not None else "",
+                    **summary))
 
 
 @router.post("/audiences")
 def create_audience(body: AudienceInput, db: DB, user: Principal):
-    summary = marketing_list(body.phones, body.count, withdrawn_phones(db, user.merchant_id))
-    return view(add(db, Audience, user.merchant_id, name=body.name, region=body.region, **summary))
+    summary = _summary(body.phones, body.count, withdrawn_phones(db, user.merchant_id))
+    return save_audience(db, user.merchant_id, body.name, body.region, summary)
 
 
 @router.get("/campaigns")
@@ -266,7 +299,7 @@ def seed(db, merchant):
     add(db, AdAccount, mid, auth_type="qq", remark="同城活动账户")
     app = add(db, WechatApp, mid, account_id=account.id, name="到店预约", app_id=f"wx_demo_{mid}")
     audience = add(db, Audience, mid, name="商圈通勤人群" if coffee else "同城装修人群", region="太原市",
-                   excluded_opt_out_count=opt_out_count(db, mid))
+                   excluded_opt_out_count=0)
     campaign = add(db, Campaign, mid, account_id=account.id, wechat_app_id=app.id, audience_id=audience.id,
                    name="周末到店专场", objective="到店预约", bid_mode="cpc", bid_fen=150, schedule="08:00-20:00")
     _, execution = _submit(db, mid, AdInput(

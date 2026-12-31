@@ -34,8 +34,11 @@ def get_asset(db, user, asset_id, kind):
     return asset
 
 
-def start(db, user, app_code, spec_key, quantity, title, *, ref_count=0):
-    spec = db.scalar(select(Spec).filter_by(app_code=app_code, spec_key=spec_key))
+def start(db, user, app_code, spec_key, quantity, title, *, ref_count=0, model_code=None):
+    query = select(Spec).filter_by(app_code=app_code, spec_key=spec_key)
+    if model_code:
+        query = query.filter_by(model_code=model_code)
+    spec = db.scalar(query)
     if not spec:
         fail(20005)
     if ref_count > spec.max_ref_images:

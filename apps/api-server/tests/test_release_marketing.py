@@ -42,7 +42,7 @@ def test_consent_filter_matches_numbers_and_tenant(client, login, url, fields):
     assert previous["count"] == 1 and previous["excluded_opt_out_count"] == 2
     total = data(client.get(M + "/crm/overview", headers=h))["opt_out_count"]
     old = data(client.post(url, headers=h, json={**form, "count": 2}))
-    assert old["count"] == 2 and old["excluded_opt_out_count"] == total
+    assert old["count"] == 2 and old["excluded_opt_out_count"] == (0 if url.endswith("/audiences") else total)
     assert old in data(client.get(url, headers=h))
 
 

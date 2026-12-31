@@ -1,0 +1,26 @@
+{
+  "description": "来客营销伴侣 · 视频号团购商家专属小程序",
+  "packOptions": {
+    "ignore": [
+      { "type": "file", "value": "README-上传说明.md" }
+    ]
+  },
+  "setting": {
+    "bundle": false,
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "enhance": true,
+    "urlCheck": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "miniprogram",
+  "libVersion": "3.4.0",
+  "appid": "__LAIKE_APP_ID__",
+  "projectname": "__LAIKE_SHOP_NAME__",
+  "condition": {}
+}

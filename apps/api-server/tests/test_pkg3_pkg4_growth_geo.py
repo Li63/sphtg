@@ -114,7 +114,8 @@ def test_marketing_exclusions_count_unique_phones(client, shop):
                             json={"name": "门店会员", "source_desc": "会员同意回访", "count": 100}))
     audience = data(client.post(ADS + "/audiences", headers=shop, json={"name": "会员", "region": "深圳"}))
     assert audience["tencent_audience_id"].startswith("TX_AUD_")
-    assert audience["excluded_opt_out_count"] == pack["excluded_opt_out_count"] == initial + 1
+    assert audience["excluded_opt_out_count"] == 0
+    assert pack["excluded_opt_out_count"] == initial + 1
     assert pack["count"] == 100
     assert data(client.get(MAP + "/phone-packs", headers=shop))[0] == pack
 
@@ -209,7 +210,7 @@ def test_shared_map_secrets_preserved_and_isolated(client, shop, login):
     path = SETTINGS + "/maps"
     keys = {"browser_key": "browser-private-1234", "server_key": "server-private-5678"}
     saved = data(client.put(path, headers=shop, json={"provider": "tencent", **keys}))
-    assert set(saved) == {"provider", "browser_key_masked", "server_key_masked"}
+    assert set(saved) == {"provider", "browser_key_masked", "browser_security_code_masked", "server_key_masked"}
     assert all(key not in str(saved) for key in keys.values())
     assert saved["browser_key_masked"].endswith("1234") and saved["server_key_masked"].endswith("5678")
     assert data(client.put(path, headers=shop, json={"provider": "tencent", "browser_key": ""})) == saved

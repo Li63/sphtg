@@ -26,7 +26,8 @@ def test_bootstrap(client, login):
 def test_organization_and_grants(client, login):
     admin = login("admin")
     apps = data(client.get(P+"admin/apps",headers=admin))["items"]
-    assert len(apps) == 15
+    assert len(apps) == 16
+    assert any(a["app_code"] == "video_gen" for a in apps)
     assert [a["app_code"] for a in apps if not a["billable"]] == ["store_qr","crm"]
     for i, name in enumerate(("admin","agent_normal","agent_oem")):
         who = login(name)

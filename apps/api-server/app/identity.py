@@ -82,10 +82,12 @@ def _staff_access(who, request):
     if request.method == "POST":
         if path in {"/api/v1/merchant/group-buy/verify/voucher", "/api/v1/merchant/group-buy/verify/booking"}:
             return who.require_permission("verify")
+        if re.fullmatch(r"/api/v1/merchant/group-buy/members/[0-9]+/issue-code", path):
+            return who.require_permission("verify")
         if re.fullmatch(r"/api/v1/merchant/moments-ad/ads/[0-9]+/(?:approve|reject)", path):
             return who.require_permission("approve")
     if request.method in {"GET", "HEAD"} and path.startswith("/api/v1/merchant/") and not path.endswith("/bridge-status"):
-        return who.require_permission("export" if path.endswith("/export") else "view")
+        return who.require_permission("export" if path.endswith(("/export", "/miniapp-package.zip")) else "view")
     fail(10003, "该操作须由商家主账号执行")
 
 
@@ -241,7 +243,9 @@ def bootstrap(db):
             db.add(User(username="admin", role="admin", password_hash=password_hash(secret)))
 
     installed = set(db.scalars(select(App.app_code)))
-    for index, (code, label) in enumerate(CATALOG.items(), 1):
+    # The video template and pricing records need an app key, but grants come from existing apps.
+    services = {**CATALOG, "video_gen": "AI 视频生成"}
+    for index, (code, label) in enumerate(services.items(), 1):
         if code not in installed:
             db.add(App(app_code=code, display_name=label, description=label, position=index,
                        billable=code not in {"store_qr", "crm"}))

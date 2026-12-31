@@ -20,7 +20,17 @@
         <div class="form-grid">
           <div class="form-field full"><label>广告名称</label><input v-model="adForm.title" class="input" placeholder="如：城东展厅隔音窗免费量尺预约" /></div>
           <div class="form-field"><label>广告预算（元，媒体现金）</label><input v-model="adBudgetYuan" class="input mono" /></div>
-          <div class="form-field"><label>落地页路径</label><input v-model="adForm.landing_page" class="input mono" placeholder="/c/group-buy/1" /></div>
+          <div class="form-field">
+            <label>快捷选择自家团购店铺 / 套餐落地页</label>
+            <select class="select" @change="pickLandingPage(($event.target as HTMLSelectElement).value)">
+              <option value="">-- 手动填写或快捷选择 --</option>
+              <option :value="`/c/group-buy/${currentMerchantId()}`">自家视频号团购小程序店铺首页</option>
+              <option v-for="p in gbProducts" :key="p.id" :value="`/c/group-buy/${currentMerchantId()}?product_id=${p.id}`">
+                团购套餐：{{ p.title }} (¥{{ (p.price_fen / 100).toFixed(2) }})
+              </option>
+            </select>
+          </div>
+          <div class="form-field full"><label>落地页路径</label><input v-model="adForm.landing_page" class="input mono" placeholder="/c/group-buy/1" /></div>
           <div class="form-field full"><label>广告文案（优惠承诺须与落地页一致）</label><textarea v-model="adForm.ad_copy" class="textarea" rows="2"></textarea></div>
         </div>
         <button class="btn btn-primary btn-sm" @click="createAd">提交广告计划</button>
@@ -86,13 +96,13 @@
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>人群名称</th><th>腾讯人群 ID</th><th>覆盖地域</th><th>排除拒收</th></tr></thead>
+            <thead><tr><th>人群名称</th><th>腾讯人群 ID / 加密类型</th><th>覆盖地域</th><th>有效号码 / 排撤权</th></tr></thead>
             <tbody>
               <tr v-for="u in audiences" :key="u.id">
                 <td><strong>{{ u.name }}</strong></td>
-                <td class="mono">{{ u.tencent_audience_id }}</td>
-                <td>{{ u.region }}</td>
-                <td class="mono">{{ u.excluded_opt_out_count ?? 0 }} 人</td>
+                <td class="mono">{{ u.tencent_audience_id }}<div class="field-hint">{{ u.user_id_type || 'SHA256_MOBILE_PHONE' }}</div></td>
+                <td>{{ u.region || '同城' }}</td>
+                <td class="mono">{{ u.valid_mobile_count ? `${u.valid_mobile_count} 号` : '-' }} / 排 {{ u.excluded_opt_out_count ?? 0 }}</td>
               </tr>
             </tbody>
           </table>
@@ -131,9 +141,14 @@ const ads = ref<any[]>([])
 const accounts = ref<any[]>([])
 const audiences = ref<any[]>([])
 const executions = ref<any[]>([])
+const gbProducts = ref<any[]>([])
 
 const currentMerchantId = () => session.merchantSummary?.merchant?.id || session.user?.merchant_id || 1
 const adForm = reactive({ title: '', landing_page: `/c/group-buy/${currentMerchantId()}`, ad_copy: '到店享免费测量与方案设计，预约即送遮阳好礼' })
+
+function pickLandingPage(v: string) {
+  if (v) adForm.landing_page = v
+}
 const adBudgetYuan = ref('1500.00')
 const accForm = reactive({ auth_type: 'wechat', remark: '' })
 const audForm = reactive({ name: '', region: '太原市' })
@@ -187,16 +202,18 @@ async function createAudience() {
 
 async function loadAll() {
   try {
-    const [adRes, acRes, auRes, exRes] = await Promise.all([
+    const [adRes, acRes, auRes, exRes, prodRes] = await Promise.all([
       api.get('/api/v1/merchant/moments-ad/ads'),
       api.get('/api/v1/merchant/moments-ad/accounts'),
       api.get('/api/v1/merchant/moments-ad/audiences'),
       api.get('/api/v1/merchant/moments-ad/executions'),
+      api.get('/api/v1/merchant/group-buy/products').catch(() => []),
     ])
     ads.value = Array.isArray(adRes) ? adRes : adRes?.items || []
     accounts.value = Array.isArray(acRes) ? acRes : acRes?.items || []
     audiences.value = Array.isArray(auRes) ? auRes : auRes?.items || []
     executions.value = Array.isArray(exRes) ? exRes : exRes?.items || []
+    gbProducts.value = Array.isArray(prodRes) ? prodRes : prodRes?.items || []
   } catch (e: any) { pushToast(e.message || '加载朋友圈广告失败', 'error') }
 }
 

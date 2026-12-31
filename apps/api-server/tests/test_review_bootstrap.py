@@ -48,7 +48,8 @@ def test_non_demo_initialization_is_repeatable_and_preserves_catalog(isolated_db
         assert test.post(url, json={"username":"admin", "password":password}).status_code == 200
         with Session(core.engine) as db:
             assert list(db.scalars(select(core.User.username))) == ["admin"]
-            assert db.scalar(select(func.count()).select_from(core.App)) == 15
+            assert db.scalar(select(func.count()).select_from(core.App)) == 16
+            assert db.get(core.App, "video_gen")
             assert db.get(MatrixPolicy, 1)
             assert db.scalar(select(Spec).filter_by(service_type="mashup"))
             assert not db.scalar(select(Task.task_id))

@@ -1,17 +1,18 @@
 """Template and free-form merchant creations for shop reviews, short dramas and commerce."""
-from typing import Literal
+import re
+from typing import Annotated, Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import JSON, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column
 
-from . import assets, creative_jobs, creative_media, matrix
+from . import assets, creative_jobs, creative_media, matrix, matrix_provider
 from .billing_models import Task
 from .billing_queries import history_agent_id
 from .commerce import Id, Name, TenantRow, add, fields
-from .core import Base, fail, money
-from .creative_catalog import CreativeApp, CreativeTemplate
+from .core import Base, fail, money, project_config
+from .creative_catalog import DEFAULT_VIDEO_MODEL, AspectRatio, CreativeApp, CreativeTemplate
 from .identity import DB, Principal
 
 router = APIRouter(prefix="/api/v1/merchant/creative/{app_code}", tags=["模板与自由创作"])
@@ -24,15 +25,36 @@ class Creation(TenantRow, Base):
     request_json: Mapped[dict] = mapped_column(JSON)
 
 
+VariableText = Annotated[str, Field(max_length=2000)]
+VariableList = Annotated[list[VariableText], Field(max_length=20)]
+_SLOT = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]{0,63})\}")
+
+
 class CreateIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     mode: Literal["template", "free"]
     template_id: Id | None = None
     title: Name
-    prompt: str = Field(min_length=1, max_length=10000)
+    prompt: str = Field(default="", max_length=10000)
+    variables: dict[str, VariableText | int | float | VariableList] = Field(default_factory=dict, max_length=40)
+    aspect_ratio: AspectRatio | None = None
     duration_sec: StrictInt | None = None
     spec_key: str | None = None
     ref_asset_ids: list[Id] = Field(default_factory=list, max_length=12)
+
+
+def render_prompt(body, template):
+    """Interpolate simple named slots once. Never evaluate attributes, expressions or format strings."""
+    values = {key: "、".join(value) if isinstance(value, list) else str(value)
+              for key, value in body.variables.items()}
+    for field in template.variables_schema:
+        if field.get("required") and not values.get(field["key"], "").strip():
+            fail(40001, "请填写模板的必填变量")
+    script = _SLOT.sub(lambda match: values.get(match[1], ""), template.system_prompt)
+    prompt = "\n".join(filter(None, (script.strip(), body.prompt)))
+    if not prompt or len(prompt) > 20000:
+        fail(40001, "请检查模板内容及变量长度")
+    return prompt, " ".join([*values.values(), body.prompt, body.title]).strip()
 
 
 def details(row, task):
@@ -41,6 +63,8 @@ def details(row, task):
         "title": row.request_json["title"], "mode": row.request_json["mode"],
         "status": task.status, "charged_points": money(task.charged_points),
         "result_url": task.outputs[0]["url"] if task.outputs else None, "created_at": row.created_at,
+        "asset_id": task.outputs[0]["asset_id"] if task.outputs else None,
+        "model_code": task.model_code, "aspect_ratio": row.request_json.get("aspect_ratio"),
     }
 
 
@@ -82,19 +106,45 @@ def create(app_code: CreativeApp, body: CreateIn, db: DB, user: Principal):
         if quantity is None or not 1 <= quantity <= 30:
             fail(40001, "成片时长必须为 1 至 30 秒")
 
+    provider, model, ratio = "mock", None, body.aspect_ratio
+    if app_code == "video_gen":
+        key = "video_second"
+        model = template.model_code if template else DEFAULT_VIDEO_MODEL
+        ratio = ratio or (template.aspect_ratio if template else "9:16")
+        if template:
+            prompt, caption = render_prompt(body, template)
+        elif body.prompt:
+            prompt = caption = body.prompt
+        else:
+            fail(40001, "请填写视频创作内容")
+        config = project_config(db, user.merchant, app_code)
+        provider = matrix_provider.provider_name(config)
+        if provider == "mock":
+            creative_media.require_demo_inference()
+        elif body.ref_asset_ids or quantity not in (5, 10, 15):
+            fail(40001, "在线文生视频支持 5、10 或 15 秒，暂不支持参考图")
+        # The offline renderer prints its prompt in the video. Only give it merchant-supplied text.
+        video = {"mode": "video", "model_code": model, "duration_sec": quantity, "aspect_ratio": ratio,
+                 "resolution": "720P", "prompt": caption if provider == "mock" else prompt}
+    elif not body.prompt:
+        fail(40001, "请填写创作内容")
+
     if len(set(body.ref_asset_ids)) != len(body.ref_asset_ids):
         fail(40001, "请勿重复选择参考图")
     refs = [assets.asset_path(creative_jobs.get_asset(db, user, asset_id, "image"))
             for asset_id in body.ref_asset_ids]
     matrix.require_space(user.merchant)
-    task = creative_jobs.start(db, user, app_code, key, quantity, body.title, ref_count=len(refs))
+    task = creative_jobs.start(db, user, app_code, key, quantity, body.title, ref_count=len(refs), model_code=model)
     request = {**body.model_dump(), "spec_key": key, "template": fields(template) if template else None,
+               "aspect_ratio": ratio,
                "duration_sec": quantity if app_code != "ecom_detail" else None}
     row = add(db, Creation(merchant_id=user.merchant_id, task_id=task.task_id, request_json=request))
     for asset_id in body.ref_asset_ids:
         assets.reference(db, user.merchant_id, asset_id, "creative_creation", row.id)
 
     def produce():
+        if app_code == "video_gen":
+            return "团购创作.mp4", "video", matrix_provider.generate_media(config, video, refs)
         if app_code == "ecom_detail":
             return creative_media.poster(body.title, body.prompt, pages, refs=refs)
         subtitle = template.style if template else ("探店实拍" if app_code == "shop_review" else "短剧带货")
@@ -102,4 +152,4 @@ def create(app_code: CreativeApp, body: CreateIn, db: DB, user: Principal):
                                     preset="warm" if app_code == "shop_review" else "modern")
 
     return creative_jobs.deliver(db, user, task, details(row, task), produce,
-                                 lambda final, current: details(row, current))
+                                 lambda final, current: details(row, current), provider=provider)

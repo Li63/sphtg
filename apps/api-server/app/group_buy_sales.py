@@ -82,24 +82,31 @@ def public_resource(db, model, key, merchant_id=None, member_id=None):
 def customer_order(db, order_no, merchant_id=None, customer_id=None):
     # The random 128-bit order number is the receipt for an anonymous H5 visitor.
     order = db.scalar(select(Order).filter_by(order_no=order_no))
-    if (not order or merchant_id is not None and order.merchant_id != merchant_id or
-            customer_id is not None and order.customer_key not in {
-                customer_key(order.merchant_id, customer_id, db.info.get("visitor_id")),
-                customer_key(order.merchant_id, customer_id),  # Receipts issued before cookie binding.
-            }):
+    if not order or merchant_id is not None and order.merchant_id != merchant_id:
         fail(40004)
+    if customer_id is not None:
+        # An explicit ID is scoped to this receipt. Keep both phone/visitor and pre-cookie lookups.
+        mid = order.merchant_id
+        if (order.customer_id_key != customer_key(mid, customer_id, order_no)
+                and order.customer_key != customer_key(mid, customer_id, db.info.get("visitor_id"))
+                and order.customer_key != customer_key(mid, customer_id)):
+            fail(40004)
     check_app(db, db.get(Merchant, order.merchant_id), "group_buy")
     return order
 
 
-def verifier(db, user, body):
-    mid = user.merchant_id
+def require_verifier(db, user, store_id):
     user.require_permission("verify")
-    store = active_store(db, mid, body.store_id)
+    store = active_store(db, user.merchant_id, store_id) if store_id is not None else None
     if user.staff and user.staff.store_scope != "全部门店":
         scope = user.staff.store_scope
-        if scope != (str(store.id) if scope.isdecimal() else store.name):
+        if not store or scope != (str(store.id) if scope.isdecimal() else store.name):
             fail(10003, "该员工无此门店的核销权限")
+
+
+def verifier(db, user, body):
+    mid = user.merchant_id
+    require_verifier(db, user, body.store_id)
     if body.verifier_id:
         staff = owned(db, Verifier, mid, body.verifier_id)
     elif body.verifier_name:
@@ -115,6 +122,7 @@ def verifier(db, user, body):
 def order_view(order, *, public=False):
     data = fields(order)
     data.pop("customer_key")
+    data.pop("customer_id_key")
     data.update(merchant_id=order.merchant_id, remaining_count=order.quantity - order.used_count,
                 payment_mode="mock")
     usable = (order.pay_status == "paid" and order.refund_status == "none" and
@@ -150,7 +158,10 @@ def purchase(db, product, body, *, demo_code=None):
     order_no = "GB" + token_hex(16).upper()
     visitor = db.info.get("visitor_id")
     identity = body.phone or body.customer_id or (f"member:{body.member_id}" if body.member_id else visitor or order_no)
+    # Commission attribution stays bound to browser + phone. The customer ID can differ from both.
+    receipt_id = body.customer_id if body.customer_id != body.phone else None
     order = add(db, Order(
+        customer_id_key=customer_key(mid, receipt_id, order_no) if receipt_id is not None else None,
         merchant_id=mid, product_id=product.id, store_id=store.id, member_id=body.member_id,
         customer_key=customer_key(mid, identity, visitor), order_no=order_no,
         voucher_code=demo_code or "V-" + token_hex(10).upper(), product_title=product.title,

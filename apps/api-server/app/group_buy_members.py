@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .commerce import Fen, Id, Name, TenantRow, add, cash_entry, fields, listing, owned
 from .core import Base, Merchant, beijing, check_app, fail, now, stamp
 from .group_buy_models import Store
+from .group_buy_sales import require_verifier
 from .identity import DB, Principal, demo_mode
 
 router = APIRouter(prefix="/api/v1/merchant/group-buy", tags=["团购会员与营销"])
@@ -206,6 +207,14 @@ def _register(db, mid, body):
 @router.post("/members")
 def create_member(body: MemberIn, db: DB, user: Principal):
     return fields(_register(db, user.merchant_id, body))
+
+
+@router.post("/members/{member_id}/issue-code")
+def issue_code(member_id: int, db: DB, user: Principal):
+    member = owned(db, Member, user.merchant_id, member_id)
+    if user.staff:
+        require_verifier(db, user, member.store_id)
+    return {"member_id": member.id, "member_code": member.member_code}
 
 
 @router.get("/recharge-packages")

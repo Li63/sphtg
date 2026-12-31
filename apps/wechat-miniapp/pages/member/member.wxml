@@ -1,0 +1,20 @@
+<view class="page-pad">
+  <view class="card member-hero">
+    <view class="hero-title">👑 门店尊享会员中心</view>
+    <view class="hero-sub">消费累计成长值 · 储值赠金 · 老客积分随时兑好礼</view>
+  </view>
+
+  <view class="card" wx:if="{{pointsItems.length}}">
+    <view class="section-title">老客积分兑换专区</view>
+    <input class="field-input" placeholder="会员 ID（联系门店获取）" type="number" value="{{memberId}}" bindinput="onMemberId" />
+    <input class="field-input" placeholder="会员手机号" type="number" value="{{phone}}" bindinput="onPhone" />
+    <input class="field-input" placeholder="会员兑换凭证码" value="{{memberCode}}" bindinput="onCode" />
+    <view wx:for="{{pointsItems}}" wx:key="id" class="row-between pts-row">
+      <view>
+        <view style="font-weight: 700;">{{item.title}}</view>
+        <view class="muted">{{item.points}} 积分 · 剩余 {{item.stock}} 份</view>
+      </view>
+      <view class="btn-soft" bindtap="onRedeem" data-id="{{item.id}}">兑换</view>
+    </view>
+  </view>
+</view>

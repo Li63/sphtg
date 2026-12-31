@@ -58,6 +58,12 @@ def install_schema(service, public, required, customer_prefix):
                 valid = {"description": "成功", **deepcopy(envelope)}
                 if path.endswith("/ledgers/export"):
                     valid = {"description": "导出明细", "content": {"text/csv": {"schema": {"type": "string"}}}}
+                elif path.endswith("/miniapp-package.zip") or ("/phone-packs/" in path and path.endswith("/export")):
+                    types = ["application/zip"]
+                    if "/phone-packs/" in path:
+                        types += ["text/plain", "text/csv"]
+                    valid = {"description": "下载文件", "content": {
+                        mime: {"schema": {"type": "string", "format": "binary"}} for mime in types}}
                 spec["responses"] = {"200": valid, "default": {"description": "业务错误", **deepcopy(envelope)}}
         return result
 

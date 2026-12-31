@@ -75,11 +75,19 @@
       </div>
     </div>
 
-    <div v-if="tab === 'mine'" class="card">
-      <div class="card-title">我的创作作品（交付前请逐项核对店名、价格、尺寸与字幕）</div>
+    <div v-if="tab === 'mine'" class="card stack">
+      <div class="card-title">
+        <span>我的创作作品（交付前请逐项核对店名、价格、尺寸与字幕）</span>
+        <div v-if="appCode === 'ecom_detail' && gbProducts.length" class="row">
+          <span class="field-hint">一键回写目标团购商品：</span>
+          <select v-model.number="bindProductId" class="select" style="width: 200px">
+            <option v-for="p in gbProducts" :key="p.id" :value="p.id">{{ p.title }} (¥{{ (p.price_fen / 100).toFixed(2) }})</option>
+          </select>
+        </div>
+      </div>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>任务号</th><th>作品标题</th><th>模式</th><th>状态</th><th>扣点</th><th>产物预览</th></tr></thead>
+          <thead><tr><th>任务号</th><th>作品标题</th><th>模式</th><th>状态</th><th>扣点</th><th>产物预览与绑定</th></tr></thead>
           <tbody>
             <tr v-for="c in creations" :key="c.id">
               <td class="mono">{{ c.task_id }}</td>
@@ -87,7 +95,18 @@
               <td><span class="badge badge-blue">{{ c.mode === 'template' ? '做同款' : '自由创作' }}</span></td>
               <td><span class="badge badge-green">{{ c.status }}</span></td>
               <td class="mono">{{ c.charged_points }}</td>
-              <td><a v-if="c.result_url" :href="c.result_url" target="_blank">放大查看 / 播放</a><span v-else>-</span></td>
+              <td>
+                <div class="row">
+                  <a v-if="c.result_url" :href="c.result_url" target="_blank">放大查看 / 播放</a>
+                  <button
+                    v-if="appCode === 'ecom_detail' && c.result_url && bindProductId"
+                    class="btn btn-sm btn-soft"
+                    @click="bindDetailToProduct(c)"
+                  >
+                    设为团购商品详情图
+                  </button>
+                </div>
+              </td>
             </tr>
             <tr v-if="!creations.length"><td colspan="6" class="empty-state">暂无作品，请从灵感模板做同款或自由创作</td></tr>
           </tbody>
@@ -120,6 +139,8 @@ const tab = ref<'templates' | 'create' | 'mine'>('templates')
 const templates = ref<any[]>([])
 const creations = ref<any[]>([])
 const assets = ref<any[]>([])
+const gbProducts = ref<any[]>([])
+const bindProductId = ref<number>(0)
 const tplSearch = ref('')
 const tplCategory = ref('')
 const selectedTpl = ref<any>(null)
@@ -167,16 +188,32 @@ async function submitCreation() {
   } catch (e: any) { pushToast(e.message || '提交制作失败', 'error') } finally { submitting.value = false }
 }
 
+async function bindDetailToProduct(c: any) {
+  if (!bindProductId.value || !c.result_url) return
+  try {
+    await api.post(`/api/v1/merchant/group-buy/products/${bindProductId.value}/bind-detail-images`, {
+      cover_image_url: c.result_url,
+      detail_images: [c.result_url],
+    })
+    pushToast('已绑定为团购商品封面与详情图！前往「店铺设计」即可在小程序商品详情页实时预览', 'success')
+  } catch (e: any) {
+    pushToast(e.message || '绑定失败', 'error')
+  }
+}
+
 async function loadAll() {
   try {
-    const [tpls, crs, asRes] = await Promise.all([
+    const [tpls, crs, asRes, prodRes] = await Promise.all([
       api.get(`/api/v1/merchant/creative/${appCode.value}/templates`),
       api.get(`/api/v1/merchant/creative/${appCode.value}/creations`),
       api.get('/api/v1/merchant/assets', { page_size: 100 }),
+      api.get('/api/v1/merchant/group-buy/products').catch(() => []),
     ])
     templates.value = Array.isArray(tpls) ? tpls : tpls?.items || []
     creations.value = Array.isArray(crs) ? crs : crs?.items || []
     assets.value = Array.isArray(asRes) ? asRes : asRes?.items || []
+    gbProducts.value = Array.isArray(prodRes) ? prodRes : prodRes?.items || []
+    if (!bindProductId.value && gbProducts.value[0]) bindProductId.value = gbProducts.value[0].id
   } catch (e: any) { pushToast(e.message || '加载模板创作台失败', 'error') }
 }
 

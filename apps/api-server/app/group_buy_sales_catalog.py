@@ -1,12 +1,14 @@
 """Group-buy catalogue, staff permissions and dated appointment capacity."""
 from datetime import date
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import assets
 from .commerce import Fen, Id, Name, fields, listing, owned
 from .core import Actor, actor, fail, now, page as paginate, session
 from .group_buy_models import Booking, BookingForm, BookingSlot, Category, Order, Product, Store, Verifier
@@ -26,6 +28,8 @@ class StoreInput(Input):
     parent_store_id: Id | None = None
     address: str = ""
     business_hours: str = ""
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
     phone: str = ""
     enabled: StrictBool = True
 
@@ -43,10 +47,20 @@ class CategoryInput(Input):
     sort_order: int = Field(default=0, strict=True, ge=-2_147_483_648, le=2_147_483_647)
 
 
+ImageURL = Annotated[str, Field(min_length=1, max_length=4096)]
+
+
+class DetailImages(Input):
+    cover_image_url: str | None = None
+    detail_images: list[ImageURL] = Field(max_length=100)
+
+
 class ProductInput(Input):
     category_id: Id | None = None
     title: Name
     content_desc: str = ""
+    cover_image_url: str = ""
+    detail_images: list[ImageURL] = Field(default_factory=list, max_length=100)
     price_fen: Fen
     original_price_fen: Fen | None = None
     stock: int = Field(strict=True, ge=0, le=999_999_999_999)
@@ -121,6 +135,46 @@ def set_slots(form, data):
     form.slots = slots
 
 
+def set_product_images(db, row, cover, images):
+    """Keep expiring preview signatures out of the catalog and retain bound local assets."""
+    local = set()
+
+    def normalize(url):
+        if not url:
+            return ""
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            fail(40001, "商品图片地址无效")
+        if url.startswith("/media/"):
+            local.add(parsed.path)
+            return parsed.path
+        if (parsed.scheme in ("http", "https") and parsed.hostname or
+                url.startswith("/") and not url.startswith(("//", "/\\"))):
+            return url
+        fail(40001, "商品图片需使用站内路径或 HTTP(S) 地址")
+
+    row.cover_image_url = normalize(cover)
+    row.detail_images = [normalize(url) for url in images]
+    assets.unreference(db, row.merchant_id, "group_buy_product", row.id)
+    if local:
+        bound = list(db.scalars(select(assets.Asset).filter_by(merchant_id=row.merchant_id, media_type="image")
+                                .where(assets.Asset.url.in_(local))))
+        if len(bound) != len(local):
+            fail(40004, "图片素材不存在")
+        for asset in bound:
+            assets.check_product_access(db, db.info["actor"], asset.id)
+            assets.reference(db, row.merchant_id, asset.id, "group_buy_product", row.id)
+
+
+@router.post("/products/{product_id}/bind-detail-images")
+def bind_detail_images(product_id: int, body: DetailImages, db: DB, user: User):
+    product = owned(db, Product, user.merchant_id, product_id)
+    cover = product.cover_image_url if body.cover_image_url is None else body.cover_image_url
+    set_product_images(db, product, cover, body.detail_images)
+    return fields(product)
+
+
 def save(db, row, data):
     mid = row.merchant_id
     if isinstance(row, Store):
@@ -157,6 +211,8 @@ def save(db, row, data):
         setattr(row, key, value)
     db.add(row)
     db.flush()
+    if isinstance(row, Product):
+        set_product_images(db, row, row.cover_image_url, row.detail_images)
     return form_view(row) if isinstance(row, BookingForm) else fields(row)
 
 
@@ -214,6 +270,8 @@ def resource(path, model, schema):
     def remove(db: DB, user: User, id: int | None = None, body: dict | None = None):
         row = target(db, user, id, body or {})
         check_delete(db, row)
+        if isinstance(row, Product):
+            assets.unreference(db, row.merchant_id, "group_buy_product", row.id)
         db.delete(row)
         db.flush()
         return {"id": row.id, "deleted": True}

@@ -13,7 +13,7 @@ from .live_studio.config import DEFAULT_VC_MODEL
 from .billing_models import AgentLedger, MerchantLedger, PriceChange, PriceOverride, Settlement, Spec, Task
 from .billing_queries import router as reports, task_data, task_for_merchant, trends
 from .core import (
-    Actor, Agent, App, Merchant, Project, User as Account, actor, check_app, fail, money, page as paginate,
+    VIDEO_GEN_GRANTS, Actor, Agent, App, Merchant, Project, User as Account, actor, check_app, fail, money, page as paginate,
     parse_points, project_config, session,
 )
 
@@ -248,11 +248,18 @@ def _spec_data(db, spec, agent_id=None):
     return result
 
 
+def _agent_price_codes(agent):
+    codes = set(agent.allowed_app_codes)
+    if codes & VIDEO_GEN_GRANTS:
+        codes.add("video_gen")
+    return codes
+
+
 def _visible_spec(db, user, spec_id):
     spec = db.get(Spec, spec_id)
     if not spec:
         fail(40004, "未找到定价规格")
-    if user.role == "agent" and spec.app_code not in user.agent.allowed_app_codes:
+    if user.role == "agent" and spec.app_code not in _agent_price_codes(user.agent):
         fail(10003)
     return spec
 
@@ -265,7 +272,7 @@ def price_specs(
 ):
     stmt = select(Spec).order_by(Spec.id)
     if user.role == "agent":
-        stmt = stmt.where(Spec.app_code.in_(user.agent.allowed_app_codes))
+        stmt = stmt.where(Spec.app_code.in_(_agent_price_codes(user.agent)))
     for field, value in ((Spec.app_code, app_code), (Spec.service_type, service_type),
                          (Spec.model_code, model_code), (Spec.status, status)):
         if value:
@@ -461,7 +468,7 @@ def _allow_simulation(db, merchant, task):
         return True
     if any(os.getenv(key) for key in ("BAILIAN_API_KEY", "DASHSCOPE_API_KEY", "OSS_ACCESS_KEY_SECRET")):
         return False
-    for config in db.scalars(select(App.service_config).where(App.app_code.in_(("matrix", "live")))):
+    for config in db.scalars(select(App.service_config).where(App.app_code.in_(("matrix", "live", "video_gen")))):
         if config.get("api_key") or config.get("oss_access_key_secret") or config.get("ice_enabled"):
             return False
     # 兼顾转归属前的服务来源和当前项目，其他租户的凭据不会改变本租户的演示权限。
@@ -508,6 +515,7 @@ def seed_catalog(db: Session):
         ("live", "tts", DEFAULT_VC_MODEL, "直播克隆音色配音", "call", "5.00", 0, {}),
         ("group_buy", "video_compose", "ffmpeg", "团购视频合成", "item", "10.00", 0, {}),
         ("nfc", "video_make", "ffmpeg", "碰一碰视频制作", "item", "10.00", 0, {}),
+        ("video_gen", "video", "wan2.6-t2v", "模板视频生成", "second", "10.00", 12, video_options),
     ]
     existing = set(db.execute(select(Spec.app_code, Spec.service_type, Spec.model_code)).tuples())
     for app, service, model, label, unit, price, refs, options in specs:

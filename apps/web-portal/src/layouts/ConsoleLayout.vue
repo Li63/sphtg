@@ -196,26 +196,25 @@ const navGroups = computed(() => {
   const codes = authorizedCodes.value
   const has = (c: string) => codes.includes(c)
 
-  const localTradeApps = [
-    has('live') && { path: '/merchant/live', title: '实景无人直播', icon: Radio },
-    has('group_buy') && { path: '/merchant/group-buy', title: '视频号团购', icon: ShoppingBag },
-    has('store_qr') && { path: '/merchant/store-qr', title: '视频号爆店码', icon: QrCode },
-    has('nfc') && { path: '/merchant/nfc', title: 'NFC 碰一碰', icon: Wifi },
+  const coreChainApps = [
+    has('group_buy') && { path: '/merchant/group-buy', title: '视频号团购', icon: ShoppingBag, tag: '主链路' },
+    has('group_buy') && { path: '/merchant/shop-design', title: '店铺设计(小程序)', icon: Palette, tag: '装修' },
+    has('matrix') && { path: '/merchant/matrix', title: '视频剪辑', icon: Film },
+    (has('matrix') || has('group_buy') || has('shop_review')) && { path: '/merchant/video-gen', title: '视频生成(模板库)', icon: Clapperboard, tag: '模板' },
+    has('ecom_detail') && { path: '/merchant/ecom-detail', title: 'AI 电商详情页', icon: Image },
+    has('map_leads') && { path: '/merchant/map-leads', title: '地图获客(高德)', icon: MapPin, tag: '找电话' },
+    has('moments_ad') && { path: '/merchant/moments-ad', title: '朋友圈广告', icon: Megaphone, tag: '投流' },
   ].filter(Boolean)
 
-  const contentApps = [
-    has('matrix') && { path: '/merchant/matrix', title: '短视频矩阵', icon: Film },
+  const moreApps = [
+    has('live') && { path: '/merchant/live', title: '实景无人直播', icon: Radio },
+    has('store_qr') && { path: '/merchant/store-qr', title: '视频号爆店码', icon: QrCode },
+    has('nfc') && { path: '/merchant/nfc', title: 'NFC 碰一碰', icon: Wifi },
     has('digital_human') && { path: '/merchant/digital-human', title: 'AI 数字人克隆', icon: UserCheck },
     has('viral_clone') && { path: '/merchant/viral-clone', title: '一键追爆', icon: Flame },
     has('shop_review') && { path: '/merchant/shop-review', title: 'AI 探店视频', icon: Store },
     has('short_drama') && { path: '/merchant/short-drama', title: 'AI 短剧带货', icon: Clapperboard },
-    has('ecom_detail') && { path: '/merchant/ecom-detail', title: 'AI 电商详情页', icon: Image },
-  ].filter(Boolean)
-
-  const growthApps = [
     has('crm') && { path: '/merchant/crm', title: 'CRM 客户线索', icon: Contact },
-    has('map_leads') && { path: '/merchant/map-leads', title: '地图获客', icon: MapPin },
-    has('moments_ad') && { path: '/merchant/moments-ad', title: '朋友圈广告', icon: Megaphone },
   ].filter(Boolean)
 
   const geoApps = [
@@ -231,9 +230,8 @@ const navGroups = computed(() => {
       ],
     },
   ]
-  if (localTradeApps.length) groups.push({ label: '本地交易与私域', items: localTradeApps })
-  if (contentApps.length) groups.push({ label: 'AI 内容创作', items: contentApps })
-  if (growthApps.length) groups.push({ label: '获客与广告', items: growthApps })
+  if (coreChainApps.length) groups.push({ label: '视频号团购与6大核心', items: coreChainApps })
+  if (moreApps.length) groups.push({ label: '更多增长应用', items: moreApps })
   if (geoApps.length) groups.push({ label: 'GEO 与城市站群', items: geoApps })
 
   groups.push({

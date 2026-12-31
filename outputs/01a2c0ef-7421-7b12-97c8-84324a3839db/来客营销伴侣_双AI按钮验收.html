@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>来客营销伴侣 · 矩阵与直播按钮验收</title>
+<style>
+:root{color-scheme:light;--ink:#142b38;--teal:#096763;--line:#dbe4e6;--dim:#49616c}*{box-sizing:border-box}
+body{margin:0;background:#f2f5f6;color:var(--ink);font:15px/1.65 "Microsoft YaHei","PingFang SC",sans-serif}
+main{max-width:1460px;padding:24px 34px 44px;margin:auto}header{background:#0d343d;color:#f5fbfa;padding:27px 32px 30px;border-radius:18px}
+.top,.menu,.filters,.ct,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top,.ct{justify-content:space-between}
+.top{color:#bfe1dd;font-size:13px;letter-spacing:1px}.top a{color:white;font-size:14px;text-underline-offset:5px}
+h1{font-size:clamp(25px,3.2vw,38px);margin:16px 0 5px;line-height:1.28;letter-spacing:.5px}p{margin:6px 0}
+header p{color:#d5efeb;max-width:1110px}b,strong{font-weight:650}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:16px 0}
+article{background:#fff;border:1px solid var(--line);border-radius:13px;padding:15px 18px}article b{display:block;font-size:17px;margin-bottom:5px}article div{color:var(--dim);font-size:14px}
+button,input,select{font:inherit;color:var(--ink);border:1px solid #c9d7db;border-radius:8px;background:white;padding:7px 13px;min-height:40px}
+button,select{cursor:pointer}button:hover,select:hover{border-color:#096763}:focus-visible{outline:3px solid #df940c;outline-offset:2px}
+button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}button[data-flag="发现缺口"][aria-pressed=true]{background:#a73b24;border-color:#a73b24}
+.controls{background:#f2f5f6eb;backdrop-filter:blur(12px);position:sticky;top:0;z-index:1;padding:11px 0 9px;border-bottom:1px solid var(--line)}
+.filters{margin-top:10px;gap:7px}.filters button{font-size:14px}.menu input{flex:1;min-width:220px}.menu button{color:var(--teal)}#count{margin-left:auto;color:var(--dim);font-size:14px}
+section{background:white;margin-top:18px;border-radius:14px;overflow:hidden;border:1px solid var(--line)}section .intro{padding:18px 20px 16px}
+h2{margin:0;font-size:20px;line-height:1.5}h2 span{font:600 16px Consolas,monospace;color:#0c756b;margin-right:12px}.ct small{background:#eef4f4;border-radius:6px;padding:3px 10px;color:#455b67}section p{font-size:14px;color:var(--dim);margin-top:5px}
+table{table-layout:fixed;width:100%;border-collapse:collapse;text-align:left}th{font-weight:500;background:#eaf0f2;color:#405760;padding:9px 14px;font-size:14px}
+td{border-top:1px solid #e4ebee;padding:14px;vertical-align:top;overflow-wrap:anywhere;font-size:14px;line-height:1.7}td:first-child{font-size:15px;font-weight:600}code{display:block;color:#667985;font:13px/1.7 Consolas,monospace}tr:hover{background:#f9fbfc}
+.tag{font-size:13px;display:inline-block;white-space:nowrap;padding:3px 8px;border-radius:6px;font-weight:600}.risk{background:#feeae4;color:#9b351e}.tested{background:#dcf3eb;color:#0d6452}.api{background:#e4efff;color:#235d8c}.device{background:#fff2d7;color:#774c00}.option{background:#f2ecfb;color:#62378e}
+aside,footer{font-size:14px;color:var(--dim);margin-top:18px;line-height:1.8}aside{background:#fff;padding:15px 19px;border-radius:12px;border:1px solid var(--line)}details{margin-top:7px}summary{cursor:pointer;color:var(--teal);font-weight:bold}
+[hidden]{display:none!important}#empty{padding:40px 10px;text-align:center}
+@media(max-width:960px){main{padding:12px}.cards{grid-template-columns:1fr;gap:7px}.controls{position:static}header{padding:20px}table,tbody,td{display:block}thead,colgroup{display:none}tr{display:grid;grid-template-columns:1fr auto;border-top:1px solid var(--line);padding:13px 15px;row-gap:8px}td{padding:0;border:0}td:nth-child(4){grid-area:1/2}td:not(:first-child):not(:nth-child(4)){grid-column:1/3}td[data-label]:before{content:attr(data-label);font-size:13px;font-weight:600;display:block;color:var(--teal)}.menu input{width:100%}#count{margin-left:0}}
+@media print{@page{size:A4 landscape;margin:11mm}body{background:white}main{padding:0}header{padding:0}header,header p,.top{color:#183745}.controls,.actions{display:none}.cards{grid-template-columns:repeat(3,1fr)}section,article{overflow:visible}tr,.intro,article{break-inside:avoid}td{font-size:12px}.intro{break-after:avoid}section{break-before:auto}}
+</style></head>
+<body><main>
+<header><div class="top"><b>来客营销伴侣　/　产品验收　/　2026.12.30</b><div class="actions"><a href="来客营销伴侣_按钮功能速查.html">四端完整按钮表 ↗</a><a href="来客营销伴侣_按钮与字段评审.xlsx">Excel 评审表 ↗</a></div></div>
+<h1>短视频矩阵与实景直播</h1><p>跟着咖啡店上新和门窗展厅开播，检查每个按钮点完后发生什么。Gemini 设计了 6 组场景，Codex 用 Ego、离线接口和本地代码核对了 44 项操作与规则。</p></header>
+<div class="cards">
+<article><b>咖啡店 · 已生成本地成片</b><div>用模拟生成的 5 秒视频取前 4 秒，再加 2.5 秒海报，混剪结果为 6.52 秒竖屏 MP4。没有向真实平台发布。</div></article>
+<article><b>展厅 · 先解决手机播音</b><div>场景包有 2 条预设话术、1 条商品讲解。按本次安卓代码的读取位置只能找到 0 条，且连续答复缺少播放完成回执。</div></article>
+<article><b>验收范围 · 28 项离线测试通过</b><div>另用 2 个专项用例检查语音包和答复队列。网页测试和接口结果均来自演示环境。手机外放、真实模型和发布仍待验证。</div></article>
+</div>
+<div class="controls">
+<div class="menu"><select id="scene" aria-label="按场景筛选"><option value="">全部 6 组场景</option><option value="m">短视频矩阵</option><option value="l">实景直播</option><option value="01">01 一条开场视频和一张新品海报</option><option value="02">02 把两个原文件剪成一条竖屏短片</option><option value="03">03 两个平台、三个账号轮流发布</option><option value="04">04 手机像放音机一样循环讲解</option><option value="05">05 观众提问，手机回答，再恢复讲解</option><option value="06">06 阻止不当播报与人工接管</option></select>
+<input id="query" type="search" placeholder="搜索按钮、编号或业务场景，如「指定星期」" aria-label="搜索按钮或场景"><button id="clear">重置筛选</button><button id="print">打印当前结果</button></div>
+<div class="filters"><button aria-pressed="true" data-flag="">全部　44</button><button aria-pressed="false" data-flag="发现缺口">发现缺口　11</button><button aria-pressed="false" data-flag="网页实测">网页实测　18</button><button aria-pressed="false" data-flag="接口实测">接口实测　9</button><button aria-pressed="false" data-flag="待真机">待真机　3</button><button aria-pressed="false" data-flag="建议待定">建议待定　3</button><span id="count" aria-live="polite"></span></div></div>
+<div id="empty" hidden>没有找到匹配的操作。请清空搜索词或重置筛选。</div>
+<section data-id="01" data-group="m">
+<div class="intro"><div class="ct"><h2><span>01</span>一条开场视频和一张新品海报</h2><small>咖啡店上新</small></div><p>切换图片和视频、找回历史任务，检查重试是否重复扣点。</p></div>
+<table><colgroup><col style="width:17%"><col style="width:17%"><col style="width:24%"><col style="width:10%"><col style="width:32%"></colgroup>
+<thead><tr><th>按钮或操作</th><th>谁在什么情况下用</th><th>点完应发生什么</th><th>核对情况</th><th>本次观察与验收条件</th></tr></thead>
+<tbody><tr data-state="网页实测"><td><code>M02-13</code>视频生成</td><td data-label="使用场景">店员描述冰块落杯、镜头缓慢推近。</td><td data-label="预期结果">切换到视频模型，选择画幅、清晰度和片长。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">本次选 9∶16、480P、5 秒。页面预估 50 点。</td></tr>
+<tr data-state="网页实测"><td><code>M02-08</code>引用共享素材参考图</td><td data-label="使用场景">希望保持咖啡杯商标和颜色。</td><td data-label="预期结果">先看可引用张数，再选已有商品图。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">视频示例显示 0/0，图片示例显示 0/3。上限取决于模型。</td></tr>
+<tr data-state="网页实测"><td><code>M02-13</code>发送生成任务</td><td data-label="使用场景">确认视频描述和预估用量。</td><td data-label="预期结果">提交一次，完成后可从对话找到任务和原文件。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">离线视频任务完成，原片 #4 长 5 秒。文件为 480 × 832，若要求精确 9∶16，需核对模型输出规格。</td></tr>
+<tr data-state="网页实测"><td><code>M02-13</code>新建对话</td><td data-label="使用场景">开始做同款新品的单独海报。</td><td data-label="预期结果">清空上一轮描述，原对话保留。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">原视频仍在历史列表。新建对话与切换生成类型是两个动作。</td></tr>
+<tr data-state="网页实测"><td><code>M02-07</code>图片生成</td><td data-label="使用场景">输入冰拿铁海报、白底、暖色晨光。</td><td data-label="预期结果">切换到图片模型并隐藏片长，按张估算。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">出现图片清晰度与参考图入口，示例为 1K、每张 10 点。</td></tr>
+<tr data-state="网页实测"><td><code>M02-07</code>发送生成任务</td><td data-label="使用场景">用当前图片设置出一张海报。</td><td data-label="预期结果">提交图片并自动放进素材中心。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">新增图片 #5。两段对话均能找回。无需另点“保存到素材库”。</td></tr>
+<tr data-state="发现缺口"><td><code>M02-09</code>历史对话</td><td data-label="使用场景">重新登录后，从默认视频页点开刚做好的图片。</td><td data-label="预期结果">恢复当时的模型、规格、描述与可用参考图，允许继续改图。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">可复现。模型和清晰度为空，页面仍估算 10 点。直接发送报“不支持的模型、画幅、分辨率或时长”。</td></tr>
+<tr data-state="接口实测"><td><code>M02-10</code>重复发送与失败处理</td><td data-label="使用场景">运营人员连点，或生成服务中途失败。</td><td data-label="预期结果">同一笔请求只算一次，失败退回，用户能识别原任务。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">并发、同一请求重放和失败退回测试通过。断网重进后的提示仍需另测。</td></tr></tbody></table></section>
+<section data-id="02" data-group="m">
+<div class="intro"><div class="ct"><h2><span>02</span>把两个原文件剪成一条竖屏短片</h2><small>咖啡店上新</small></div><p>核对镜头顺序、时长和原片保留。多版本差异化另列为提案。</p></div>
+<table><colgroup><col style="width:17%"><col style="width:17%"><col style="width:24%"><col style="width:10%"><col style="width:32%"></colgroup>
+<thead><tr><th>按钮或操作</th><th>谁在什么情况下用</th><th>点完应发生什么</th><th>核对情况</th><th>本次观察与验收条件</th></tr></thead>
+<tbody><tr data-state="网页实测"><td><code>M02-11</code>＋ 视频素材</td><td data-label="使用场景">要先展示制作过程。</td><td data-label="预期结果">把选中视频作为第一个片段加入编排。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">选 #4 后第 1 段显示视频文件名与裁切范围。</td></tr>
+<tr data-state="网页实测"><td><code>M02-11</code>＋ 图片素材</td><td data-label="使用场景">希望片尾停留在新品海报上。</td><td data-label="预期结果">把图片作为独立片段放到视频后。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">选 #5 后新增第 2 段，与视频处在同一条编排序列。</td></tr>
+<tr data-state="网页实测"><td><code>M02-11</code>开始 ms ／ 结束 ms</td><td data-label="使用场景">只取 5 秒原片的前 4 秒。</td><td data-label="预期结果">保留从 0 到 4000 毫秒的画面。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">按此区间完成合成，原视频仍为 5 秒。</td></tr>
+<tr data-state="网页实测"><td><code>M02-11</code>图片展示时长</td><td data-label="使用场景">片尾留出阅读空间。</td><td data-label="预期结果">输入 2500 毫秒，让海报停留 2.5 秒。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">本次按 2500 毫秒合成。上移和下移可见，首段上移、末段下移不可点。</td></tr>
+<tr data-state="网页实测"><td><code>M02-11</code>提交混剪生成成片</td><td data-label="使用场景">发布之前要得到一条完整的竖屏文件。</td><td data-label="预期结果">按顺序合成后自动入库，在成片记录中查看结果。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">得到 #6。FFprobe 检出 MP4，720 × 1280，6.52 秒，H.264 视频与 AAC 音轨。素材中心仍有 #4、#5。</td></tr>
+<tr data-state="建议待定"><td><code>M02-18</code>批量生成 3 个版本</td><td data-label="使用场景">三家分店各要不同开头，想逐条试听和选用。</td><td data-label="预期结果">如纳入范围，应能比较三条成片，并处理横竖屏混用、无声片段和字幕越界。</td><td><span class="tag option">建议待定</span></td><td data-label="本次观察与验收条件">Gemini 的扩展用例。当前一次只出 1 条，自动字幕、背景音乐与批量差异化均未作为本轮通过条件。</td></tr></tbody></table></section>
+<section data-id="03" data-group="m">
+<div class="intro"><div class="ct"><h2><span>03</span>两个平台、三个账号轮流发布</h2><small>咖啡店上新</small></div><p>用三个账号安排六条内容。一个账号结果不明时，其他账号的记录要保留。</p></div>
+<table><colgroup><col style="width:17%"><col style="width:17%"><col style="width:24%"><col style="width:10%"><col style="width:32%"></colgroup>
+<thead><tr><th>按钮或操作</th><th>谁在什么情况下用</th><th>点完应发生什么</th><th>核对情况</th><th>本次观察与验收条件</th></tr></thead>
+<tbody><tr data-state="网页实测"><td><code>M02-02</code>绑定新账号</td><td data-label="使用场景">两家门店共用运营人员，先区分抖音与快手账号。</td><td data-label="预期结果">选平台、分组、昵称和用途，再获取二维码并确认。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">弹窗可见，未取得二维码时“扫码确认绑定”禁用。未扫码或接入真实账号。</td></tr>
+<tr data-state="接口实测"><td><code>M02-03</code>保存发布素材</td><td data-label="使用场景">素材中心有成片，但计划选不到。</td><td data-label="预期结果">选原文件、分组、平台并填标题、描述、话题，保存为可分配的发布内容。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">页面有独立表单。离线接口验证没有发布素材时 3 个账号都缺内容，增加 1 条且禁止复用时只匹配 1 个。</td></tr>
+<tr data-state="发现缺口"><td><code>M02-04</code>多选账号 ／ 按账号组</td><td data-label="使用场景">今天只发城东分店和总店，跳过第三家。</td><td data-label="预期结果">既能整组选取，也能按昵称或备注找到指定账号。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">Ego 只看到“选择发布账号组”。接口支持传账号列表，当前表单固定按组。</td></tr>
+<tr data-state="接口实测"><td><code>M02-16</code>允许重复使用素材</td><td data-label="使用场景">一条上新视频打算给多家店使用。</td><td data-label="预期结果">打开后允许重复分配，关闭后按未使用且未预占的库存匹配。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">离线验证同一条素材可分配给 3 个账号。关闭复用后，已用或预占的素材不再分配。</td></tr>
+<tr data-state="发现缺口"><td><code>M02-05</code>指定星期</td><td data-label="使用场景">只在周三和周五发布。</td><td data-label="预期结果">选中后应能勾选具体星期，并在预览里核对日期。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">Ego 切换后仍然只有每日时间段。页面不提交 weekdays，后端需要具体星期。</td></tr>
+<tr data-state="发现缺口"><td><code>M02-05</code>一次性定时</td><td data-label="使用场景">明天 10 点仅发布一次。</td><td data-label="预期结果">应能选择未来日期和时刻，按北京时间安排。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">Ego 切换后没有日期选择器。页面不提交 run_at，后端需要一次性执行时间。</td></tr>
+<tr data-state="接口实测"><td><code>M02-05</code>预览安排</td><td data-label="使用场景">三个账号每天共发 6 条，确认每个号各两条。</td><td data-label="预期结果">预览只展示安排，确认平台、账号、素材与时间。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">测试结果为甲、乙、丙、甲、乙、丙。前端代码仅显示前 12 条，18 条计划仍有 6 条无法逐项检查。</td></tr>
+<tr data-state="接口实测"><td><code>M02-05</code>保存定时计划</td><td data-label="使用场景">排期后有人改标题、换图、加门店。</td><td data-label="预期结果">保留保存时的成员及素材版本，按时间逐条执行。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">新账号和后改标题没有进入已保存的计划。演示测试用模拟时间执行。</td></tr>
+<tr data-state="接口实测"><td><code>M02-04</code>按当前匹配立即发布</td><td data-label="使用场景">不等定时计划，希望现在分发。</td><td data-label="预期结果">按选中的账号和可用素材提交一批，返回各账号处理结果。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">离线模拟得到 2 条成功、1 条待核对。同一请求重复提交未增加批次，没有向任何平台发内容。</td></tr>
+<tr data-state="发现缺口"><td><code>M02-06</code>刷新记录</td><td data-label="使用场景">第三个号结果不明，准备补发。</td><td data-label="预期结果">先定位批次与账号，核实平台是否已有作品。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">表里有平台、账号和状态。未见按账号或批次搜索和记录详情入口。待核对项应先核实，整批重发会重复。</td></tr>
+<tr data-state="建议待定"><td><code>M02-14</code>一个账号授权过期时如何处理</td><td data-label="使用场景">运营想只恢复异常账号。</td><td data-label="预期结果">建议明确是否允许跳过异常号，并在确认前展示剩余账号名单。</td><td><span class="tag option">建议待定</span></td><td data-label="本次观察与验收条件">当前提交前遇到失效账号会拦住整批。已保存计划执行时会分别判断。Gemini 建议单号修复后单独重发，须先排除重复发布。</td></tr></tbody></table></section>
+<section data-id="04" data-group="l">
+<div class="intro"><div class="ct"><h2><span>04</span>手机像放音机一样循环讲解</h2><small>门窗展厅直播</small></div><p>没观众提问时也要能连续播报。检查切句、暂停、继续和商品讲解。</p></div>
+<table><colgroup><col style="width:17%"><col style="width:17%"><col style="width:24%"><col style="width:10%"><col style="width:32%"></colgroup>
+<thead><tr><th>按钮或操作</th><th>谁在什么情况下用</th><th>点完应发生什么</th><th>核对情况</th><th>本次观察与验收条件</th></tr></thead>
+<tbody><tr data-state="接口实测"><td><code>M03-16</code>直播场景 → 话术播放</td><td data-label="使用场景">门店人员预先整理开场、产品和收尾话术。</td><td data-label="预期结果">设置顺序或随机及组间隔，将话术组关联到本场直播。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">Ego 列表显示顺序播放、间隔 0 秒。接口把场景改为随机后再拉取，结果已更新。</td></tr>
+<tr data-state="接口实测"><td><code>M03-07</code>商品讲解语音组</td><td data-label="使用场景">只有展示具体产品时才需要相应讲解。</td><td data-label="预期结果">商品指向自己的语音组，保持与通用话术的关联区别。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">测试包中有 1 条商品讲解，另有 2 条普通话术。商品何时插入须按业务规则单独确认。</td></tr>
+<tr data-state="发现缺口"><td><code>M03-14</code>连接场景并拉取语音包</td><td data-label="使用场景">手机要加载刚在电脑上配置的展厅场景。</td><td data-label="预期结果">校验配对，拉取分组，并让店员看清可播放的内容数量。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">实测接口返回 2 条普通话术、1 条商品讲解，根层 clips 为 0 条。安卓代码只取根层，可能出现已就绪却没有声音。</td></tr>
+<tr data-state="发现缺口"><td><code>M03-14</code>开始实景播报</td><td data-label="使用场景">直播已经开始，暂无观众提问。</td><td data-label="预期结果">手机播放第一条，播至组尾按设置停顿，再进入下一组并循环。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">即使正常拿到音频，当前控制器也没有接收组间隔。需用两组音频分别设置 0 秒、3 秒验证。</td></tr>
+<tr data-state="待真机"><td><code>M03-14</code>暂停 ／ 继续</td><td data-label="使用场景">主播临时插入真人说明。</td><td data-label="预期结果">按一次暂停，重复按恢复。检查暂停期间的评论如何处理。</td><td><span class="tag device">待真机</span></td><td data-label="本次观察与验收条件">代码有暂停和继续分支。需试听是否从原位置恢复，是否抢播暂停期间的旧答复。</td></tr>
+<tr data-state="发现缺口"><td><code>M03-14</code>跳过当前句</td><td data-label="使用场景">主播已经讲过第一句，要直接播放第二句。</td><td data-label="预期结果">手动跳过 A 后听到 B，不能重新讲 A。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">代码把手动跳过和问答打断都当成未播完，顺序模式会回退一格。需区分跳过、插播、错误和正常结束。</td></tr>
+<tr data-state="待真机"><td><code>M03-16</code>长时间循环</td><td data-label="使用场景">店员切后台或接到来电后回到直播。</td><td data-label="预期结果">连续播放 10 分钟，覆盖熄屏、来电、断网和音频恢复。</td><td><span class="tag device">待真机</span></td><td data-label="本次观察与验收条件">Gemini 建议的压力场景。10 分钟是测试时长，未定义为原系统服务承诺。</td></tr></tbody></table></section>
+<section data-id="05" data-group="l">
+<div class="intro"><div class="ct"><h2><span>05</span>观众提问，手机回答，再恢复讲解</h2><small>门窗展厅直播</small></div><p>按地址、周六量窗、重复提问、信息不足四种情况逐一核对，再验证连续提问。</p></div>
+<table><colgroup><col style="width:17%"><col style="width:17%"><col style="width:24%"><col style="width:10%"><col style="width:32%"></colgroup>
+<thead><tr><th>按钮或操作</th><th>谁在什么情况下用</th><th>点完应发生什么</th><th>核对情况</th><th>本次观察与验收条件</th></tr></thead>
+<tbody><tr data-state="接口实测"><td><code>M03-17</code>AI 自动回复</td><td data-label="使用场景">有的场景只允许按关键词回答。</td><td data-label="预期结果">检查总开关和场景开关。任一关闭时，未命中规则的问题不应调用模型。</td><td><span class="tag api">接口实测</span></td><td data-label="本次观察与验收条件">单独关闭任一开关的两种情况均通过。关键词仍可独立工作。</td></tr>
+<tr data-state="网页实测"><td><code>M03-10</code>试：地址在哪里</td><td data-label="使用场景">测试常见问题是否直接读门店事先准备的答案。</td><td data-label="预期结果">点击即测试，检查命中的关键词和播报文案。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">命中“展厅地址”，返回示例店地址，调用大模型为否，0 点。</td></tr>
+<tr data-state="网页实测"><td><code>M03-10</code>试：周六能量窗吗</td><td data-label="使用场景">观众使用没有命中关键词的说法。</td><td data-label="预期结果">开启 AI 后根据本场商家资料回答，避免承诺未确定的档期。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">首次走离线模型模拟路径，显示“周六可以预约量尺，具体时间需要和门店确认。”演示记 1 点。</td></tr>
+<tr data-state="网页实测"><td><code>M03-10</code>试一下匹配效果</td><td data-label="使用场景">店员手动输入一句观众评论，或想重复测当前内容。</td><td data-label="预期结果">执行输入框里的当前问题。点过快捷测试后再点此处会额外测一次。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">再次测试同一量窗问题，状态变为缓存命中，答案相同，演示记 0 点。</td></tr>
+<tr data-state="网页实测"><td><code>M03-10</code>试：无报价防编造</td><td data-label="使用场景">顾客只说有三扇窗，没有说尺寸和型号。</td><td data-label="预期结果">给出需要补充的信息，避免承诺具体价格。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">返回“需要确认尺寸、型号和档期，请联系门店核实。”没有报总价，0 点。</td></tr>
+<tr data-state="网页实测"><td><code>M03-11</code>AI 用量 → 刷新明细</td><td data-label="使用场景">店长要确认重复问答是否重复计费。</td><td data-label="预期结果">按来源、调用类型、模型和任务核对本次算力。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">打开用量页看到一条测试来源的评论问答记录，1 次、1 点。回复库显示量窗问题累计 4 次、复用 3 次。</td></tr>
+<tr data-state="待真机"><td><code>M03-15</code>手机播报答复</td><td data-label="使用场景">真实直播间出现观众评论，要求手机直接说出答案。</td><td data-label="预期结果">收到评论后匹配规则或请求模型，合成语音并按照插播策略播放。</td><td><span class="tag device">待真机</span></td><td data-label="本次观察与验收条件">离线接口可生成可取回的 WAV。没有连接真实公屏、云模型和安卓扬声器，不能据此确认实际响应速度和声音质量。</td></tr>
+<tr data-state="发现缺口"><td><code>M03-18</code>连续提问顺序</td><td data-label="使用场景">第一句还没答完，又有人问量尺时间。</td><td data-label="预期结果">播完 A 回报 A 的任务号，再播 B。两条播完后恢复讲解。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">服务端实测缺少回执或编号错误时，B 仍在队列。按顺序回执后恢复到原话术。当前安卓代码未发播放完成回执。</td></tr>
+<tr data-state="发现缺口"><td><code>M03-18</code>插入时机</td><td data-label="使用场景">主播想让话术说到停顿再回答。</td><td data-label="预期结果">立即打断、自然停顿、句末插播要能听出差别，两个声源不能叠加。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">网页可见“自然换气淡出”。安卓代码把自然停顿和立即打断放在同一分支，需拆分后实听。</td></tr></tbody></table></section>
+<section data-id="06" data-group="l">
+<div class="intro"><div class="ct"><h2><span>06</span>阻止不当播报与人工接管</h2><small>门窗展厅直播</small></div><p>测试拦截和停止后收到晚到回复的处理。暂停、停止和人工接管分别验收。</p></div>
+<table><colgroup><col style="width:17%"><col style="width:17%"><col style="width:24%"><col style="width:10%"><col style="width:32%"></colgroup>
+<thead><tr><th>按钮或操作</th><th>谁在什么情况下用</th><th>点完应发生什么</th><th>核对情况</th><th>本次观察与验收条件</th></tr></thead>
+<tbody><tr data-state="网页实测"><td><code>M03-03</code>试：规避词拦截</td><td data-label="使用场景">评论命中了商家设好的规避词。</td><td data-label="预期结果">快捷测试直接执行。被拦截的文本不应生成播报。</td><td><span class="tag tested">网页实测</span></td><td data-label="本次观察与验收条件">页面显示 blocked、不播报、未调用大模型、0 点。此结果只覆盖示例词。</td></tr>
+<tr data-state="发现缺口"><td><code>M03-14</code>停止播报</td><td data-label="使用场景">店员接手讲解，停止当场预设话术和待播答复。</td><td data-label="预期结果">马上停止声音，清空队列，不自动重启。</td><td><span class="tag risk">发现缺口</span></td><td data-label="本次观察与验收条件">本地停止会清队列，但评论监听仍可能送入新问题。晚到回复会先入队，重新开播可能说出旧答案。需验证停止后丢弃过期回复。</td></tr>
+<tr data-state="建议待定"><td><code>M03-18</code>应急静音与人工接管</td><td data-label="使用场景">正在播模型回复时出现需要人工处理的情况。</td><td data-label="预期结果">建议一键停止所有音频，保持静音，直到店员明确恢复。</td><td><span class="tag option">建议待定</span></td><td data-label="本次观察与验收条件">Gemini 建议用 1 秒作为急停测试目标。没有把该时限、独立急停按钮或停播后自动恢复列作已确认需求。</td></tr></tbody></table></section>
+<aside><b>如何读这张表</b>
+<p>编号对应完整评审表的功能组。“网页实测”记录在本地页面实际看见或触发的行为。“接口实测”记录离线服务端结果。“发现缺口”包含网页复现与代码检查，具体依据写在末列。新增建议独立列出，未当作原站已有功能。</p>
+<details><summary>查看环境和用例范围</summary><p>本机隔离副本，演示店铺为拾光咖啡与静界门窗。关闭定时任务和外部模型调用。生成与问答使用模拟服务，媒体合成使用真实 FFmpeg，格式用 FFprobe 核验。所有点数均来自测试数据。网页和安卓代码以本次截取的版本为准，不代表原站或后续版本。</p>
+<p>自动化测试覆盖 test_matrix、test_matrix_engine 和 test_live_p0。专项检查覆盖场景包中片段所在层级、错误回执与正常回执、恢复和清队列。浏览器没有实际连接安卓手机，连续插播、来电、熄屏、恢复和急停需真机复核。</p></details></aside>
+<footer>建议优先核对 04 和 05 的播音问题，再看 01 的改稿和 03 的排期。可先筛选“发现缺口”。</footer>
+</main>
+<script>
+const q=document.getElementById('query'),scene=document.getElementById('scene'),chips=Array.from(document.querySelectorAll('[data-flag]'));let f='';
+function filter(){
+const term=q.value.trim().toLowerCase(),v=scene.value;let n=0;
+chips.forEach(c=>c.setAttribute('aria-pressed',String(c.dataset.flag===f)));
+document.querySelectorAll('section').forEach(s=>{let hits=0;const head=s.querySelector('.intro').textContent;
+s.querySelectorAll('tbody tr').forEach(tr=>{tr.hidden=!!((v&&v!==s.dataset.id&&v!==s.dataset.group)||(f&&f!==tr.dataset.state)||!(head+tr.textContent).toLowerCase().includes(term));if(!tr.hidden)hits++});s.hidden=!hits;n+=hits});
+document.getElementById('count').textContent='当前显示 '+n+' 项';document.getElementById('empty').hidden=!!n}
+chips.forEach(c=>c.onclick=()=>{f=c.dataset.flag;filter()});scene.onchange=filter;q.oninput=filter;
+document.getElementById('clear').onclick=()=>{q.value='';scene.value='';f='';filter()};document.getElementById('print').onclick=()=>window.print();filter()
+</script></body></html>

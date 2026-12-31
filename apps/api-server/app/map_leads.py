@@ -1,16 +1,19 @@
-"""Offline business POIs, consent-aware lists and miniapp inquiries."""
+"""Merchant map searches, consent-aware lists and miniapp inquiries."""
+import os
 from datetime import timedelta
-from math import hypot
 from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import Field
-from sqlalchemy import JSON, ForeignKey, func, select
+from sqlalchemy import JSON, ForeignKey, func, inspect, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from . import crm
+from . import amap, crm, moments_ad
+from .amap import Search
 from .commerce import masked, merge_config
 from .core import Base, check_app, fail, now
+from .map_phones import export_pack, pack_contacts, split_phones
+from .merchant_settings import MerchantSettings
 from .offline import DB, Input, Name, Owned, Principal, add, owned, scoped, view
 
 router = APIRouter(prefix="/api/v1/merchant/map-leads", tags=["地图获客"])
@@ -47,15 +50,16 @@ class Pack(Owned, Base):
     submitted_count: Mapped[int]
     excluded_opt_out_count: Mapped[int]
     filtered_phones: Mapped[list | None] = mapped_column(JSON)
+    poi_details: Mapped[dict] = mapped_column(JSON, default=dict)
     # Null marks a manually supplied total. A generated pack freezes its inquiry population.
     last_inquiry_id: Mapped[int | None]
 
 
-class Search(Input):
-    location: Name
-    shape: Literal["circle", "rect", "polygon"]
-    industry: Name
-    keyword: str = Field(default="", max_length=120)
+def migrate(db):
+    columns = inspect(db.connection()).get_columns("map_packs")
+    if "poi_details" not in {field["name"] for field in columns}:
+        db.execute(text("ALTER TABLE map_packs ADD COLUMN poi_details JSON NOT NULL DEFAULT '{}'"))
+    moments_ad.migrate(db)
 
 
 class InquiryInput(Input):
@@ -66,9 +70,10 @@ class InquiryInput(Input):
 
 class PhonePack(Input):
     name: Name
-    source_desc: str = Field(min_length=1)
+    source_desc: str = "地图商圈采集"
     count: int | None = Field(default=None, strict=True, ge=0, le=2_147_483_647)
-    phones: list[crm.Phone] | None = None
+    phones: list[str] | None = Field(default=None, max_length=100000)
+    pois: list[dict] | None = Field(default=None, max_length=10000)
 
 
 class CustomerPack(Input):
@@ -77,32 +82,47 @@ class CustomerPack(Input):
     count: int | None = Field(default=None, strict=True, ge=0, le=2_147_483_647)
 
 
-# Offsets in metres from the centre of a simulated commercial district. No personal contacts.
-DISTRICT = (("城东", 90, 120), ("鑫源", 180, -110), ("华盛", -320, 90),
-            ("邻里", -80, 420), ("万家", 550, 300), ("锦程", -490, -180))
+@router.get("/sdk-config")
+def sdk_config(db: DB, who: Principal):
+    row = db.get(MerchantSettings, who.merchant_id)
+    return {"provider": row.provider if row else "amap", "browser_key": row.browser_key if row else "",
+            "browser_security_code": row.browser_security_code if row else "",
+            "has_server_key": bool(row and row.server_key)}
 
 
 @router.post("/search-pois")
-def search_pois(body: Search):
-    items = []
-    for index, (brand, x, y) in enumerate(DISTRICT, 1):
-        if body.shape == "circle" and hypot(x, y) > 600:
-            continue
-        if body.shape == "rect" and (abs(x) > 600 or abs(y) > 350):
-            continue
-        if body.shape == "polygon" and abs(x) + abs(y) > 550:
-            continue
-        name = f"{brand}{body.industry}（{body.location}店）"
-        if body.keyword.casefold() not in name.casefold():
-            continue
-        items.append({"name": name, "industry": body.industry, "address": f"{body.location} {index} 号楼",
-                      "distance_m": round(hypot(x, y)), "lat": round(37.87 + y / 111000, 6),
-                      "lng": round(112.55 + x / 88000, 6)})
-    return {"mode": "builtin_demo", "shape": body.shape, "items": sorted(items, key=lambda p: p["distance_m"])}
+def search_pois(body: Search, db: DB, who: Principal):
+    mid = who.merchant_id
+    row = db.get(MerchantSettings, mid)
+    key = row.server_key if row and row.provider == "amap" else ""
+    if key and os.getenv("LAIKE_OFFLINE") != "1":
+        # Do not hold a database transaction for the duration of remote requests.
+        db.rollback()
+        center, items = amap.search(body, key)
+        check_app(db, who.merchant, "map_leads")
+        mode, message = "amap_live", "来自高德地图的实时检索结果"
+    else:
+        center, items = amap.demo(body)
+        mode, message = "demo", "当前为离线演示，商家及号码均为模拟数据，请勿用于实际投放"
+    phones = {number for poi in items for number in poi["mobiles"]}
+    excluded = phones & crm.withdrawn_phones(db, mid)
+    return {"mode": mode, "message": message, "shape": body.shape,
+            "center": {"lng": center[0], "lat": center[1]}, "items": items, "total_pois": len(items),
+            "valid_mobile_count": len(phones) - len(excluded), "excluded_opt_out_count": len(excluded)}
+
+
+def phone_summary(row, withdrawn):
+    # Re-normalize lists saved before v3 and re-apply withdrawals at every delivery boundary.
+    phones = split_phones(row.filtered_phones)[0] if row.filtered_phones is not None else None
+    summary = crm.marketing_list(phones, row.submitted_count, withdrawn, row.excluded_opt_out_count)
+    return {**summary, "valid_mobile_count": len(summary["filtered_phones"] or [])}
 
 
 def pack_view(row, withdrawn, matches=None):
-    if row.last_inquiry_id is not None:
+    if row.kind == "phone":
+        summary = phone_summary(row, withdrawn)
+        summary["mobiles_preview"] = (summary["filtered_phones"] or [])[:10]
+    elif row.last_inquiry_id is not None:
         # Generated inquiry packs can use the exact number of matching withdrawals.
         summary = {"count": max(0, row.submitted_count - matches), "excluded_opt_out_count": matches}
     else:
@@ -132,13 +152,18 @@ def packs(db, mid, kind):
 
 def create_pack(db, mid, kind, body):
     withdrawn = crm.withdrawn_phones(db, mid)
-    count, last_id, filtered = body.count, None, None
+    count, last_id, filtered, details = body.count, None, None, {}
     if kind == "phone":
-        if body.phones is None and not count:
-            fail(40001, "请提供号码名单或有效人数")
-        summary = crm.marketing_list(body.phones, count, withdrawn)
-        filtered, excluded = summary["filtered_phones"], summary["excluded_opt_out_count"]
-        count = summary["count"] + excluded if filtered is not None else count
+        if body.phones is None and body.pois is None:
+            if not count:
+                fail(40001, "请提供号码名单或有效人数")
+            excluded = len(withdrawn)
+        else:
+            phones, shops = pack_contacts(body.phones, body.pois)
+            count = len(phones)
+            summary = crm.marketing_list(phones, count, withdrawn)
+            filtered, excluded = summary["filtered_phones"], summary["excluded_opt_out_count"]
+            details = {phone: shops[phone] for phone in filtered if phone in shops}
     elif count is None:
         count, last_id = db.execute(select(func.count(Inquiry.phone.distinct()),
                                            func.coalesce(func.max(Inquiry.id), 0)).filter_by(merchant_id=mid)).one()
@@ -146,7 +171,7 @@ def create_pack(db, mid, kind, body):
     else:
         excluded = len(withdrawn)
     row = add(db, Pack, mid, kind=kind, name=body.name, source_desc=body.source_desc, last_inquiry_id=last_id,
-              submitted_count=count, filtered_phones=filtered, excluded_opt_out_count=excluded)
+              submitted_count=count, filtered_phones=filtered, excluded_opt_out_count=excluded, poi_details=details)
     return pack_view(row, withdrawn, excluded)
 
 
@@ -158,6 +183,30 @@ def phone_packs(db: DB, who: Principal):
 @router.post("/phone-packs")
 def add_phone_pack(body: PhonePack, db: DB, who: Principal):
     return create_pack(db, who.merchant_id, "phone", body)
+
+
+def _deliverable(db, mid, pack_id):
+    row = owned(db, Pack, mid, pack_id)
+    if row.kind != "phone":
+        fail(40004)
+    summary = phone_summary(row, crm.withdrawn_phones(db, mid))
+    if not summary["filtered_phones"]:
+        fail(40001, "此包没有可用的手机号，请先导入已授权的有效号码")
+    return row, summary
+
+
+@router.get("/phone-packs/{pack_id}/export")
+def download(pack_id: int, db: DB, who: Principal,
+             format: Literal["tencent_md5", "tencent_sha256", "tencent_zip", "csv"] = "tencent_md5"):
+    row, summary = _deliverable(db, who.merchant_id, pack_id)
+    return export_pack(row, summary["filtered_phones"], format)
+
+
+@router.post("/phone-packs/{pack_id}/push-to-moments")
+def push_to_moments(pack_id: int, db: DB, who: Principal):
+    check_app(db, who.merchant, "moments_ad")
+    row, summary = _deliverable(db, who.merchant_id, pack_id)
+    return moments_ad.save_audience(db, who.merchant_id, row.name, "", summary, source_pack_id=row.id)
 
 
 @router.get("/customer-packs")

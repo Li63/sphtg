@@ -66,6 +66,7 @@ def check_replay(db, path, body):
 def storefront(db: DB, merchant_id: int, member_id: int | None = None, booking_date: date | None = None):
     merchant = db.get(Merchant, merchant_id)
     check_app(db, merchant, "group_buy")
+    db.info["media_scene"] = (merchant_id, 0)
     stores = list(db.scalars(select(Store).filter_by(
         merchant_id=merchant_id, enabled=True).order_by(Store.is_branch, Store.id)))
     store_ids = {store.id for store in stores}
@@ -225,7 +226,8 @@ def seed(db, merchant):
                               usage_rules="仅限总店堂食，出示团购券核销", valid_days=30))
     sales.purchase(db, product, sales.Purchase(product_id=product.id, store_id=store.id),
                    demo_code="V-COFFEE-001" if coffee else "V-WINDOW-001")
-    days = [(now().date() + timedelta(days=i)).isoformat() for i in range(1, 15)]
+    today = now().date()  # One Beijing date for the whole batch, even if seeding crosses midnight.
+    days = [(today + timedelta(days=i)).isoformat() for i in range(1, 15)]
     catalog.save(db, BookingForm(merchant_id=mid), {
         "store_id": store.id, "service_name": "咖啡馆人像约拍" if coffee else "门窗量尺咨询",
         "available_dates": days, "time_slots": [

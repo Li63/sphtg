@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from . import assets, billing, core, identity, live, matrix, organizations, overview
 from . import customer_public, group_buy, group_buy_content, group_buy_distribution, group_buy_members, nfc, offline, store_qr
 from . import creative, creative_catalog, digital_human, viral_clone
+from . import group_buy_models, shop_design
 from . import crm, geo, geo_bridge, geo_embed, map_leads, merchant_settings, moments_ad
 from .api_schema import install_schema
 from .privacy import install_filters
@@ -50,6 +51,9 @@ def initialize():
         matrix.migrate_history(db)
         offline.migrate(db)
         merchant_settings.migrate(db)
+        map_leads.migrate(db)
+        group_buy_models.migrate(db)
+        creative_catalog.migrate(db)
         demo_shops = identity.bootstrap(db)
         if db.get(matrix.MatrixPolicy, 1) is None:
             matrix.seed(db)
@@ -104,11 +108,22 @@ async def lifespan(app):
         core.engine.dispose()
 
 
+SHOP_READS_WITH_INIT = {"/api/v1/merchant/shop-design/config", "/api/v1/merchant/shop-design/miniapp-package.zip"}
+POI_SEARCH = "/api/v1/merchant/map-leads/search-pois"
+
+
+def needs_writer(method, path):
+    # Only the two lazy shop reads may initialize a row. A remote POI search must never hold
+    # the global writer lock while awaiting geocoding and up to four pages from the vendor.
+    return (path in SHOP_READS_WITH_INIT or
+            (method not in {"GET", "HEAD", "OPTIONS"} and path not in MEDIA_JOBS and path != POI_SEARCH))
+
+
 def prepare(request, db, path, write):
     identity.reject_overlay(request)
     if request.method == "POST" and path.endswith("/refund-simulate"):
         billing.check_refund_environment()
-    core.begin(db, write=write and path not in MEDIA_JOBS)
+    core.begin(db, write=needs_writer(request.method, path))
     user = None
     hook = path.endswith("/webhook/event") and not request.headers.get("authorization")
     if path.startswith("/media/"):
@@ -125,14 +140,20 @@ def prepare(request, db, path, write):
             app_code = parts[3].replace("-", "_")
             if app_code == "creative" and len(parts) > 4:
                 creative_catalog.check_creative_app(db, user.merchant, parts[4])
+            elif app_code == "shop_design":
+                check_app(db, user.merchant, "group_buy")
             elif app_code in identity.CATALOG:
                 check_app(db, user.merchant, app_code)
+                if app_code == "map_leads" and path.endswith("/push-to-moments"):
+                    check_app(db, user.merchant, "moments_ad")
         if path.startswith("/api/v1/agent/oem/") and user.agent.agent_type != "oem":
             fail(10003)
     request.state.actor = user
     request.state.db = db
     db.info["actor"] = user
-    key = request.headers.get("x-idempotency-key", "").strip() if write else ""
+    # Pure lookups must re-check current scope and must not persist credentials in receipts.
+    cacheable = write and path != POI_SEARCH and not path.endswith("/issue-code")
+    key = request.headers.get("x-idempotency-key", "").strip() if cacheable else ""
     if (not key and request.method == "POST" and path.endswith(REQUIRED)) or len(key) > 200:
         fail(40001, "请提供有效的 X-Idempotency-Key")
     if not key and request.method == "POST" and CREATIVE_MEDIA.fullmatch(path):
@@ -223,7 +244,7 @@ async def request_context(request: Request, call_next):
     commit = False
     try:
         # Wait outside the executor, so a burst of writers cannot starve the committing worker.
-        short_write = request.method not in {"GET", "HEAD", "OPTIONS"} and path not in MEDIA_JOBS
+        short_write = needs_writer(request.method, path)
         gate = request.app.state.writer if short_write else nullcontext()
         if request.method == "POST" and CREATIVE_MEDIA.fullmatch(path):
             gate = request.app.state.media_workers
@@ -251,7 +272,7 @@ def create_app():
     service.add_middleware(
         CORSMiddleware,
         allow_origins=["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:8000"],
-        allow_credentials=True, allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Request-Id"])
+        allow_credentials=True, allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Request-Id", "Content-Disposition"])
 
     @service.get("/c/{path:path}", include_in_schema=False)
     def customer_short_link(request: Request, path: str):
@@ -268,7 +289,7 @@ def create_app():
 
     # FastAPI includes routers lazily. Resolve the short-deadline GEO probe before heavier workflows.
     for module in (identity, geo_bridge, geo_embed, organizations, overview, billing, assets, matrix, live,
-                   group_buy, group_buy_members,
+                   group_buy, group_buy_members, shop_design,
                    group_buy_distribution, group_buy_content, store_qr, nfc, customer_public,
                    digital_human, viral_clone, creative_catalog, creative,
                    crm, map_leads, merchant_settings, moments_ad, geo):

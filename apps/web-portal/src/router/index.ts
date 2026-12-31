@@ -15,6 +15,8 @@ import MerchantWorkspaceView from '@/views/merchant/MerchantWorkspaceView.vue'
 import MatrixView from '@/views/merchant/MatrixView.vue'
 import LiveStudioView from '@/views/merchant/LiveStudioView.vue'
 import GroupBuyView from '@/views/merchant/GroupBuyView.vue'
+import ShopDesignView from '@/views/merchant/ShopDesignView.vue'
+import VideoGenView from '@/views/merchant/VideoGenView.vue'
 import StoreQrView from '@/views/merchant/StoreQrView.vue'
 import NfcView from '@/views/merchant/NfcView.vue'
 import DigitalHumanView from '@/views/merchant/DigitalHumanView.vue'
@@ -65,6 +67,8 @@ const router = createRouter({
         { path: 'merchant/matrix', component: MatrixView, meta: { title: '短视频矩阵', role: 'merchant' } },
         { path: 'merchant/live', component: LiveStudioView, meta: { title: '实景无人直播', role: 'merchant' } },
         { path: 'merchant/group-buy', component: GroupBuyView, meta: { title: '视频号团购', role: 'merchant' } },
+        { path: 'merchant/shop-design', component: ShopDesignView, meta: { title: '店铺设计(小程序)', role: 'merchant' } },
+        { path: 'merchant/video-gen', component: VideoGenView, meta: { title: '视频生成(模板库)', role: 'merchant' } },
         { path: 'merchant/store-qr', component: StoreQrView, meta: { title: '视频号爆店码', role: 'merchant' } },
         { path: 'merchant/nfc', component: NfcView, meta: { title: 'NFC 碰一碰', role: 'merchant' } },
         { path: 'merchant/digital-human', component: DigitalHumanView, meta: { title: 'AI 数字人克隆', role: 'merchant' } },

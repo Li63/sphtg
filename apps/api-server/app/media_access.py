@@ -12,7 +12,8 @@ from .core import Agent, Merchant, beijing, check_app, fail, now
 from .live_models import Scene
 
 PATH = re.compile(r"/media/([0-9]+)/[a-f0-9]{32}\.[a-z0-9]+")
-URL_KEYS = {"url", "audio_url", "video_url", "result_url", "preview_url", "cover_url", "file_url"}
+URL_KEYS = {"url", "audio_url", "video_url", "result_url", "preview_url", "cover_url", "file_url",
+            "cover_image_url", "detail_images"}
 
 
 def signature(path, deadline, scene_id):
@@ -28,7 +29,7 @@ def signed_links(data, merchant_id, scene_id=0):
 
     def visit(value, key=""):
         if isinstance(value, list):
-            return [visit(child) for child in value]
+            return [visit(child, "detail_images" if key == "detail_images" else "") for child in value]
         if isinstance(value, dict):
             return {k: visit(child, k) for k, child in value.items()}
         if key in URL_KEYS and isinstance(value, str) and value.startswith(f"/media/{merchant_id}/") and PATH.fullmatch(value):

@@ -1,7 +1,7 @@
 """Merchant-owned group-buy resources and immutable sale terms."""
 from __future__ import annotations
 
-from sqlalchemy import JSON, BigInteger, CheckConstraint, ForeignKey, ForeignKeyConstraint, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, CheckConstraint, ForeignKey, ForeignKeyConstraint, UniqueConstraint, inspect, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .commerce import TenantRow
@@ -15,6 +15,8 @@ class Store(TenantRow, Base):
     is_branch: Mapped[bool] = mapped_column(default=False)
     parent_store_id: Mapped[int | None] = mapped_column(ForeignKey("group_buy_stores.id"))
     address: Mapped[str] = mapped_column(default="")
+    lng: Mapped[float | None]
+    lat: Mapped[float | None]
     business_hours: Mapped[str] = mapped_column(default="")
     phone: Mapped[str] = mapped_column(default="")
     enabled: Mapped[bool] = mapped_column(default=True)
@@ -43,6 +45,8 @@ class Product(TenantRow, Base):
     category_id: Mapped[int | None] = mapped_column(ForeignKey("group_buy_categories.id"))
     title: Mapped[str]
     content_desc: Mapped[str] = mapped_column(default="")
+    cover_image_url: Mapped[str] = mapped_column(default="")
+    detail_images: Mapped[list[str]] = mapped_column(JSON, default=list)
     price_fen: Mapped[int] = mapped_column(BigInteger)
     original_price_fen: Mapped[int] = mapped_column(BigInteger)
     stock: Mapped[int] = mapped_column(BigInteger)
@@ -64,6 +68,7 @@ class Order(TenantRow, Base):
     store_id: Mapped[int] = mapped_column(ForeignKey("group_buy_stores.id"))
     member_id: Mapped[int | None] = mapped_column(ForeignKey("group_buy_members.id"))
     customer_key: Mapped[str]
+    customer_id_key: Mapped[str | None]
     product_title: Mapped[str]
     applicable_store_ids: Mapped[list] = mapped_column(JSON)
     usage_rules: Mapped[str]
@@ -147,3 +152,17 @@ class BookingRecord(Verification, Base):
     booking_no: Mapped[str] = mapped_column(ForeignKey("group_buy_bookings.booking_no"), unique=True)
     booking_date: Mapped[str]
     slot: Mapped[str]
+
+
+def migrate(db):
+    """Extend installations that already have the v2 commerce tables, without rewriting sale data."""
+    schema = inspect(db.connection())
+    for table, additions in {
+        "group_buy_products": {"cover_image_url": "TEXT NOT NULL DEFAULT ''", "detail_images": "JSON NOT NULL DEFAULT '[]'"},
+        "group_buy_stores": {"lng": "FLOAT", "lat": "FLOAT"},
+        "group_buy_orders": {"customer_id_key": "VARCHAR"},
+    }.items():
+        existing = {col["name"] for col in schema.get_columns(table)}
+        for name, definition in additions.items():
+            if name not in existing:
+                db.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {definition}"))

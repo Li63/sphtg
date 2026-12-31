@@ -1,0 +1,23 @@
+<view class="page-pad">
+  <view class="card">
+    <view class="section-title">在线预约到店服务</view>
+    <picker wx:if="{{forms.length}}" mode="selector" range="{{formNames}}" value="{{formIdx}}" bindchange="onPickForm">
+      <view class="picker-box">预约项目：{{formNames[formIdx] || '请选择'}}</view>
+    </picker>
+    <picker wx:if="{{dates.length}}" mode="selector" range="{{dates}}" value="{{dateIdx}}" bindchange="onPickDate">
+      <view class="picker-box">到店日期：{{dates[dateIdx]}}</view>
+    </picker>
+    <picker wx:if="{{slots.length}}" mode="selector" range="{{slots}}" value="{{slotIdx}}" bindchange="onPickSlot">
+      <view class="picker-box">到店时段：{{slots[slotIdx]}}</view>
+    </picker>
+    <input class="field-input" placeholder="您的称呼" value="{{customerName}}" bindinput="onName" />
+    <input class="field-input" placeholder="联系手机号" type="number" value="{{customerPhone}}" bindinput="onPhone" />
+    <button class="btn-primary" disabled="{{submitting}}" bindtap="onSubmit">{{submitting ? '提交中...' : '确认提交预约'}}</button>
+  </view>
+
+  <view class="card" wx:if="{{result}}">
+    <view class="section-title">预约成功 · 电子预约码</view>
+    <view class="price">{{result.booking_code}}</view>
+    <view class="muted" style="margin-top: 8rpx;">到店日期：{{result.booking_date}} {{result.time_slot}}</view>
+  </view>
+</view>

@@ -21,6 +21,7 @@ class MerchantSettings(Base):
     merchant_id: Mapped[int] = mapped_column(ForeignKey("merchants.id"), primary_key=True)
     provider: Mapped[str] = mapped_column(default="amap")
     browser_key: Mapped[str] = mapped_column(default="")
+    browser_security_code: Mapped[str] = mapped_column(default="")
     server_key: Mapped[str] = mapped_column(default="")
     store_name: Mapped[str]
     address: Mapped[str] = mapped_column(default="")
@@ -51,6 +52,8 @@ def _account(enabled):
 
 def migrate(db):
     schema = inspect(db.connection())
+    if "browser_security_code" not in {col["name"] for col in schema.get_columns("merchant_settings")}:
+        db.execute(text("ALTER TABLE merchant_settings ADD COLUMN browser_security_code VARCHAR NOT NULL DEFAULT ''"))
     if "enabled" not in {col["name"] for col in schema.get_columns("users")}:
         db.execute(text("ALTER TABLE users ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT TRUE"))
     if "user_id" not in {col["name"] for col in schema.get_columns("merchant_staff")}:
@@ -64,6 +67,7 @@ def migrate(db):
 class MapInput(Input):
     provider: Literal["amap", "tencent"] | None = None
     browser_key: str | None = Field(default=None, max_length=1024)
+    browser_security_code: str | None = Field(default=None, max_length=1024)
     server_key: str | None = Field(default=None, max_length=1024)
 
 
@@ -108,6 +112,7 @@ def _maps(row):
         return provider + "_****" + (key[-4:] if len(key) > 4 else "")
 
     return {"provider": provider, "browser_key_masked": mask(row and row.browser_key),
+            "browser_security_code_masked": mask(row and row.browser_security_code),
             "server_key_masked": mask(row and row.server_key)}
 
 
@@ -121,7 +126,7 @@ def save_maps(body: MapInput, db: DB, user: Principal):
     row = _settings(db, user.merchant)
     if body.provider:
         row.provider = body.provider
-    for key in ("browser_key", "server_key"):
+    for key in ("browser_key", "browser_security_code", "server_key"):
         value = getattr(body, key)
         if value and "****" not in value:
             setattr(row, key, value)
