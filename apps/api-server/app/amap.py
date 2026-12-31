@@ -101,6 +101,17 @@ def _poi(row):
             "raw_tel": tel, "mobiles": mobiles, "landlines": landlines}
 
 
+def _geocode(client, body, key):
+    query = {"address": body.location}
+    if body.city:
+        query["city"] = body.city
+    locations = _listing(_get(client, "/v3/geocode/geo", key, **query), "geocodes")
+    center = locations and coordinates(locations[0].get("location"))
+    if not center:
+        fail(40001, "无法定位该地名，请明确城市或提供坐标")
+    return center, locations[0]
+
+
 def search(body, key):
     center = None
     if body.center_lng is not None and body.center_lat is not None:
@@ -118,21 +129,23 @@ def search(body, key):
             if not center:
                 if not body.location:
                     fail(40001, "周边搜索需要中心点坐标或地名")
-                query = {"address": body.location}
-                if body.city:
-                    query["city"] = body.city
-                locations = _listing(_get(client, "/v3/geocode/geo", key, **query), "geocodes")
-                center = locations and coordinates(locations[0].get("location"))
-                if not center:
-                    fail(40001, "无法定位该地名，请明确城市或提供坐标")
+                center, _ = _geocode(client, body, key)
             params.update(location=_point(center), radius=body.radius_m)
         elif body.shape == "keyword":
             endpoint = "text"
             params["keywords"] = keyword or body.location
             if not params["keywords"]:
                 fail(40001, "请输入搜索关键词")
-            if body.city:
-                params["region"] = body.city
+            region = body.city
+            if not region and body.location and keyword:
+                # The portal sends a district or business area as location, not a city code.
+                location, place = _geocode(client, body, key)
+                center = center or location
+                region = _text(place, "city") or _text(place, "citycode") or _text(place, "adcode")
+                if not region:
+                    fail(40001, "无法确定搜索城市，请填写城市名称")
+            if region:
+                params.update(region=region, city_limit="true")
         else:
             endpoint = "polygon"
             params["polygon"], centroid = _polygon(body)

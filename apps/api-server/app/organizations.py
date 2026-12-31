@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from . import billing
 from .assets import oss_config
-from .core import (MB, Actor, Agent, App, Merchant, Project, User, actor, beijing, fail, money,
+from .core import (MB, VIDEO_GEN_GRANTS, Actor, Agent, App, Merchant, Project, User, actor, beijing, fail, money,
                    now, page as paginate, parse_points, session)
 from .identity import CATALOG, demo_mode, password_hash
 from .live_studio.oss_storage import is_configured
@@ -77,6 +77,11 @@ def account(db, form, role, previous):
 
 
 def codes(values):
+    # The platform app picker also lists priced services. Video has no standalone grant.
+    if "video_gen" in values:
+        if VIDEO_GEN_GRANTS.isdisjoint(values):
+            fail(40001, "视频生成需同时授权短视频矩阵、视频号团购或 AI 探店视频中的任一应用")
+        values = [code for code in values if code != "video_gen"]
     if not set(values) <= CATALOG.keys():
         fail(40001, "未知的应用编码")
     return list(dict.fromkeys(values))

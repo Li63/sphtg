@@ -142,7 +142,7 @@ def import_templates(body: TemplateBatch, db: DB):
         _validate(row)
     db.add_all(rows)
     db.flush()
-    return {"count": len(rows), "items": [fields(row) for row in rows]}
+    return {"count": len(rows), "imported_count": len(rows), "items": [fields(row) for row in rows]}
 
 
 @router.get("/admin/templates/batch-export")
@@ -191,14 +191,16 @@ def merchant_templates(app_code: CreativeApp, db: DB, category: str = "", style:
 
 
 def seed(db):
-    # Catalog versions are independent so old databases receive only the new video templates.
+    # Append the new catalog after the original seed so template IDs match upgraded databases.
+    if not db.get(CatalogSeed, 1):
+        _seed_original(db)
     if not db.get(CatalogSeed, 2):
         from .creative_presets import video_templates
         db.add_all(CreativeTemplate(**item) for item in video_templates())
         db.add(CatalogSeed(version=2))
 
-    if db.get(CatalogSeed, 1):
-        return
+
+def _seed_original(db):
     for app_code, scripts in (("shop_review", REVIEWS), ("short_drama", DRAMAS)):
         for category, title, style, seconds, script in scripts:
             db.add(CreativeTemplate(app_code=app_code, category=category, title=title, style=style,

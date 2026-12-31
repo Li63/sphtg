@@ -120,7 +120,12 @@ def config(db: DB, user: Principal):
 
 @router.get(DESIGN + "/presets")
 def presets(user: Principal):
-    return {"items": [preset(code) for code in STYLES]}
+    items = [preset(code) for code in STYLES]
+    for item in items:
+        # The visual editor applies a complete schema. Other clients consume the flat components.
+        item["key"] = item["code"]
+        item["schema"] = {"components": item["components"], "tab_bar": item["tab_bar"]}
+    return {"items": items}
 
 
 @router.put(DESIGN + "/draft")

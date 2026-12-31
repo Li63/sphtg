@@ -40,6 +40,10 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/login', component: LoginView, meta: { title: '登录', public: true } },
+    { path: '/login/admin', component: LoginView, meta: { title: '总后台登录', public: true, portalMode: 'admin' } },
+    { path: '/login/agent', component: LoginView, meta: { title: '普通代理登录', public: true, portalMode: 'agent' } },
+    { path: '/login/oem', component: LoginView, meta: { title: '贴牌代理登录', public: true, portalMode: 'oem' } },
+    { path: '/login/merchant', component: LoginView, meta: { title: '商家端登录', public: true, portalMode: 'merchant' } },
     // Customer H5 public routes (mobile responsive)
     { path: '/c/group-buy/:merchantId', component: CustomerH5View, meta: { title: '视频号团购商城', public: true, h5Mode: 'group-buy' } },
     { path: '/c/store-qr/:qrCode', component: CustomerH5View, meta: { title: '扫码门店优惠', public: true, h5Mode: 'store-qr' } },

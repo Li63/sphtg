@@ -10,70 +10,61 @@
             alt="品牌 Logo"
             class="brand-logo-img"
           />
-          <div class="brand-badge">{{ session.brand.brand_name }}</div>
+          <div class="brand-badge">{{ session.brand.brand_name }} · {{ portalMeta.badge }}</div>
         </div>
-        <h1>{{ session.brand.login_title || '企业营销增长伴侣' }}</h1>
-        <p class="lead">
-          四端协同增长平台（总后台 / 贴牌代理 / 普通代理 / 商家端），一期覆盖短视频矩阵混剪轮排与实景无人直播实时语音互动。
-        </p>
+        <h1>{{ portalMeta.title }}</h1>
+        <p class="lead">{{ portalMeta.desc }}</p>
 
         <div class="domain-switch">
-          <label>品牌独立域名预览（贴牌动态解析）</label>
-          <div class="row">
-            <button
-              class="btn btn-sm"
-              :class="activeHost === 'localhost' ? 'btn-primary' : ''"
-              @click="switchHost('localhost')"
-            >
-              官方默认（localhost）
-            </button>
-            <button
-              class="btn btn-sm"
-              :class="activeHost === 'brand.demo.local' ? 'btn-primary' : ''"
-              @click="switchHost('brand.demo.local')"
-            >
-              贴牌演示（brand.demo.local）
-            </button>
+          <label>四端独立入口快速切换</label>
+          <div class="row" style="flex-wrap: wrap; gap: 6px">
+            <router-link to="/login/merchant" class="btn btn-sm" :class="portalMode === 'merchant' ? 'btn-primary' : ''">商家端（用户端）</router-link>
+            <router-link to="/login/admin" class="btn btn-sm" :class="portalMode === 'admin' ? 'btn-primary' : ''">总后台</router-link>
+            <router-link to="/login/agent" class="btn btn-sm" :class="portalMode === 'agent' ? 'btn-primary' : ''">普通代理</router-link>
+            <router-link to="/login/oem" class="btn btn-sm" :class="portalMode === 'oem' ? 'btn-primary' : ''">贴牌代理</router-link>
           </div>
           <div class="icp-line">当前解析域名：{{ session.brand.domain }} · 备案：{{ session.brand.icp_no || '演示环境未配置备案' }}</div>
         </div>
       </div>
 
       <div class="login-right">
-        <h2>账号登录</h2>
+        <h2>{{ portalMeta.badge }}登录</h2>
         <div v-if="errorMsg" class="alert alert-red">{{ errorMsg }}</div>
 
         <form class="stack" @submit.prevent="onSubmit">
           <div class="form-field">
             <label>登录账号</label>
-            <input v-model="username" class="input" placeholder="输入管理员、代理或商家账号" required />
+            <input v-model="username" class="input mono" placeholder="如：shop / admin / agent / oem" required />
           </div>
           <div class="form-field">
-            <label>密码</label>
-            <input v-model="password" type="password" class="input" placeholder="输入密码" required />
+            <label>密码（演示统一密码：123456）</label>
+            <input v-model="password" type="password" class="input mono" placeholder="123456" required />
           </div>
           <button class="btn btn-primary" style="width: 100%; padding: 10px" :disabled="submitting">
-            {{ submitting ? '登录中...' : '登录进入工作台' }}
+            {{ submitting ? '登录中...' : `登录进入${portalMeta.badge}` }}
           </button>
         </form>
 
         <div v-if="session.brand.demo_mode" class="demo-box">
-          <div class="demo-title">开发环境 · 一键填入演示账号（生产环境自动隐藏）</div>
+          <div class="demo-title">开发环境 · 一键直达各端工作台（统一极简密码 123456）</div>
           <div class="demo-grid">
-            <button type="button" class="demo-btn" @click="fill('admin', 'Admin@123456')">
-              <strong>总后台</strong><span>admin</span>
+            <button type="button" class="demo-btn" @click="quickLogin('shop', '123456')">
+              <strong>商家端 · 拾光咖啡（已接高德）</strong><span>账号: shop / 123456</span>
             </button>
-            <button type="button" class="demo-btn" @click="fill('agent_normal', 'Agent@123456')">
-              <strong>普通代理</strong><span>agent_normal</span>
+            <button type="button" class="demo-btn" @click="quickLogin('shop2', '123456')">
+              <strong>商家端 · 静界门窗</strong><span>账号: shop2 / 123456</span>
             </button>
-            <button type="button" class="demo-btn" @click="fill('agent_oem', 'Agent@123456')">
-              <strong>贴牌代理</strong><span>agent_oem</span>
+            <button type="button" class="demo-btn" @click="quickLogin('admin', '123456')">
+              <strong>总后台管理</strong><span>账号: admin / 123456</span>
             </button>
-            <button type="button" class="demo-btn" @click="fill('coffee_direct', 'Merchant@123456')">
-              <strong>直属商家 · 拾光咖啡</strong><span>coffee_direct</span>
+            <button type="button" class="demo-btn" @click="quickLogin('agent', '123456')">
+              <strong>普通代理端</strong><span>账号: agent / 123456</span>
             </button>
-            <button type="button" class="demo-btn" @click="fill('window_oem', 'Merchant@123456')">
-              <strong>代理商家 · 静界门窗</strong><span>window_oem</span>
+            <button type="button" class="demo-btn" @click="quickLogin('oem', '123456')">
+              <strong>贴牌代理端（OEM）</strong><span>账号: oem / 123456</span>
+            </button>
+            <button type="button" class="demo-btn" @click="router.push('/c/group-buy/1')">
+              <strong>顾客端小程序店铺预览</strong><span>免登录直达 /c/group-buy/1</span>
             </button>
           </div>
         </div>
@@ -83,17 +74,53 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { getBrandHost } from '@/api/client'
 import { loadBrandConfig, login, pushToast, session } from '@/store/session'
 
+const route = useRoute()
 const router = useRouter()
 const username = ref('')
 const password = ref('')
 const submitting = ref(false)
 const errorMsg = ref('')
 const activeHost = ref(getBrandHost())
+
+const portalMode = computed(() => String(route.meta.portalMode || 'merchant'))
+
+const PORTAL_META: Record<string, { badge: string; title: string; desc: string; defaultUser: string; host: string }> = {
+  admin: {
+    badge: '总后台',
+    title: '平台总后台管理中心',
+    desc: '管理全部代理、终端商家、应用授权与平台底价，以及视频生成保密内置提示词模板库。',
+    defaultUser: 'admin',
+    host: 'localhost',
+  },
+  agent: {
+    badge: '普通代理端',
+    title: '渠道代理经营工作台',
+    desc: '开户授权终端商家、配置客户空间与算力定价差价、实时查看双方账户流水。',
+    defaultUser: 'agent',
+    host: 'localhost',
+  },
+  oem: {
+    badge: '贴牌代理端',
+    title: '贴牌品牌专属增长云',
+    desc: '独立域名与品牌登录页定制、自有百炼接口与 GEO 桥接配置、下级终端经营管理。',
+    defaultUser: 'oem',
+    host: 'brand.demo.local',
+  },
+  merchant: {
+    badge: '商家端（用户端）',
+    title: '视频号团购与全链路获客工作台',
+    desc: '一站式覆盖小程序店铺可视化装修与打包、视频剪辑/模板生成、AI 电商详情页、高德地图找商电话与朋友圈广告投流。',
+    defaultUser: 'shop',
+    host: 'localhost',
+  },
+}
+
+const portalMeta = computed(() => PORTAL_META[portalMode.value] || PORTAL_META.merchant)
 
 const bgOpacity = computed(() => {
   const n = Number(session.brand.bg_opacity)
@@ -118,20 +145,29 @@ const leftBannerStyle = computed(() => {
   }
 })
 
-onMounted(() => {
-  loadBrandConfig(activeHost.value)
-})
-
-async function switchHost(host: string) {
-  activeHost.value = host
-  await loadBrandConfig(host)
-  pushToast(`已切换品牌站点预览：${session.brand.brand_name}`, 'info')
+async function syncPortalDefaults() {
+  const meta = portalMeta.value
+  activeHost.value = meta.host
+  await loadBrandConfig(meta.host)
+  if (session.brand.demo_mode) {
+    username.value = meta.defaultUser
+    password.value = '123456'
+  }
 }
 
-function fill(u: string, p: string) {
+watch(portalMode, () => {
+  syncPortalDefaults()
+})
+
+onMounted(() => {
+  syncPortalDefaults()
+})
+
+async function quickLogin(u: string, p: string) {
   username.value = u
   password.value = p
   errorMsg.value = ''
+  await onSubmit()
 }
 
 async function onSubmit() {
@@ -143,7 +179,7 @@ async function onSubmit() {
     pushToast(`欢迎回来，${user.display_name || user.username}`, 'success')
     if (user.role === 'admin') router.push('/admin/overview')
     else if (user.role === 'agent') router.push('/agent/overview')
-    else router.push('/merchant/workspace')
+    else router.push('/merchant/group-buy')
   } catch (err: any) {
     errorMsg.value = err?.message || '登录失败，请检查账号密码或后端服务是否已启动'
   } finally {

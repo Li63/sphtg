@@ -44,6 +44,9 @@ def check_mock_payment():
 
 
 class Purchase(Visitor):
+    # Unlike a booking, checkout must distinguish a supplied ID from the phone fallback.
+    customer_id: Name | Id | None = Field(
+        default=None, validation_alias=AliasChoices("customer_id", "guest_id", "openid"))
     product_id: Id
     phone: Name | None = Field(default=None, validation_alias=AliasChoices("phone", "customer_phone"))
     quantity: int = Field(default=1, strict=True, ge=1, le=10000, validation_alias=AliasChoices("quantity", "count"))
@@ -159,9 +162,8 @@ def purchase(db, product, body, *, demo_code=None):
     visitor = db.info.get("visitor_id")
     identity = body.phone or body.customer_id or (f"member:{body.member_id}" if body.member_id else visitor or order_no)
     # Commission attribution stays bound to browser + phone. The customer ID can differ from both.
-    receipt_id = body.customer_id if body.customer_id != body.phone else None
     order = add(db, Order(
-        customer_id_key=customer_key(mid, receipt_id, order_no) if receipt_id is not None else None,
+        customer_id_key=customer_key(mid, body.customer_id, order_no) if body.customer_id is not None else None,
         merchant_id=mid, product_id=product.id, store_id=store.id, member_id=body.member_id,
         customer_key=customer_key(mid, identity, visitor), order_no=order_no,
         voucher_code=demo_code or "V-" + token_hex(10).upper(), product_title=product.title,

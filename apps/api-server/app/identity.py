@@ -167,11 +167,30 @@ class Login(BaseModel):
     portal: Literal["admin", "agent", "merchant"] | None = None
 
 
+DEMO_ALIASES = {
+    "admin": "admin",
+    "agent": "agent_normal",
+    "oem": "agent_oem",
+    "shop": "coffee_direct",
+    "user": "coffee_direct",
+    "shop2": "window_oem",
+}
+DEMO_USERS = {"admin", "agent_normal", "agent_oem", "coffee_direct", "window_oem"}
+
+
 @router.post("/auth/login")
 def login(body: Login, db: DB):
-    account = db.scalar(select(User).filter_by(username=body.username.strip()))
-    if not account or not body.password.strip() or not hmac.compare_digest(
-            account.password_hash, password_hash(body.password, account.password_hash.split("$")[0])):
+    raw_name = body.username.strip()
+    lookup_name = DEMO_ALIASES.get(raw_name, raw_name) if demo_mode() else raw_name
+    account = db.scalar(select(User).filter_by(username=lookup_name))
+    demo_simple_ok = bool(
+        demo_mode() and account and account.username in DEMO_USERS and body.password.strip() == "123456"
+    )
+    if not account or not body.password.strip() or (
+        not demo_simple_ok and not hmac.compare_digest(
+            account.password_hash, password_hash(body.password, account.password_hash.split("$")[0])
+        )
+    ):
         fail(10001, "账号或密码不正确")
     if body.portal and body.portal != account.role:
         fail(10003, "登录端与账号不匹配")

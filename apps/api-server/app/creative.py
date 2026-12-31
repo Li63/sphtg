@@ -45,8 +45,10 @@ class CreateIn(BaseModel):
 
 def render_prompt(body, template):
     """Interpolate simple named slots once. Never evaluate attributes, expressions or format strings."""
-    values = {key: "、".join(value) if isinstance(value, list) else str(value)
+    values = {key: "、".join(filter(None, value)) if isinstance(value, list) else str(value)
               for key, value in body.variables.items()}
+    if any(len(value) > 2000 for value in values.values()):
+        fail(40001, "单个模板变量过长")
     for field in template.variables_schema:
         if field.get("required") and not values.get(field["key"], "").strip():
             fail(40001, "请填写模板的必填变量")
