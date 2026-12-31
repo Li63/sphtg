@@ -103,7 +103,7 @@ ONBOARDING = [
 ]
 
 
-def _boss_dashboard(db, user, agent_id, counts):
+def _boss_dashboard(db, user, agent_id, counts, codes=()):
     merchant = user.merchant
     mid = merchant.id
     today = now().date()
@@ -231,7 +231,7 @@ def workspace(db: DB, user: Identity, keyword: str = "", range: Literal["7d", "3
         "onboarding_completed": merchant.onboarding_completed, "onboarding_steps": ONBOARDING,
         "asset_stats": assets, "asset_counts": counts, "asset_total_count": sum(counts.values()),
         "trends": {"7d": chart["trend_7d"], "30d": chart["trend_30d"]},
-        "boss_dashboard": _boss_dashboard(db, user, agent_id, counts),
+        "boss_dashboard": _boss_dashboard(db, user, agent_id, counts, codes),
     }
 
 
