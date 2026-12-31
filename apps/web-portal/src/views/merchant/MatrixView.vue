@@ -133,6 +133,23 @@
               <option value="1:1">1:1 方形</option>
             </select>
           </div>
+          <div class="form-field">
+            <label>背景配乐风格（BGM）</label>
+            <select v-model="mashupForm.bgm_style" class="select">
+              <option value="none">保留原声 / 无配乐</option>
+              <option value="upbeat">轻快种草节奏</option>
+              <option value="warm">温暖探店氛围</option>
+              <option value="cinematic">大气品牌大片</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>字幕视觉样式</label>
+            <select v-model="mashupForm.subtitle_preset" class="select">
+              <option value="modern">现代简约白字</option>
+              <option value="warm">团购暖橙高亮</option>
+              <option value="tech_blue">科技清爽蓝</option>
+            </select>
+          </div>
         </div>
 
         <div class="form-field">
@@ -198,8 +215,11 @@
                 <td class="mono">{{ m.clip_count ?? (m.clips || []).length }}</td>
                 <td><span class="badge badge-green">{{ m.status }}</span></td>
                 <td>
-                  <span v-if="m.result_asset_id" class="mono">素材 #{{ m.result_asset_id }}</span>
-                  <a v-if="m.result_url" :href="m.result_url" target="_blank" style="margin-left: 6px">播放</a>
+                  <div class="row" style="gap: 6px; flex-wrap: wrap">
+                    <span v-if="m.result_asset_id" class="mono">素材 #{{ m.result_asset_id }}</span>
+                    <a v-if="m.result_url" :href="m.result_url" target="_blank" class="btn btn-sm">播放</a>
+                    <button v-if="m.result_asset_id" class="btn btn-sm btn-soft" @click="quickPublishToGroupBuy(m)">挂团购发布</button>
+                  </div>
                 </td>
               </tr>
               <tr v-if="!mashups.length"><td colspan="5" class="empty-state">暂无混剪成片</td></tr>
@@ -733,9 +753,33 @@ const mashupLoading = ref(false)
 const mashupForm = reactive<any>({
   name: '咖啡店新品混剪成片',
   aspect_ratio: '9:16',
+  bgm_style: 'upbeat',
+  subtitle_preset: 'modern',
   output_count: 1,
   clips: [] as any[],
 })
+
+async function quickPublishToGroupBuy(m: any) {
+  try {
+    const [poisRes, prodsRes] = await Promise.all([
+      api.get('/api/v1/merchant/group-buy/pois'),
+      api.get('/api/v1/merchant/group-buy/products'),
+    ])
+    const poiList = Array.isArray(poisRes) ? poisRes : poisRes?.items || []
+    const prodList = Array.isArray(prodsRes) ? prodsRes : prodsRes?.items || []
+    if (!poiList.length) return pushToast('请先在「视频号团购 → POI」添加门店挂载地址', 'warn')
+    await api.post('/api/v1/merchant/group-buy/publish-tasks', {
+      poi_id: poiList[0].id,
+      product_id: prodList[0]?.id || null,
+      asset_id: m.result_asset_id,
+      title: m.name || '混剪团购推广视频',
+      content: `${m.name || '门店精选团购'}，点击左下角门店定位立即核销下单！`,
+    }, { idempotencyKey: makeIdempotencyKey('mx_gb_pub') })
+    pushToast(`已将混剪成片挂载到「${poiList[0].poi_name}」发起团购发布！`, 'success')
+  } catch (e: any) {
+    pushToast(e.message || '挂团购发布失败', 'error')
+  }
+}
 
 function addClip(a: any) {
   const t = a.asset_type || a.file_type
@@ -763,6 +807,8 @@ async function submitMashup() {
     const payload = {
       name: mashupForm.name,
       aspect_ratio: mashupForm.aspect_ratio,
+      bgm_style: mashupForm.bgm_style,
+      subtitle_preset: mashupForm.subtitle_preset,
       output_count: 1,
       clips: mashupForm.clips.map((c: any, i: number) => ({
         asset_id: c.asset_id,

@@ -366,8 +366,9 @@ def test_shop_miniapp_package_injects_current_tenant_without_touching_sources(cl
         assert app_id in source and url in source and json.dumps(name, ensure_ascii=False) in source
         assert f"MERCHANT_ID: {mid}" in source and "__LAIKE_" not in source
         if "app.json" in originals:
+            assert json.loads(archive.read("app.json"))["window"]["navigationBarTitleText"] == name
             for path, content in originals.items():
-                if path not in {"config.js", "project.config.json"}:
+                if path not in {"config.js", "project.config.json", "app.json"}:
                     assert archive.read(path) == content
                 assert (root / path).read_bytes() == content
     other = client.get(DESIGN + "/miniapp-package.zip", headers=login("window_oem"))

@@ -6,10 +6,68 @@
         <div class="page-subtitle">严格遵守“授权与收费分开”：15 项应用中爆店码与 CRM 仅展示说明，其余按模型与规格核定底价，未定价规格拦截放行</div>
       </div>
       <div class="row">
+        <button class="btn" :class="{ 'btn-soft': tab === 'ai' }" @click="tab = 'ai'">AI 模型与平台接口</button>
         <button class="btn" :class="{ 'btn-soft': tab === 'apps' }" @click="tab = 'apps'">15 项应用配置</button>
         <button class="btn" :class="{ 'btn-soft': tab === 'specs' }" @click="tab = 'specs'">计费规格与底价</button>
         <button class="btn" :class="{ 'btn-soft': tab === 'geo' }" @click="tab = 'geo'">GEO 引擎桥接</button>
         <button class="btn" :class="{ 'btn-soft': tab === 'logs' }" @click="tab = 'logs'">定价变更记录</button>
+      </div>
+    </div>
+
+    <div v-if="tab === 'ai'" class="stack">
+      <div class="alert alert-info">
+        <strong>可插拔多平台 AI 接口中心：</strong>支持随时自由切换 <strong>阿里云百炼（DashScope）/ 火山即梦 / 可灵 / 任意 OpenAI 兼容平台 / 本地演示引擎</strong>，无需修改代码。所有 API Key 脱敏存储，留空保存不覆盖原密钥。
+      </div>
+      <div class="stack">
+        <div v-for="p in aiProviders" :key="p.capability" class="card stack">
+          <div class="card-title">
+            <div>
+              <strong>{{ p.label || p.capability }}</strong>
+              <span class="badge badge-blue mono" style="margin-left: 8px">{{ p.capability }}</span>
+            </div>
+            <div class="row">
+              <label style="font-size: 12px; display: flex; align-items: center; gap: 4px">
+                <input type="checkbox" v-model="p.enabled" /> 启用此引擎
+              </label>
+              <label style="font-size: 12px; display: flex; align-items: center; gap: 4px">
+                <input type="checkbox" v-model="p.fallback_to_local_demo" /> 演示环境允许本地兜底
+              </label>
+              <button class="btn btn-sm" :disabled="testingCap === p.capability" @click="testAiProvider(p)">
+                {{ testingCap === p.capability ? '探测中...' : '测试连通性' }}
+              </button>
+              <button class="btn btn-primary btn-sm" @click="saveAiProvider(p)">保存配置</button>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-field">
+              <label>模型平台（随时可换）</label>
+              <select v-model="p.provider_type" class="select" @change="applyProviderPreset(p)">
+                <option value="bailian">阿里云百炼（DashScope）</option>
+                <option value="jimeng">火山方舟 / 即梦（Seedance）</option>
+                <option value="kling">快手可灵（Kling）</option>
+                <option value="openai_compat">OpenAI 兼容 / 自定义中转平台</option>
+                <option value="local_demo">本地高清演示排版 / FFmpeg</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>接口 Base URL（可填任意平台网关）</label>
+              <input v-model="p.base_url" class="input mono" placeholder="https://dashscope.aliyuncs.com/api/v1" />
+            </div>
+            <div class="form-field">
+              <label>默认模型代码（Model）</label>
+              <input v-model="p.default_model" class="input mono" placeholder="如：wan2.6-t2v / wanx2.1-t2i-turbo" />
+            </div>
+            <div class="form-field">
+              <label>API Key（留空保持不变，当前：{{ p.api_key_masked || '未配置' }}）</label>
+              <input v-model="p.api_key" type="password" class="input mono" placeholder="输入新的 API Key" />
+            </div>
+          </div>
+          <div v-if="p._testResult" class="alert" :class="p._testResult.ok ? 'alert-info' : 'alert-red'" style="margin: 0">
+            {{ p._testResult.ok ? '✅' : '⚠️' }} {{ p._testResult.message }}
+            <span v-if="p._testResult.latency_ms !== undefined" class="mono">（耗时 {{ p._testResult.latency_ms }}ms）</span>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -144,7 +202,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/client'
 import { pushToast } from '@/store/session'
 
-const tab = ref<'apps' | 'specs' | 'geo' | 'logs'>('specs')
+const tab = ref<'ai' | 'apps' | 'specs' | 'geo' | 'logs'>('ai')
+const aiProviders = ref<any[]>([])
+const testingCap = ref('')
 const apps = ref<any[]>([])
 const specs = ref<any[]>([])
 const logs = ref<any[]>([])
@@ -168,6 +228,55 @@ function unitLabel(u: string) {
   return m[u] || u
 }
 
+function applyProviderPreset(p: any) {
+  if (p.provider_type === 'bailian') {
+    p.base_url = 'https://dashscope.aliyuncs.com/api/v1'
+    if (p.capability === 'video_gen') p.default_model = 'wan2.6-t2v'
+    else if (p.capability === 'image_gen') p.default_model = 'wanx2.1-t2i-turbo'
+    else p.default_model = 'qwen3-tts-flash'
+  } else if (p.provider_type === 'jimeng') {
+    p.base_url = 'https://ark.cn-beijing.volces.com/api/v3'
+    if (p.capability === 'video_gen') p.default_model = 'seedance-2.0-pro'
+    else if (p.capability === 'image_gen') p.default_model = 'seedream-4.0'
+  } else if (p.provider_type === 'kling') {
+    p.base_url = 'https://api.klingai.com/v1'
+    if (p.capability === 'video_gen') p.default_model = 'kling-v2-master'
+  } else if (p.provider_type === 'openai_compat') {
+    if (!p.base_url) p.base_url = 'https://api.openai.com/v1'
+  }
+}
+
+async function saveAiProvider(p: any) {
+  try {
+    const res = await api.put(`/api/v1/admin/ai-providers/${p.capability}`, {
+      provider_type: p.provider_type,
+      base_url: p.base_url,
+      default_model: p.default_model,
+      api_key: p.api_key || undefined,
+      enabled: Boolean(p.enabled),
+      fallback_to_local_demo: Boolean(p.fallback_to_local_demo),
+    })
+    Object.assign(p, res, { api_key: '' })
+    pushToast(`${p.label || p.capability} 平台配置已保存并脱敏存储`, 'success')
+  } catch (e: any) {
+    pushToast(e.message || '保存 AI 接口配置失败', 'error')
+  }
+}
+
+async function testAiProvider(p: any) {
+  testingCap.value = p.capability
+  try {
+    const res = await api.post(`/api/v1/admin/ai-providers/${p.capability}/test`, {})
+    p._testResult = res
+    pushToast(res.ok ? '连通性校验通过' : `探测反馈：${res.message}`, res.ok ? 'success' : 'warn')
+  } catch (e: any) {
+    p._testResult = { ok: false, message: e.message || '探测失败' }
+    pushToast(e.message || '连通性测试失败', 'error')
+  } finally {
+    testingCap.value = ''
+  }
+}
+
 async function loadAll() {
   const [aRes, sRes, lRes] = await Promise.all([
     api.get('/api/v1/admin/apps'),
@@ -177,6 +286,12 @@ async function loadAll() {
   apps.value = Array.isArray(aRes) ? aRes : aRes?.items || []
   specs.value = (Array.isArray(sRes) ? sRes : sRes?.items || []).map((x: any) => ({ ...x }))
   logs.value = Array.isArray(lRes) ? lRes : lRes?.items || []
+  try {
+    const pRes = await api.get('/api/v1/admin/ai-providers')
+    aiProviders.value = (Array.isArray(pRes) ? pRes : pRes?.items || []).map((x: any) => ({ ...x, api_key: '', _testResult: null }))
+  } catch {
+    // fallback if backend not yet restarted
+  }
   try {
     const gRes = await api.get('/api/v1/admin/geo-bridge/config')
     Object.assign(geoCfg, gRes || {}, { bridge_secret: '' })

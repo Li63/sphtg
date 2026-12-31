@@ -1,18 +1,19 @@
 """Template and free-form merchant creations for shop reviews, short dramas and commerce."""
-import re
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import Field, StrictInt
 from sqlalchemy import JSON, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column
 
-from . import assets, creative_jobs, creative_media, matrix, matrix_provider
+from . import ai_inference, ai_providers, assets, creative_jobs, creative_media, matrix, matrix_provider
 from .billing_models import Task
 from .billing_queries import history_agent_id
 from .commerce import Id, Name, TenantRow, add, fields
-from .core import Base, fail, money, project_config
-from .creative_catalog import DEFAULT_VIDEO_MODEL, AspectRatio, CreativeApp, CreativeTemplate
+from .core import Base, fail, money
+from .creative_catalog import (
+    DEFAULT_VIDEO_MODEL, AspectRatio, CreativeApp, CreativeTemplate, VariablesInput, render_prompt,
+)
 from .identity import DB, Principal
 
 router = APIRouter(prefix="/api/v1/merchant/creative/{app_code}", tags=["模板与自由创作"])
@@ -25,38 +26,24 @@ class Creation(TenantRow, Base):
     request_json: Mapped[dict] = mapped_column(JSON)
 
 
-VariableText = Annotated[str, Field(max_length=2000)]
-VariableList = Annotated[list[VariableText], Field(max_length=20)]
-_SLOT = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]{0,63})\}")
+class Screen(TypedDict, total=False):
+    heading: Annotated[str, Field(max_length=200)]
+    copy: Annotated[str, Field(max_length=2000)]
+    asset_id: Id | None
 
 
-class CreateIn(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
+class CreateIn(VariablesInput):
     mode: Literal["template", "free"]
     template_id: Id | None = None
     title: Name
     prompt: str = Field(default="", max_length=10000)
-    variables: dict[str, VariableText | int | float | VariableList] = Field(default_factory=dict, max_length=40)
     aspect_ratio: AspectRatio | None = None
     duration_sec: StrictInt | None = None
     spec_key: str | None = None
     ref_asset_ids: list[Id] = Field(default_factory=list, max_length=12)
-
-
-def render_prompt(body, template):
-    """Interpolate simple named slots once. Never evaluate attributes, expressions or format strings."""
-    values = {key: "、".join(filter(None, value)) if isinstance(value, list) else str(value)
-              for key, value in body.variables.items()}
-    if any(len(value) > 2000 for value in values.values()):
-        fail(40001, "单个模板变量过长")
-    for field in template.variables_schema:
-        if field.get("required") and not values.get(field["key"], "").strip():
-            fail(40001, "请填写模板的必填变量")
-    script = _SLOT.sub(lambda match: values.get(match[1], ""), template.system_prompt)
-    prompt = "\n".join(filter(None, (script.strip(), body.prompt)))
-    if not prompt or len(prompt) > 20000:
-        fail(40001, "请检查模板内容及变量长度")
-    return prompt, " ".join([*values.values(), body.prompt, body.title]).strip()
+    theme_style: Literal["luxury_gold", "food_red", "fresh_craft", "tech_blue"] = "food_red"
+    price_label: str = Field(default="", max_length=100)
+    screens: list[Screen] = Field(default_factory=list, max_length=6)
 
 
 def details(row, task):
@@ -66,6 +53,7 @@ def details(row, task):
         "status": task.status, "charged_points": money(task.charged_points),
         "result_url": task.outputs[0]["url"] if task.outputs else None, "created_at": row.created_at,
         "asset_id": task.outputs[0]["asset_id"] if task.outputs else None,
+        "screen_urls": [output["url"] for output in task.outputs[1:]] if task.outputs else [],
         "model_code": task.model_code, "aspect_ratio": row.request_json.get("aspect_ratio"),
     }
 
@@ -109,46 +97,70 @@ def create(app_code: CreativeApp, body: CreateIn, db: DB, user: Principal):
             fail(40001, "成片时长必须为 1 至 30 秒")
 
     provider, model, ratio = "mock", None, body.aspect_ratio
+    demo = creative_media.demo_environment()
+    screens = body.screens if app_code == "ecom_detail" else []
     if app_code == "video_gen":
         key = "video_second"
         model = template.model_code if template else DEFAULT_VIDEO_MODEL
         ratio = ratio or (template.aspect_ratio if template else "9:16")
         if template:
-            prompt, caption = render_prompt(body, template)
+            prompt, caption = render_prompt(body.variables, template, prompt=body.prompt, title=body.title)
         elif body.prompt:
             prompt = caption = body.prompt
         else:
             fail(40001, "请填写视频创作内容")
-        config = project_config(db, user.merchant, app_code)
-        provider = matrix_provider.provider_name(config)
-        if provider == "mock":
-            creative_media.require_demo_inference()
-        elif body.ref_asset_ids or quantity not in (5, 10, 15):
-            fail(40001, "在线文生视频支持 5、10 或 15 秒，暂不支持参考图")
-        # The offline renderer prints its prompt in the video. Only give it merchant-supplied text.
-        video = {"mode": "video", "model_code": model, "duration_sec": quantity, "aspect_ratio": ratio,
-                 "resolution": "720P", "prompt": caption if provider == "mock" else prompt}
-    elif not body.prompt:
+        config = ai_providers.runtime_config(db, user.merchant, app_code, "video_gen", demo=demo)
+        provider = config["provider_type"]
+        if provider != "local_demo" and body.ref_asset_ids:
+            fail(40001, "在线文生视频暂不支持参考图")
+        if provider == "bailian" and quantity not in (5, 10, 15):
+            fail(40001, "百炼文生视频支持 5、10 或 15 秒")
+        # Pricing remains tied to the approved template spec, independent of the upstream model alias.
+        upstream = model if model != DEFAULT_VIDEO_MODEL else config["default_model"]
+        video = {"mode": "video", "model_code": upstream, "duration_sec": quantity, "aspect_ratio": ratio,
+                 "resolution": "720P", "prompt": caption if provider == "local_demo" else prompt}
+    elif not body.prompt and not any(s.get("heading") or s.get("copy") for s in screens):
         fail(40001, "请填写创作内容")
 
     if len(set(body.ref_asset_ids)) != len(body.ref_asset_ids):
         fail(40001, "请勿重复选择参考图")
-    refs = [assets.asset_path(creative_jobs.get_asset(db, user, asset_id, "image"))
-            for asset_id in body.ref_asset_ids]
+    image_ids = set(body.ref_asset_ids) | {s["asset_id"] for s in screens if s.get("asset_id")}
+    images = {aid: assets.asset_path(creative_jobs.get_asset(db, user, aid, "image")) for aid in image_ids}
+    refs = [images[aid] for aid in body.ref_asset_ids]
+    if app_code == "ecom_detail":
+        config = ai_providers.runtime_config(db, user.merchant, app_code, "image_gen", demo=demo)
+        provider = config["provider_type"]
+        screen_refs = [images.get(s.get("asset_id")) for s in screens]
     matrix.require_space(user.merchant)
-    task = creative_jobs.start(db, user, app_code, key, quantity, body.title, ref_count=len(refs), model_code=model)
+    task = creative_jobs.start(db, user, app_code, key, quantity, body.title, ref_count=len(images), model_code=model)
     request = {**body.model_dump(), "spec_key": key, "template": fields(template) if template else None,
                "aspect_ratio": ratio,
                "duration_sec": quantity if app_code != "ecom_detail" else None}
     row = add(db, Creation(merchant_id=user.merchant_id, task_id=task.task_id, request_json=request))
-    for asset_id in body.ref_asset_ids:
+    for asset_id in images:
         assets.reference(db, user.merchant_id, asset_id, "creative_creation", row.id)
 
     def produce():
         if app_code == "video_gen":
-            return "团购创作.mp4", "video", matrix_provider.generate_media(config, video, refs)
+            if provider == "local_demo" or config.get("legacy"):
+                content = matrix_provider.generate_media(config, video, refs)
+            else:
+                content = ai_inference.generate_video({**config, "default_model": video["model_code"]}, video)
+            return "团购创作.mp4", "video", content
         if app_code == "ecom_detail":
-            return creative_media.poster(body.title, body.prompt, pages, refs=refs)
+            visual = None
+            if provider != "local_demo":
+                # One upstream key visual per order. Never send local merchant asset paths or credentials.
+                subject = "，".join(s.get("heading", "") + s.get("copy", "") for s in screens)
+                brief = f"商品摄影，{body.title}，{body.prompt}，{subject}，{body.theme_style}，无文字、无水印"
+                try:
+                    visual = ai_inference.generate_image(config, brief)
+                except Exception:
+                    if not (demo and config["fallback_to_local_demo"]) or config.get("service_source") == "oem_own":
+                        raise
+            return creative_media.poster(body.title, body.prompt, pages, refs=refs, theme_style=body.theme_style,
+                                         price_label=body.price_label, screens=screens, screen_refs=screen_refs,
+                                         key_visual=visual)
         subtitle = template.style if template else ("探店实拍" if app_code == "shop_review" else "短剧带货")
         return creative_media.video(body.title, body.prompt, quantity, subtitle=subtitle, refs=refs,
                                     preset="warm" if app_code == "shop_review" else "modern")

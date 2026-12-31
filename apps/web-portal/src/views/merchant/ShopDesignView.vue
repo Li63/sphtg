@@ -6,7 +6,9 @@
         <div class="page-subtitle">所见即所得搭建商家小程序前端，保存发布后实时同步到小程序与顾客页；支持一键下载专属原生微信小程序代码包上传微信审核</div>
       </div>
       <div class="row">
+        <button class="btn btn-sm" @click="showQrModal = true">手机扫码预览</button>
         <button class="btn btn-sm" @click="openCustomerPreview">新窗口打开实机页</button>
+        <button class="btn btn-sm" @click="rollbackDraft">恢复已发布版</button>
         <button class="btn btn-sm" :disabled="saving" @click="saveDraft">{{ saving ? '保存中...' : '保存草稿' }}</button>
         <button class="btn btn-primary btn-sm" :disabled="publishing" @click="publishShop">{{ publishing ? '发布中...' : '发布上线' }}</button>
         <button class="btn btn-soft btn-sm" :disabled="downloading" @click="downloadMiniappZip">
@@ -108,11 +110,12 @@
                 <div
                   v-else-if="comp.type === 'banner'"
                   class="wx-banner"
-                  :style="{ background: comp.props.items?.[0]?.bg || state.theme.primary_color }"
+                  :style="bannerBgStyle(comp.props.items?.[0])"
                 >
                   <div class="wx-banner-tag">{{ comp.props.items?.[0]?.tag || '视频号团购专享' }}</div>
                   <div class="wx-banner-title">{{ comp.props.items?.[0]?.title || state.shop_name }}</div>
                   <div class="wx-banner-sub">{{ comp.props.items?.[0]?.subtitle || '到店扫码核销 · 随时退过期退' }}</div>
+                  <div v-if="(comp.props.items || []).length > 1" class="wx-banner-dots">共 {{ comp.props.items.length }} 张轮播</div>
                 </div>
 
                 <!-- 3 公告栏 -->
@@ -284,10 +287,10 @@
 
           <!-- 微信底部 TabBar -->
           <div class="wx-tabbar">
-            <div class="wx-tab" :class="{ active: previewPage === 'index' }" @click="previewPage = 'index'">🏠 首页</div>
-            <div class="wx-tab" :class="{ active: previewPage === 'booking' }" @click="previewPage = 'booking'">📅 预约</div>
-            <div class="wx-tab" :class="{ active: previewPage === 'member' }" @click="previewPage = 'member'">👑 会员</div>
-            <div class="wx-tab" :class="{ active: previewPage === 'orders' }" @click="previewPage = 'orders'">🎟️ 我的券</div>
+            <div class="wx-tab" :class="{ active: previewPage === 'index' }" :style="previewPage === 'index' ? { color: state.theme.primary_color } : {}" @click="previewPage = 'index'">🏠 {{ tabLabels[0] }}</div>
+            <div class="wx-tab" :class="{ active: previewPage === 'booking' }" :style="previewPage === 'booking' ? { color: state.theme.primary_color } : {}" @click="previewPage = 'booking'">📅 {{ tabLabels[1] }}</div>
+            <div class="wx-tab" :class="{ active: previewPage === 'member' }" :style="previewPage === 'member' ? { color: state.theme.primary_color } : {}" @click="previewPage = 'member'">👑 {{ tabLabels[2] }}</div>
+            <div class="wx-tab" :class="{ active: previewPage === 'orders' }" :style="previewPage === 'orders' ? { color: state.theme.primary_color } : {}" @click="previewPage = 'orders'">🎟️ {{ tabLabels[3] }}</div>
           </div>
         </div>
       </div>
@@ -313,10 +316,27 @@
             </div>
 
             <template v-else-if="selectedComp.type === 'banner'">
-              <div class="form-field"><label>顶部角标</label><input v-model="selectedComp.props.items[0].tag" class="input" /></div>
-              <div class="form-field"><label>主标题</label><input v-model="selectedComp.props.items[0].title" class="input" /></div>
-              <div class="form-field"><label>副标题卖点</label><input v-model="selectedComp.props.items[0].subtitle" class="input" /></div>
-              <div class="form-field"><label>背景主色</label><input v-model="selectedComp.props.items[0].bg" type="color" class="input" style="height: 36px" /></div>
+              <div class="row" style="justify-content: space-between">
+                <span class="field-hint">支持多张轮播图（可选素材中心实拍图）</span>
+                <button class="btn btn-sm" @click="addBannerSlide(selectedComp)">+ 添加轮播页</button>
+              </div>
+              <div v-for="(slide, si) in selectedComp.props.items" :key="si" class="card stack" style="background: var(--bg-subtle); padding: 10px">
+                <div class="row" style="justify-content: space-between">
+                  <strong>第 {{ Number(si) + 1 }} 张轮播</strong>
+                  <button v-if="selectedComp.props.items.length > 1" class="btn btn-sm btn-soft" @click="selectedComp.props.items.splice(Number(si), 1)">删除</button>
+                </div>
+                <div class="form-field"><label>顶部角标</label><input v-model="slide.tag" class="input" /></div>
+                <div class="form-field"><label>主标题</label><input v-model="slide.title" class="input" /></div>
+                <div class="form-field"><label>副标题卖点</label><input v-model="slide.subtitle" class="input" /></div>
+                <div class="form-field">
+                  <label>选用素材中心图片（或留空使用纯色背景）</label>
+                  <select v-model="slide.image_url" class="select">
+                    <option value="">纯色背景（不使用图片）</option>
+                    <option v-for="img in imageAssets" :key="img.id" :value="img.url">#{{ img.id }} {{ img.name }}</option>
+                  </select>
+                </div>
+                <div class="form-field"><label>兜底背景色</label><input v-model="slide.bg" type="color" class="input" style="height: 34px" /></div>
+              </div>
             </template>
 
             <template v-else-if="selectedComp.type === 'notice'">
@@ -371,8 +391,15 @@
         <template v-else-if="rightTab === 'global'">
           <div class="form-field"><label>店铺名称</label><input v-model="state.shop_name" class="input" /></div>
           <div class="form-field"><label>小程序顶部标题</label><input v-model="state.miniapp.nav_title" class="input" /></div>
-          <div class="form-field"><label>品牌主题色</label><input v-model="state.theme.primary_color" type="color" class="input" style="height: 38px" /></div>
+          <div class="form-field"><label>品牌主题色（同步写入小程序 TabBar 选中色）</label><input v-model="state.theme.primary_color" type="color" class="input" style="height: 38px" /></div>
           <div class="form-field"><label>页面背景底色</label><input v-model="state.theme.bg_color" type="color" class="input" style="height: 38px" /></div>
+          <div class="card-title" style="margin-top: 6px">底部 TabBar 导航文字（同步写入小程序 app.json）</div>
+          <div class="form-grid">
+            <div class="form-field"><label>第 1 项（首页）</label><input v-model="tabLabels[0]" class="input" /></div>
+            <div class="form-field"><label>第 2 项（预约）</label><input v-model="tabLabels[1]" class="input" /></div>
+            <div class="form-field"><label>第 3 项（会员）</label><input v-model="tabLabels[2]" class="input" /></div>
+            <div class="form-field"><label>第 4 项（券码）</label><input v-model="tabLabels[3]" class="input" /></div>
+          </div>
         </template>
 
         <template v-else>
@@ -398,6 +425,29 @@
             4. 真机预览无误后点击「上传」提审并关联视频号！
           </div>
         </template>
+      </div>
+    </div>
+
+    <!-- 手机扫码预览弹窗 -->
+    <div v-if="showQrModal" class="modal-mask" @click.self="showQrModal = false">
+      <div class="modal-box" style="max-width: 440px; text-align: center">
+        <div class="modal-header">
+          <h3>店铺实机扫码预览</h3>
+          <button class="btn btn-sm" @click="showQrModal = false">关闭</button>
+        </div>
+        <div class="stack" style="align-items: center; gap: 12px; padding: 10px 0">
+          <div class="field-hint">请先点击「发布上线」，然后用手机浏览器或微信扫下方二维码（或直接复制链接）查看当前已发布店铺：</div>
+          <img
+            :src="`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(customerShopUrl)}`"
+            alt="店铺预览二维码"
+            style="width: 200px; height: 200px; border: 1px solid var(--border-color); border-radius: 10px; padding: 6px; background: #fff"
+          />
+          <input :value="customerShopUrl" readonly class="input mono" style="text-align: center; font-size: 12px" />
+          <div class="row">
+            <button class="btn btn-primary btn-sm" @click="openCustomerPreview">直接在新标签打开</button>
+            <button class="btn btn-sm" @click="copyShopUrl">复制链接</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -463,9 +513,68 @@ const shopProducts = ref<any[]>([])
 const previewProduct = ref<any>(null)
 const stores = ref<any[]>([])
 const coupons = ref<any[]>([])
+const imageAssets = ref<any[]>([])
+const showQrModal = ref(false)
+const tabLabels = reactive(['首页', '预约', '会员', '我的券'])
 const saving = ref(false)
 const publishing = ref(false)
 const downloading = ref(false)
+
+const customerShopUrl = computed(() => `${window.location.origin}/#/c/group-buy/${state.merchant_id || session.user?.merchant_id || 1}`)
+
+function bannerBgStyle(slide: any) {
+  if (slide?.image_url) {
+    return {
+      backgroundImage: `linear-gradient(to top, rgba(0,0,0,0.62), rgba(0,0,0,0.18)), url(${slide.image_url})`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  return { background: slide?.bg || state.theme.primary_color }
+}
+
+function addBannerSlide(comp: any) {
+  if (!Array.isArray(comp.props.items)) comp.props.items = []
+  comp.props.items.push({
+    tag: '限时推荐',
+    title: '新客到店特惠套餐',
+    subtitle: '点击立即查看团购详情',
+    image_url: '',
+    bg: state.theme.primary_color,
+  })
+}
+
+function buildMiniappPayload() {
+  return {
+    ...state.miniapp,
+    tab_bar: [
+      { pagePath: 'pages/index/index', text: tabLabels[0] || '首页' },
+      { pagePath: 'pages/booking/booking', text: tabLabels[1] || '预约' },
+      { pagePath: 'pages/member/member', text: tabLabels[2] || '会员' },
+      { pagePath: 'pages/orders/orders', text: tabLabels[3] || '我的券' },
+    ],
+  }
+}
+
+async function copyShopUrl() {
+  try {
+    await navigator.clipboard.writeText(customerShopUrl.value)
+    pushToast('已复制店铺链接', 'success')
+  } catch {
+    pushToast('请手动复制输入框链接', 'info')
+  }
+}
+
+async function rollbackDraft() {
+  try {
+    const res = await api.post('/api/v1/merchant/shop-design/rollback', {})
+    Object.assign(state, res)
+    components.value = res?.draft_schema?.components || []
+    pushToast('已将草稿恢复为最近一次已发布版本', 'success')
+  } catch (e: any) {
+    pushToast(e.message || '恢复失败（可能尚未发布过版本）', 'error')
+  }
+}
 
 const visibleComponents = computed(() => components.value.filter((c) => c.visible !== false))
 const selectedComp = computed(() => components.value.find((c) => c.id === selectedId.value) || null)
@@ -516,7 +625,7 @@ async function saveDraft() {
     const res = await api.put('/api/v1/merchant/shop-design/draft', {
       shop_name: state.shop_name,
       theme: state.theme,
-      miniapp: state.miniapp,
+      miniapp: buildMiniappPayload(),
       draft_schema: { components: components.value },
     })
     Object.assign(state, res)
@@ -534,7 +643,7 @@ async function publishShop() {
     const res = await api.post('/api/v1/merchant/shop-design/publish', {
       shop_name: state.shop_name,
       theme: state.theme,
-      miniapp: state.miniapp,
+      miniapp: buildMiniappPayload(),
       draft_schema: { components: components.value },
     })
     Object.assign(state, res)
@@ -571,14 +680,20 @@ async function downloadMiniappZip() {
 
 async function loadAll() {
   try {
-    const [cfg, ps, st, pr, cp] = await Promise.all([
+    const [cfg, ps, st, pr, cp, asRes] = await Promise.all([
       api.get('/api/v1/merchant/shop-design/config'),
       api.get('/api/v1/merchant/shop-design/presets'),
       api.get('/api/v1/merchant/group-buy/stores').catch(() => []),
       api.get('/api/v1/merchant/group-buy/products').catch(() => []),
       api.get('/api/v1/merchant/group-buy/campaigns').catch(() => []),
+      api.get('/api/v1/merchant/assets', { page_size: 100 }).catch(() => []),
     ])
     Object.assign(state, cfg || {})
+    if (Array.isArray(cfg?.miniapp?.tab_bar) && cfg.miniapp.tab_bar.length === 4) {
+      cfg.miniapp.tab_bar.forEach((it: any, idx: number) => {
+        if (it?.text) tabLabels[idx] = it.text
+      })
+    }
     components.value = cfg?.draft_schema?.components || cfg?.published_schema?.components || []
     selectedId.value = components.value[0]?.id || ''
     presets.value = Array.isArray(ps) ? ps : ps?.items || []
@@ -586,6 +701,8 @@ async function loadAll() {
     shopProducts.value = Array.isArray(pr) ? pr : pr?.items || []
     const allCamps = Array.isArray(cp) ? cp : cp?.items || []
     coupons.value = allCamps.filter((c: any) => c.campaign_type === 'coupon')
+    const allAssets = Array.isArray(asRes) ? asRes : asRes?.items || []
+    imageAssets.value = allAssets.filter((a: any) => (a.asset_type || a.file_type) === 'image')
   } catch (e: any) {
     pushToast(e.message || '加载店铺装修失败', 'error')
   }

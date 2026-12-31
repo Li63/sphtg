@@ -155,17 +155,26 @@
       </div>
 
       <div class="card stack">
-        <div class="card-title">在售套餐列表</div>
+        <div class="card-title">在售套餐列表（支持一键上下架与查看 AI 详情图绑定状态）</div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>套餐</th><th>团购价</th><th>库存</th><th>适用门店</th><th>状态</th></tr></thead>
+            <thead><tr><th>套餐</th><th>团购价</th><th>库存</th><th>详情图</th><th>状态 / 操作</th></tr></thead>
             <tbody>
               <tr v-for="p in products" :key="p.id">
                 <td><strong>{{ p.title }}</strong><div class="field-hint">{{ p.content_desc }}</div></td>
                 <td class="mono">¥{{ fenToYuan(p.price_fen) }}</td>
                 <td class="mono">{{ p.stock }}</td>
-                <td>{{ (p.applicable_store_ids || []).map(storeName).join('、') || '全门店' }}</td>
-                <td><span class="badge badge-green">{{ p.status }}</span></td>
+                <td>
+                  <span class="badge" :class="(p.detail_images || []).length ? 'badge-green' : 'badge-gray'">
+                    {{ (p.detail_images || []).length ? `已绑 ${p.detail_images.length} 图` : '未绑图' }}
+                  </span>
+                </td>
+                <td>
+                  <div class="row" style="gap: 6px">
+                    <span class="badge" :class="p.status === 'on_sale' ? 'badge-green' : 'badge-gray'">{{ p.status === 'on_sale' ? '在售' : '下架' }}</span>
+                    <button class="btn btn-sm" @click="toggleProductStatus(p)">{{ p.status === 'on_sale' ? '下架' : '上架' }}</button>
+                  </div>
+                </td>
               </tr>
               <tr v-if="!products.length"><td colspan="5" class="empty-state">暂无团购套餐</td></tr>
             </tbody>
@@ -364,7 +373,22 @@
       </div>
 
       <div class="card stack">
-        <div class="card-title">分销佣金与退款冲回记录</div>
+        <div class="card-title">
+          <span>分销配置与佣金冲回记录</span>
+          <button class="btn btn-primary btn-sm" @click="saveDistConfig">保存分销设置</button>
+        </div>
+        <div class="row" style="flex-wrap: wrap; gap: 10px; background: var(--bg-subtle); padding: 10px; border-radius: 8px">
+          <label style="font-size: 12px; display: flex; align-items: center; gap: 4px">
+            <input type="checkbox" v-model="distCfg.enabled" /> 开启达人分销
+          </label>
+          <span class="field-hint">佣金比例(%)：</span>
+          <input v-model.number="distCfg.commission_rate_pct" type="number" min="1" max="50" class="input mono" style="width: 75px" />
+          <span class="field-hint">结算节点：</span>
+          <select v-model="distCfg.settle_node" class="select" style="width: 120px">
+            <option value="verified">核销后结算</option>
+            <option value="paid">付款后结算</option>
+          </select>
+        </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>关联订单号</th><th>推广人</th><th>佣金(元)</th><th>状态</th></tr></thead>
@@ -382,49 +406,100 @@
       </div>
     </div>
 
-    <!-- 8. 团购视频、POI 与小程序 -->
-    <div v-if="tab === 'content'" class="grid-2">
-      <div class="card stack">
-        <div class="card-title">团购视频制作（中段素材必选，片头/片尾可选，按算力计费）</div>
-        <div class="form-grid">
-          <div class="form-field full"><label>任务名称</label><input v-model="videoForm.task_name" class="input" placeholder="如：双人餐团购推广片" /></div>
-          <div class="form-field"><label>视频比例</label><select v-model="videoForm.aspect_ratio" class="select"><option value="9:16">9:16</option><option value="16:9">16:9</option></select></div>
-          <div class="form-field"><label>生成条数</label><input v-model.number="videoForm.quantity" type="number" min="1" max="5" class="input mono" /></div>
-          <div class="form-field full">
-            <label>中间主体素材（必选，来自素材中心）</label>
-            <div class="row">
-              <label v-for="a in videoAssets" :key="a.id" style="display:flex;gap:4px;font-weight:400;font-size:12px">
-                <input type="checkbox" :value="a.id" v-model="videoForm.middle_asset_ids" /> #{{ a.id }} {{ a.name }}
-              </label>
-              <span v-if="!videoAssets.length" class="field-hint">请先在素材中心上传视频或从矩阵生成视频</span>
+    <!-- 8. 团购视频、文案、POI 与一键发布 -->
+    <div v-if="tab === 'content'" class="stack">
+      <div class="grid-2">
+        <div class="card stack">
+          <div class="card-title">团购视频制作（中段素材必选，片头/片尾可选，按算力计费）</div>
+          <div class="form-grid">
+            <div class="form-field full"><label>任务名称</label><input v-model="videoForm.task_name" class="input" placeholder="如：双人餐团购推广片" /></div>
+            <div class="form-field"><label>视频比例</label><select v-model="videoForm.aspect_ratio" class="select"><option value="9:16">9:16</option><option value="16:9">16:9</option></select></div>
+            <div class="form-field"><label>生成条数</label><input v-model.number="videoForm.quantity" type="number" min="1" max="5" class="input mono" /></div>
+            <div class="form-field full">
+              <label>中间主体素材（必选，来自素材中心）</label>
+              <div class="row" style="flex-wrap: wrap">
+                <label v-for="a in videoAssets" :key="a.id" style="display:flex;gap:4px;font-weight:400;font-size:12px">
+                  <input type="checkbox" :value="a.id" v-model="videoForm.middle_asset_ids" /> #{{ a.id }} {{ a.name }}
+                </label>
+                <span v-if="!videoAssets.length" class="field-hint">请先在素材中心上传视频，或去「视频生成(模板库)」「视频剪辑」生成成片</span>
+              </div>
             </div>
+            <div class="form-field full"><label>口播文案（每行一条）</label><textarea v-model="videoForm.scripts_text" class="textarea" rows="2"></textarea></div>
           </div>
-          <div class="form-field full"><label>口播文案（每行一条）</label><textarea v-model="videoForm.scripts_text" class="textarea" rows="2"></textarea></div>
+          <button class="btn btn-primary btn-sm" @click="composeGroupBuyVideo">提交团购视频合成</button>
         </div>
-        <button class="btn btn-primary btn-sm" @click="composeGroupBuyVideo">提交团购视频合成</button>
+
+        <div class="card stack">
+          <div class="card-title">一键挂载团购套餐与门店 POI 发布</div>
+          <div class="form-grid">
+            <div class="form-field full"><label>发布标题</label><input v-model="gbPubForm.title" class="input" placeholder="如：周末必打卡双人手冲套餐限时68元" /></div>
+            <div class="form-field">
+              <label>选择视频素材</label>
+              <select v-model.number="gbPubForm.asset_id" class="select">
+                <option :value="0">请选择视频成片</option>
+                <option v-for="a in videoAssets" :key="a.id" :value="a.id">#{{ a.id }} {{ a.name }}</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>挂载门店 POI</label>
+              <select v-model.number="gbPubForm.poi_id" class="select">
+                <option v-for="p in pois" :key="p.id" :value="p.id">{{ p.poi_name }}</option>
+              </select>
+            </div>
+            <div class="form-field full">
+              <label>绑定团购套餐</label>
+              <select v-model.number="gbPubForm.product_id" class="select">
+                <option :value="0">仅挂门店 POI</option>
+                <option v-for="pr in products" :key="pr.id" :value="pr.id">{{ pr.title }} (¥{{ fenToYuan(pr.price_fen) }})</option>
+              </select>
+            </div>
+            <div class="form-field full"><label>视频配文</label><textarea v-model="gbPubForm.content" class="textarea" rows="2"></textarea></div>
+          </div>
+          <button class="btn btn-primary btn-sm" @click="submitGroupBuyPublishTask">提交团购挂载发布</button>
+        </div>
       </div>
 
-      <div class="card stack">
-        <div class="card-title">POI 挂载地址与小程序配置</div>
-        <div class="row">
-          <select v-model.number="poiForm.store_id" class="select" style="width: 150px">
-            <option v-for="s in stores" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
-          <input v-model="poiForm.poi_name" class="input" style="flex: 1" placeholder="挂载门店名称" />
-          <button class="btn btn-primary btn-sm" @click="createPoi">添加 POI</button>
+      <div class="grid-2">
+        <div class="card stack">
+          <div class="card-title">POI 挂载地址管理</div>
+          <div class="row">
+            <select v-model.number="poiForm.store_id" class="select" style="width: 150px">
+              <option v-for="s in stores" :key="s.id" :value="s.id">{{ s.name }}</option>
+            </select>
+            <input v-model="poiForm.poi_name" class="input" style="flex: 1" placeholder="挂载门店名称" />
+            <button class="btn btn-primary btn-sm" @click="createPoi">添加 POI</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>挂载名称</th><th>分类</th><th>地址</th></tr></thead>
+              <tbody>
+                <tr v-for="p in pois" :key="p.id">
+                  <td><strong>{{ p.poi_name }}</strong></td>
+                  <td>{{ p.category }}</td>
+                  <td>{{ p.address }}</td>
+                </tr>
+                <tr v-if="!pois.length"><td colspan="3" class="empty-state">暂无 POI 挂载地址</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>挂载名称</th><th>分类</th><th>地址</th></tr></thead>
-            <tbody>
-              <tr v-for="p in pois" :key="p.id">
-                <td><strong>{{ p.poi_name }}</strong></td>
-                <td>{{ p.category }}</td>
-                <td>{{ p.address }}</td>
-              </tr>
-              <tr v-if="!pois.length"><td colspan="3" class="empty-state">暂无 POI 挂载地址</td></tr>
-            </tbody>
-          </table>
+
+        <div class="card stack">
+          <div class="card-title">团购挂载发布记录（{{ publishTasks.length }} 条）</div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>发布任务号</th><th>标题</th><th>状态</th><th>时间</th></tr></thead>
+              <tbody>
+                <tr v-for="pt in publishTasks" :key="pt.id">
+                  <td class="mono">{{ pt.task_id }}</td>
+                  <td><strong>{{ pt.title }}</strong></td>
+                  <td><span class="badge badge-green">{{ pt.status }}</span></td>
+                  <td class="mono">{{ String(pt.created_at || '').slice(0, 19).replace('T', ' ') }}</td>
+                </tr>
+                <tr v-if="!publishTasks.length"><td colspan="4" class="empty-state">暂无团购发布记录</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -456,7 +531,10 @@ const memberLevels = ref<any[]>([])
 const campaigns = ref<any[]>([])
 const commissions = ref<any[]>([])
 const pois = ref<any[]>([])
+const publishTasks = ref<any[]>([])
 const assets = ref<any[]>([])
+const distCfg = reactive<any>({ enabled: true, commission_rate_pct: 10, settle_node: 'verified' })
+const gbPubForm = reactive({ title: '门店热销双人套餐推荐', asset_id: 0, poi_id: 0, product_id: 0, content: '到店扫码核销立享优惠，随时可退！' })
 
 const videoAssets = computed(() => assets.value.filter((a) => (a.asset_type || a.file_type) === 'video'))
 
@@ -658,9 +736,44 @@ async function loadOrders() {
   ordersTotal.value = od?.total ?? orders.value.length
 }
 
+async function toggleProductStatus(p: any) {
+  const nextStatus = p.status === 'on_sale' ? 'off_sale' : 'on_sale'
+  try {
+    await api.put(`/api/v1/merchant/group-buy/products/${p.id}`, { status: nextStatus })
+    pushToast(nextStatus === 'on_sale' ? '套餐已重新上架' : '套餐已下架', 'success')
+    await loadAll()
+  } catch (e: any) { pushToast(e.message || '修改状态失败', 'error') }
+}
+
+async function saveDistConfig() {
+  try {
+    await api.put('/api/v1/merchant/group-buy/distribution/config', {
+      enabled: Boolean(distCfg.enabled),
+      commission_rate_pct: Number(distCfg.commission_rate_pct || 10),
+      settle_node: distCfg.settle_node || 'verified',
+    })
+    pushToast('分销佣金配置已保存', 'success')
+  } catch (e: any) { pushToast(e.message || '保存分销配置失败', 'error') }
+}
+
+async function submitGroupBuyPublishTask() {
+  if (!gbPubForm.asset_id || !gbPubForm.poi_id) return pushToast('请选择视频素材与挂载 POI', 'warn')
+  try {
+    await api.post('/api/v1/merchant/group-buy/publish-tasks', {
+      poi_id: gbPubForm.poi_id,
+      product_id: gbPubForm.product_id || null,
+      asset_id: gbPubForm.asset_id,
+      title: gbPubForm.title,
+      content: gbPubForm.content,
+    }, { idempotencyKey: makeIdempotencyKey('gb_pub') })
+    pushToast('团购挂载发布任务已提交成功', 'success')
+    await loadAll()
+  } catch (e: any) { pushToast(e.message || '发布失败', 'error') }
+}
+
 async function loadAll() {
   try {
-    const [ov, st, vf, pr, od, bk, mb, lv, cp, cm, pi, asRes] = await Promise.all([
+    const [ov, st, vf, pr, od, bk, mb, lv, cp, cm, pi, ptRes, dcRes, asRes] = await Promise.all([
       api.get('/api/v1/merchant/group-buy/overview'),
       api.get('/api/v1/merchant/group-buy/stores'),
       api.get('/api/v1/merchant/group-buy/verifiers'),
@@ -672,6 +785,8 @@ async function loadAll() {
       api.get('/api/v1/merchant/group-buy/campaigns'),
       api.get('/api/v1/merchant/group-buy/distribution/commissions'),
       api.get('/api/v1/merchant/group-buy/pois'),
+      api.get('/api/v1/merchant/group-buy/publish-tasks').catch(() => []),
+      api.get('/api/v1/merchant/group-buy/distribution/config').catch(() => null),
       api.get('/api/v1/merchant/assets', { page_size: 100 }),
     ])
     overview.value = ov
@@ -686,7 +801,12 @@ async function loadAll() {
     campaigns.value = Array.isArray(cp) ? cp : cp?.items || []
     commissions.value = Array.isArray(cm) ? cm : cm?.items || []
     pois.value = Array.isArray(pi) ? pi : pi?.items || []
+    publishTasks.value = Array.isArray(ptRes) ? ptRes : ptRes?.items || []
+    if (dcRes) Object.assign(distCfg, dcRes)
     assets.value = Array.isArray(asRes) ? asRes : asRes?.items || []
+    if (!gbPubForm.poi_id && pois.value[0]) gbPubForm.poi_id = pois.value[0].id
+    if (!gbPubForm.product_id && products.value[0]) gbPubForm.product_id = products.value[0].id
+    if (!gbPubForm.asset_id && videoAssets.value[0]) gbPubForm.asset_id = videoAssets.value[0].id
     if (!voucherVerify.store_id && stores.value[0]) voucherVerify.store_id = stores.value[0].id
     if (!bookingVerify.store_id && stores.value[0]) bookingVerify.store_id = stores.value[0].id
     if (!bookingFormCreate.store_id && stores.value[0]) bookingFormCreate.store_id = stores.value[0].id

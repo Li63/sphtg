@@ -67,19 +67,20 @@ def run_text(db, user, row, app_code, spec_key, producer, serialize):
 
 
 def deliver(db, user, task, pending, producer, complete, *, provider="mock"):
-    """Reuse matrix's precharge receipt and failure recovery for a local demo file."""
+    """Reuse matrix's precharge receipt and failure recovery for all files of one creation."""
     def publish(final, current):
         merchant = final.get(Merchant, current.merchant_id)
         check_app(final, merchant, current.app_code)
-        asset_id = current.outputs[0]["asset_id"]
-        assets.reference(final, current.merchant_id, asset_id, "creative_output", current.task_id)
+        for output in current.outputs:
+            assets.reference(final, current.merchant_id, output["asset_id"], "creative_output", current.task_id)
         return complete(final, current)
 
     def files():
         result = producer()
-        if task.service_type == "video" and result[1] != "video":
-            raise ValueError("视频合成未得到视频文件")
-        yield result
+        outputs = result if isinstance(result, list) else [result]
+        if not outputs or (task.service_type == "video" and outputs[0][1] != "video"):
+            raise ValueError("未得到有效的创作文件")
+        yield from outputs
 
     return matrix.produce_media(db, user.merchant, task, pending, files, publish, provider)
 

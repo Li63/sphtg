@@ -1,5 +1,6 @@
 """Shared creative templates, curated by platform admins and readable by authorized merchants."""
-from typing import Literal, get_args
+import re
+from typing import Annotated, Literal, get_args
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
@@ -7,7 +8,7 @@ from sqlalchemy import JSON, ForeignKey, Text, inspect, or_, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .commerce import Id, Name, add, fields
-from .core import Base, check_app, fail
+from .core import Base, check_app, fail, stamp
 from .identity import DB
 
 router = APIRouter(prefix="/api/v1", tags=["创作模板库"])
@@ -53,6 +54,32 @@ class CatalogSeed(Base):
     version: Mapped[int] = mapped_column(primary_key=True)
 
 
+VariableText = Annotated[str, Field(max_length=2000)]
+VariableList = Annotated[list[VariableText], Field(max_length=20)]
+_SLOT = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]{0,63})\}")
+
+
+class VariablesInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    variables: dict[str, VariableText | int | float | VariableList] = Field(default_factory=dict, max_length=40)
+
+
+def render_prompt(variables: dict, template, *, prompt="", title=""):
+    """Interpolate simple named slots once. Never evaluate attributes, expressions or format strings."""
+    values = {key: "、".join(filter(None, value)) if isinstance(value, list) else str(value)
+              for key, value in variables.items()}
+    if any(len(value) > 2000 for value in values.values()):
+        fail(40001, "单个模板变量过长")
+    for field in template.variables_schema:
+        if field.get("required") and not values.get(field["key"], "").strip():
+            fail(40001, "请填写模板的必填变量")
+    script = _SLOT.sub(lambda match: values.get(match[1], ""), template.system_prompt)
+    rendered = "\n".join(filter(None, (script.strip(), prompt)))
+    if not rendered or len(rendered) > 20000:
+        fail(40001, "请检查模板内容及变量长度")
+    return rendered, " ".join([*values.values(), prompt, title]).strip()
+
+
 class Variable(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     key: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
@@ -84,7 +111,7 @@ class TemplateInput(BaseModel):
     def check_variables(cls, value):
         variables = [Variable.model_validate(item) for item in value]
         names = {v.key for v in variables}
-        if len(names) != len(variables) or "system_prompt" in names:
+        if len(names) != len(variables) or names & {"system_prompt", "rendered_prompt"}:
             raise ValueError("变量名重复或使用了保留字段")
         return [v.model_dump(exclude_unset=True) for v in variables]
 
@@ -151,6 +178,18 @@ def export_templates(db: DB, app_code: CreativeApp | Literal[""] | None = None):
     for item in items:
         del item["id"]
     return {"count": len(items), "items": items}
+
+
+@router.get("/admin/templates/export")
+def export_catalog(db: DB, app_code: CreativeApp | Literal[""] | None = None):
+    items = admin_templates(db, app_code)
+    return {"exported_at": stamp(), "count": len(items), "items": items}
+
+
+@router.post("/admin/templates/{id}/preview-prompt")
+def preview_prompt(id: int, body: VariablesInput, db: DB):
+    rendered, _ = render_prompt(body.variables, _get(db, id))
+    return {"template_id": id, "rendered_prompt": rendered}
 
 
 @router.put("/admin/templates/{id}")

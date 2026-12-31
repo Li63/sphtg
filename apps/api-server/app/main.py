@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from . import assets, billing, core, identity, live, matrix, organizations, overview
 from . import customer_public, group_buy, group_buy_content, group_buy_distribution, group_buy_members, nfc, offline, store_qr
-from . import creative, creative_catalog, digital_human, viral_clone
+from . import ai_providers, creative, creative_catalog, digital_human, viral_clone
 from . import group_buy_models, shop_design
 from . import crm, geo, geo_bridge, geo_embed, map_leads, merchant_settings, moments_ad
 from .api_schema import install_schema
@@ -38,7 +38,7 @@ CREATIVE_MEDIA = re.compile(
     r"/api/v1/merchant/(?:creative/[^/]+/creations|(?:digital-human/projects|viral-clone/studios)/[^/]+/(?:voice|render))"
 )
 CREATIVE_PATHS = ("/api/v1/merchant/creative/", "/api/v1/merchant/digital-human/",
-                  "/api/v1/merchant/viral-clone/", "/api/v1/admin/templates")
+                  "/api/v1/merchant/viral-clone/", "/api/v1/admin/templates", "/api/v1/admin/ai-providers")
 PUBLIC = {"/api/v1/health", "/api/v1/public/brand-config", "/api/v1/auth/login"}
 
 
@@ -54,6 +54,7 @@ def initialize():
         map_leads.migrate(db)
         group_buy_models.migrate(db)
         creative_catalog.migrate(db)
+        ai_providers.initialize(db)
         demo_shops = identity.bootstrap(db)
         if db.get(matrix.MatrixPolicy, 1) is None:
             matrix.seed(db)
@@ -113,6 +114,8 @@ POI_SEARCH = "/api/v1/merchant/map-leads/search-pois"
 
 
 def needs_writer(method, path):
+    if ai_providers.is_probe(path):
+        return False
     # Only the two lazy shop reads may initialize a row. A remote POI search must never hold
     # the global writer lock while awaiting geocoding and up to four pages from the vendor.
     return (path in SHOP_READS_WITH_INIT or
@@ -152,7 +155,7 @@ def prepare(request, db, path, write):
     request.state.db = db
     db.info["actor"] = user
     # Pure lookups must re-check current scope and must not persist credentials in receipts.
-    cacheable = write and path != POI_SEARCH and not path.endswith("/issue-code")
+    cacheable = write and not ai_providers.is_probe(path) and path != POI_SEARCH and not path.endswith("/issue-code")
     key = request.headers.get("x-idempotency-key", "").strip() if cacheable else ""
     if (not key and request.method == "POST" and path.endswith(REQUIRED)) or len(key) > 200:
         fail(40001, "请提供有效的 X-Idempotency-Key")
@@ -291,7 +294,7 @@ def create_app():
     for module in (identity, geo_bridge, geo_embed, organizations, overview, billing, assets, matrix, live,
                    group_buy, group_buy_members, shop_design,
                    group_buy_distribution, group_buy_content, store_qr, nfc, customer_public,
-                   digital_human, viral_clone, creative_catalog, creative,
+                   digital_human, viral_clone, creative_catalog, creative, ai_providers,
                    crm, map_leads, merchant_settings, moments_ad, geo):
         service.include_router(module.router)
     service.mount("/media", StaticFiles(directory=core.MEDIA), name="media")

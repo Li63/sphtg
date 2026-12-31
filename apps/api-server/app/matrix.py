@@ -95,6 +95,8 @@ class MashupIn(Form):
     clips: list[ClipIn] = Field(min_length=1)
     aspect_ratio: Literal["9:16", "16:9", "1:1"]
     bgm_asset_id: Id | None = None
+    bgm_style: Literal["none", "upbeat", "warm", "cinematic"] = "none"
+    subtitle_preset: Literal["modern", "warm", "tech_blue"] = "modern"
     output_count: int = Field(default=1, strict=True, ge=1, le=1)
 
 

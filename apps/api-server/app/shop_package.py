@@ -1,5 +1,6 @@
 """Export a tenant-specific WeChat project without writing to the source tree."""
 import json
+import re
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
@@ -57,7 +58,25 @@ def _files(root):
             yield source.relative_to(root).as_posix(), source
 
 
-def miniapp_zip(root, merchant_id, shop_name, miniapp):
+def _configure_app(manifest, shop_name, miniapp, theme):
+    if shop_name:
+        manifest.setdefault("window", {})["navigationBarTitleText"] = shop_name
+    tab_bar = manifest.get("tabBar")
+    if not tab_bar:
+        return
+    color = (theme or {}).get("primary_color") or miniapp.get("tab_selected_color")
+    if isinstance(color, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+        tab_bar["selectedColor"] = color
+
+    tabs = miniapp.get("tab_bar") or []
+    if 2 <= len(tabs) <= 5:
+        # Keep any existing icon paths attached to their respective pages after reordering.
+        existing = {tab["pagePath"]: tab for tab in tab_bar.get("list", [])}
+        if all(tab["pagePath"] in manifest["pages"] for tab in tabs):
+            tab_bar["list"] = [{**existing.get(tab["pagePath"], {}), **tab} for tab in tabs]
+
+
+def miniapp_zip(root, merchant_id, shop_name, miniapp, theme=None):
     app_id = miniapp["app_id"] or "wx_replace_with_your_appid"
     settings = {"MERCHANT_ID": merchant_id, "API_BASE_URL": miniapp["api_base_url"],
                 "SHOP_NAME": shop_name, "APP_ID": app_id}
@@ -70,23 +89,30 @@ def miniapp_zip(root, merchant_id, shop_name, miniapp):
     metadata.update(appid=app_id, projectname=shop_name)
     files.pop("config.js", None)
     files.pop("project.config.json", None)
-    return _stream(files, config, metadata)
+    if {"app.json", "app.js"} <= files.keys():
+        manifest = json.loads(files.pop("app.json").read_text("utf-8-sig"))
+        generated = {}
+    else:
+        files = {}
+        generated = _minimal_project()
+        manifest = json.loads(generated.pop("app.json"))
+    _configure_app(manifest, shop_name, miniapp, theme)
+    generated["app.json"] = json.dumps(manifest, ensure_ascii=False, indent=2)
+    generated["project.config.json"] = json.dumps(metadata, ensure_ascii=False, indent=2)
+    generated["config.js"] = config
+    return _stream(files, generated)
 
 
-def _stream(files, config, metadata):
+def _stream(files, generated):
     sink = _Chunks()
     with ZipFile(sink, "w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("project.config.json", json.dumps(metadata, ensure_ascii=False, indent=2))
-        archive.writestr("config.js", config)
-        yield from sink.drain()
-        if not {"app.json", "app.js"} <= files.keys():
-            for path, source in _minimal_project().items():
-                archive.writestr(path, source)
-        else:
-            for path, source in files.items():
-                with source.open("rb") as original, archive.open(path, "w") as entry:
-                    while chunk := original.read(64 * 1024):
-                        entry.write(chunk)
-                        yield from sink.drain()
-                yield from sink.drain()
+        for path, content in generated.items():
+            archive.writestr(path, content)
+            yield from sink.drain()
+        for path, source in files.items():
+            with source.open("rb") as original, archive.open(path, "w") as entry:
+                while chunk := original.read(64 * 1024):
+                    entry.write(chunk)
+                    yield from sink.drain()
+            yield from sink.drain()
     yield from sink.drain()

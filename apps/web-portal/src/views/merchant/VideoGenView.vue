@@ -49,7 +49,13 @@
     <div v-if="tab === 'create'" class="card stack">
       <div class="card-title">
         <span>{{ selectedTpl ? `模板出片：${selectedTpl.title}（已自动启用平台内置专家提示词）` : '自由创作视频' }}</span>
-        <button v-if="selectedTpl" class="btn btn-sm" @click="selectedTpl = null">切回自由创作</button>
+        <div class="row">
+          <select v-if="gbProducts.length" class="select" style="width: 220px" @change="fillFromGroupBuy(($event.target as HTMLSelectElement).value)">
+            <option value="">一键导入自家团购套餐信息</option>
+            <option v-for="p in gbProducts" :key="p.id" :value="String(p.id)">{{ p.title }} (¥{{ (p.price_fen / 100).toFixed(2) }})</option>
+          </select>
+          <button v-if="selectedTpl" class="btn btn-sm" @click="selectedTpl = null">切回自由创作</button>
+        </div>
       </div>
 
       <div class="form-grid">
@@ -113,11 +119,47 @@
               <td><span class="badge badge-blue">{{ c.mode === 'template' ? '模板出片' : '自由创作' }}</span></td>
               <td><span class="badge badge-green">{{ c.status }}</span></td>
               <td class="mono">{{ c.charged_points }}</td>
-              <td><a v-if="c.result_url" :href="c.result_url" target="_blank">播放 / 下载成片</a><span v-else>-</span></td>
+              <td>
+                <div class="row" style="gap: 6px; flex-wrap: wrap">
+                  <a v-if="c.result_url" :href="c.result_url" target="_blank" class="btn btn-sm">播放 / 下载</a>
+                  <button v-if="c.asset_id && pois.length" class="btn btn-sm btn-primary" @click="openPublishModal(c)">一键挂载团购发布</button>
+                  <button class="btn btn-sm" @click="router.push('/merchant/matrix')">去视频剪辑台</button>
+                </div>
+              </td>
             </tr>
             <tr v-if="!creations.length"><td colspan="6" class="empty-state">暂无视频记录，请先挑选一个模板生成</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <div v-if="pubTarget" class="modal-mask" @click.self="pubTarget = null">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3>一键挂载团购套餐与门店 POI 发布</h3>
+          <button class="btn btn-sm" @click="pubTarget = null">关闭</button>
+        </div>
+        <div class="form-grid">
+          <div class="form-field full"><label>发布标题</label><input v-model="pubForm.title" class="input" /></div>
+          <div class="form-field">
+            <label>挂载门店 POI</label>
+            <select v-model.number="pubForm.poi_id" class="select">
+              <option v-for="p in pois" :key="p.id" :value="p.id">{{ p.poi_name }}</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label>关联团购套餐</label>
+            <select v-model.number="pubForm.product_id" class="select">
+              <option :value="0">仅挂门店 POI</option>
+              <option v-for="pr in gbProducts" :key="pr.id" :value="pr.id">{{ pr.title }} (¥{{ (pr.price_fen / 100).toFixed(2) }})</option>
+            </select>
+          </div>
+          <div class="form-field full"><label>视频配文</label><textarea v-model="pubForm.content" class="textarea" rows="2"></textarea></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" @click="pubTarget = null">取消</button>
+          <button class="btn btn-primary" @click="submitGroupBuyPublish">确认提交团购发布</button>
+        </div>
       </div>
     </div>
   </div>
@@ -134,6 +176,11 @@ const tab = ref<'templates' | 'create' | 'mine'>('templates')
 const templates = ref<any[]>([])
 const creations = ref<any[]>([])
 const assets = ref<any[]>([])
+const gbProducts = ref<any[]>([])
+const pois = ref<any[]>([])
+const stores = ref<any[]>([])
+const pubTarget = ref<any>(null)
+const pubForm = reactive({ title: '', poi_id: 0, product_id: 0, content: '' })
 const tplSearch = ref('')
 const tplCategory = ref('')
 const selectedTpl = ref<any>(null)
@@ -198,16 +245,60 @@ async function submitVideo() {
   }
 }
 
+function fillFromGroupBuy(idStr: string) {
+  const p = gbProducts.value.find((x) => String(x.id) === idStr)
+  if (!p) return
+  const storeName = stores.value[0]?.name || '本店'
+  form.title = `${p.title} · 视频号团购推广`
+  form.variables.store_name = storeName
+  form.variables.product_title = p.title
+  form.variables.price = `${(p.price_fen / 100).toFixed(2)}元`
+  form.variables.selling_points = p.content_desc || p.usage_rules || '限时特惠，随时可退'
+  form.prompt = `${storeName}推出${p.title}，团购价${(p.price_fen / 100).toFixed(2)}元，${p.content_desc || ''}`
+  pushToast(`已自动填好团购套餐「${p.title}」全部变量`, 'success')
+}
+
+function openPublishModal(c: any) {
+  pubTarget.value = c
+  pubForm.title = c.title
+  pubForm.poi_id = pois.value[0]?.id || 0
+  pubForm.product_id = gbProducts.value[0]?.id || 0
+  pubForm.content = `${c.title}，点击左下角门店定位立即抢购！`
+}
+
+async function submitGroupBuyPublish() {
+  if (!pubTarget.value || !pubForm.poi_id) return pushToast('请选择挂载门店 POI', 'warn')
+  try {
+    await api.post('/api/v1/merchant/group-buy/publish-tasks', {
+      poi_id: pubForm.poi_id,
+      product_id: pubForm.product_id || null,
+      asset_id: pubTarget.value.asset_id,
+      title: pubForm.title,
+      content: pubForm.content,
+    }, { idempotencyKey: makeIdempotencyKey('vgen_gb_pub') })
+    pubTarget.value = null
+    pushToast('已提交团购挂载发布任务！可在「视频号团购 → 团购视频与发布」查看记录', 'success')
+  } catch (e: any) {
+    pushToast(e.message || '提交发布失败', 'error')
+  }
+}
+
 async function loadAll() {
   try {
-    const [tpls, crs, asRes] = await Promise.all([
+    const [tpls, crs, asRes, prodRes, poiRes, stRes] = await Promise.all([
       api.get('/api/v1/merchant/creative/video_gen/templates'),
       api.get('/api/v1/merchant/creative/video_gen/creations'),
       api.get('/api/v1/merchant/assets', { page_size: 100 }),
+      api.get('/api/v1/merchant/group-buy/products').catch(() => []),
+      api.get('/api/v1/merchant/group-buy/pois').catch(() => []),
+      api.get('/api/v1/merchant/group-buy/stores').catch(() => []),
     ])
     templates.value = Array.isArray(tpls) ? tpls : tpls?.items || []
     creations.value = Array.isArray(crs) ? crs : crs?.items || []
     assets.value = Array.isArray(asRes) ? asRes : asRes?.items || []
+    gbProducts.value = Array.isArray(prodRes) ? prodRes : prodRes?.items || []
+    pois.value = Array.isArray(poiRes) ? poiRes : poiRes?.items || []
+    stores.value = Array.isArray(stRes) ? stRes : stRes?.items || []
   } catch (e: any) {
     pushToast(e.message || '加载视频模板库失败', 'error')
   }

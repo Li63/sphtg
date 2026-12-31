@@ -9,7 +9,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import JSON, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column
 
-from . import group_buy
+from . import assets, group_buy
 from .commerce import Name, add, fields, masked
 from .core import Base, Merchant, check_app, fail, stamp
 from .group_buy_members import Campaign
@@ -38,11 +38,27 @@ class ShopDesign(Base):
     published_at: Mapped[str]
 
 
+class TabItem(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    pagePath: str = Field(max_length=200, pattern=r"^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$")
+    text: Name
+
+
 class MiniappInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     app_id: str = Field(default="", max_length=128)
     api_base_url: str = Field(default="http://127.0.0.1:8000", max_length=2048)
     nav_title: str = Field(default="", max_length=200)
+
+    tab_bar: list[TabItem] | None = Field(default=None, min_length=2, max_length=5)
+    tab_selected_color: str | None = Field(default=None, pattern=r"^#[a-fA-F0-9]{6}$")
+
+    @field_validator("tab_bar")
+    @classmethod
+    def unique_tabs(cls, tabs):
+        if tabs and len({tab.pagePath for tab in tabs}) != len(tabs):
+            raise ValueError("底部导航页面不能重复")
+        return tabs
 
     @field_validator("api_base_url")
     @classmethod
@@ -65,6 +81,24 @@ class Layout(BaseModel):
         for block in blocks:
             if not isinstance(block.get("type"), str) or not isinstance(block.get("props", {}), dict):
                 raise ValueError("积木类型或配置格式错误")
+            if block["type"] != "banner":
+                continue
+            slides = block.get("props", {}).get("items", [])
+            if not isinstance(slides, list) or not all(isinstance(slide, dict) for slide in slides):
+                raise ValueError("请使用轮播图列表")
+            for slide in slides:
+                url = slide.get("image_url")
+                if url is None or url == "":
+                    continue
+                if not isinstance(url, str) or len(url) > 4096:
+                    raise ValueError("轮播图片地址无效")
+                parsed = urlsplit(url)
+                if url.startswith("/media/"):
+                    # Persist the canonical local path, never a browser's expiring signature.
+                    slide["image_url"] = parsed.path
+                elif not (parsed.scheme in ("http", "https") and parsed.hostname or
+                          url.startswith("/") and not url.startswith(("//", "/\\"))):
+                    raise ValueError("轮播图片需使用站内路径或 HTTP(S) 地址")
         return blocks
 
 
@@ -80,14 +114,15 @@ class DesignInput(BaseModel):
     @classmethod
     def inline_layout(cls, value):
         if isinstance(value, dict) and "components" in value and "draft_schema" not in value:
-            return {"draft_schema": value}
+            meta = {key: value[key] for key in ("shop_name", "theme", "miniapp") if key in value}
+            return {**meta, "draft_schema": {k: v for k, v in value.items() if k not in meta}}
         return value
 
 
 def _initial(merchant):
     style = default_preset(merchant)
     schema = {"components": style["components"], "tab_bar": style["tab_bar"]}
-    miniapp = MiniappInput(nav_title=merchant.name[:200]).model_dump()
+    miniapp = MiniappInput(nav_title=merchant.name[:200]).model_dump(exclude_none=True)
     meta = {"shop_name": merchant.name, "theme": style["theme"], "miniapp": miniapp}
     return ShopDesign(merchant_id=merchant.id, **meta, draft_schema=schema, published_schema=deepcopy(schema),
                       published_meta=deepcopy(meta), version=1, published_at=stamp())
@@ -113,6 +148,30 @@ def _edit(row, body):
         row.draft_schema = body.draft_schema.model_dump(exclude_unset=True)
 
 
+def _save(db, row):
+    # Retain images used by either version until both draft and published views release them.
+    paths = set()
+    for schema in (row.draft_schema, row.published_schema):
+        for block in (schema or {}).get("components", []):
+            if block["type"] != "banner":
+                continue
+            for slide in block.get("props", {}).get("items") or []:
+                url = slide.get("image_url") if isinstance(slide, dict) else None
+                if isinstance(url, str) and url.startswith("/media/"):
+                    paths.add(urlsplit(url).path)
+    mid = row.merchant_id
+    assets.unreference(db, mid, "shop_design", mid)
+    if paths:
+        images = list(db.scalars(select(assets.Asset).filter_by(merchant_id=mid, media_type="image")
+                                 .where(assets.Asset.url.in_(paths))))
+        if len(images) != len(paths):
+            fail(40004, "轮播图片素材不存在")
+        for image in images:
+            assets.check_product_access(db, db.info["actor"], image.id)
+            assets.reference(db, mid, image.id, "shop_design", mid)
+    return _config(row)
+
+
 @router.get(DESIGN + "/config")
 def config(db: DB, user: Principal):
     return _config(_current(db, user.merchant))
@@ -132,7 +191,7 @@ def presets(user: Principal):
 def draft(body: DesignInput, db: DB, user: Principal):
     row = _current(db, user.merchant)
     _edit(row, body)
-    return _config(row)
+    return _save(db, row)
 
 
 @router.post(DESIGN + "/publish")
@@ -144,14 +203,23 @@ def publish(db: DB, user: Principal, body: DesignInput | None = None):
     row.published_meta = {"shop_name": row.shop_name, "theme": deepcopy(row.theme), "miniapp": deepcopy(row.miniapp)}
     row.version += 1
     row.published_at = stamp()
-    return _config(row)
+    return _save(db, row)
+
+
+@router.post(DESIGN + "/rollback")
+def rollback(db: DB, user: Principal):
+    row = _current(db, user.merchant)
+    if not row.published_schema:
+        fail(40001, "暂无已发布的店铺装修")
+    row.draft_schema = deepcopy(row.published_schema)
+    return _save(db, row)
 
 
 @router.get(DESIGN + "/miniapp-package.zip", response_class=StreamingResponse)
 def package(db: DB, user: Principal):
     row = _current(db, user.merchant)
     name = f"laike-miniapp-merchant-{row.merchant_id}.zip"
-    stream = miniapp_zip(MINIAPP_ROOT, row.merchant_id, row.shop_name, row.miniapp)
+    stream = miniapp_zip(MINIAPP_ROOT, row.merchant_id, row.shop_name, row.miniapp, row.theme)
     return StreamingResponse(stream, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store"})
 

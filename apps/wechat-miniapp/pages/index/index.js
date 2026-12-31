@@ -32,7 +32,21 @@ Page({
         price_yuan: ((p.price_fen || 0) / 100).toFixed(2),
         orig_yuan: p.original_price_fen ? (p.original_price_fen / 100).toFixed(2) : ''
       }))
-      const components = (data.schema && data.schema.components) || []
+      const components = ((data.schema && data.schema.components) || []).map((c) => {
+        if (c.type === 'banner' && c.props && Array.isArray(c.props.items)) {
+          return {
+            ...c,
+            props: {
+              ...c.props,
+              items: c.props.items.map((it) => ({
+                ...it,
+                image_url: api.resolveUrl(it.image_url)
+              }))
+            }
+          }
+        }
+        return c
+      })
       if (data.shop_name) {
         wx.setNavigationBarTitle({ title: data.shop_name })
       }

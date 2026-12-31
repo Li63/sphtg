@@ -119,7 +119,7 @@ def _ref_uri(path):
     return "data:" + mime + ";base64," + b64encode(path.read_bytes()).decode()
 
 
-def bailian(client, config, data, refs):
+def bailian_base_url(config):
     region = config.get("region") or "cn-beijing"
     workspace = config.get("workspace_id")
     hosts = {"cn-beijing": "dashscope.aliyuncs.com", "ap-southeast-1": "dashscope-intl.aliyuncs.com",
@@ -130,7 +130,11 @@ def bailian(client, config, data, refs):
         host = f"{workspace}.{region}.maas.aliyuncs.com"
     else:
         host = hosts[region]
-    base = f"https://{host}/api/v1"
+    return f"https://{host}/api/v1"
+
+
+def bailian(client, config, data, refs):
+    base = bailian_base_url(config)
     headers = {"Authorization": "Bearer " + config["api_key"]}
     width, height = dimensions(data)
     params = {"size": f"{width}*{height}"}
