@@ -3,7 +3,7 @@ import os
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import Field
 from sqlalchemy import JSON, ForeignKey, func, inspect, select, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -109,6 +109,23 @@ def search_pois(body: Search, db: DB, who: Principal):
     return {"mode": mode, "message": message, "shape": body.shape,
             "center": {"lng": center[0], "lat": center[1]}, "items": items, "total_pois": len(items),
             "valid_mobile_count": len(phones) - len(excluded), "excluded_opt_out_count": len(excluded)}
+
+
+@router.get("/suggest")
+def suggest_places(db: DB, who: Principal, keyword: str = Query(min_length=1, max_length=120),
+                   city: str = Query(default="", max_length=120)):
+    check_app(db, who.merchant, "map_leads")
+    keyword, city = keyword.strip(), city.strip()
+    if not keyword:
+        fail(40001, "请输入目标地点")
+    row = db.get(MerchantSettings, who.merchant_id)
+    key = row.server_key if row and row.provider == "amap" else ""
+    if key and os.getenv("LAIKE_OFFLINE") != "1":
+        db.rollback()
+        items = amap.suggest(keyword, city, key)
+        check_app(db, who.merchant, "map_leads")
+        return {"mode": "amap_live", "items": items}
+    return {"mode": "demo", "items": amap.demo_suggestions(keyword, city)}
 
 
 def phone_summary(row, withdrawn):

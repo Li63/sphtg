@@ -21,6 +21,7 @@ export interface BrandConfig {
   login_logo_url: string
   favicon_url: string
   login_banner_url: string
+  login_image_url?: string
   login_bg_url: string
   bg_opacity: number
   portal_hint?: string

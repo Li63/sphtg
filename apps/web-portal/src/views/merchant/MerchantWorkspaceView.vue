@@ -39,9 +39,10 @@
         <div class="stat-sub">{{ usedMb }} / {{ ws.storage_limit_mb ?? 0 }} MB（视频 {{ ws.asset_counts?.video ?? 0 }} · 图 {{ ws.asset_counts?.image ?? 0 }} · 音 {{ ws.asset_counts?.audio ?? 0 }}）</div>
       </div>
       <div class="stat-card" style="cursor: pointer" @click="router.push('/merchant/matrix')">
-        <div class="stat-label">视频矩阵与一键发布</div>
+        <div class="stat-label">视频矩阵与发布演示</div>
         <div class="stat-value mono">{{ dash.matrix_account_count ?? 0 }} <span style="font-size: 13px; font-weight: 500">个账号</span></div>
-        <div class="stat-sub">Cookie 就绪 {{ dash.matrix_cookie_ready_count ?? 0 }} · 累计发布 <strong>{{ dash.matrix_publish_count ?? 0 }}</strong> 次</div>
+        <div class="stat-sub">已保存登录态 {{ dash.matrix_cookie_ready_count ?? 0 }} 个 · 发布记录共 <strong>{{ dash.matrix_publish_count ?? 0 }}</strong> 条</div>
+        <div class="stat-sub">模拟完成 {{ dash.matrix_demo_count ?? '—' }} 条，未外发 · 排队 {{ dash.matrix_queued_count ?? '—' }} 条，尚未执行</div>
       </div>
       <div class="stat-card" style="cursor: pointer" @click="router.push('/merchant/group-buy')">
         <div class="stat-label">视频号团购经营</div>
@@ -54,7 +55,7 @@
     <div class="card stack" style="gap: 10px; border-left: 4px solid var(--brand-red)">
       <div class="row" style="justify-content: space-between">
         <div>
-          <strong style="font-size: 15px">🧭 老板今日经营导航（按这 5 步走，引流到团购核销全闭环）</strong>
+          <strong style="font-size: 15px">🧭 老板今日经营导航</strong>
           <div class="field-hint">绿色代表已就绪，点击任意一步即可直达对应操作台</div>
         </div>
         <button v-if="!ws.onboarding_completed" class="btn btn-sm" @click="completeOnboarding">标记新手引导完成</button>
@@ -115,10 +116,10 @@
         <!-- 最近创作任务与发布动态 -->
         <div class="card stack">
           <div class="card-title">
-            <span>最近成片任务与一键发布动态</span>
+            <span>最近成片任务与发布记录</span>
             <div class="row" style="gap: 6px">
               <button class="btn btn-sm" @click="router.push('/merchant/tasks')">全部任务</button>
-              <button class="btn btn-sm" @click="router.push('/merchant/matrix')">发布记录</button>
+              <button class="btn btn-sm" @click="router.push('/merchant/matrix?tab=records')">发布记录</button>
             </div>
           </div>
           <div class="table-wrap">
@@ -132,8 +133,8 @@
                   <td class="field-hint mono">{{ String(t.created_at || '').slice(5, 16).replace('T', ' ') }}</td>
                 </tr>
                 <tr v-for="p in (dash.recent_publishes || []).slice(0, 3)" :key="'pub_' + p.id">
-                  <td><span class="badge badge-red">发布</span> <strong>{{ p.title }}</strong></td>
-                  <td><span class="badge badge-green">{{ p.status }}</span></td>
+                  <td><span class="badge badge-gray">矩阵</span> <strong>{{ p.title }}</strong></td>
+                  <td><span class="badge" :class="publishStatus(p).badge">{{ publishStatus(p).label }}</span></td>
                   <td class="field-hint">{{ p.account_name || p.platform }}</td>
                   <td class="field-hint mono">{{ String(p.created_at || '').slice(5, 16).replace('T', ' ') }}</td>
                 </tr>
@@ -176,8 +177,8 @@
           </button>
           <button class="quick-tile" @click="router.push('/merchant/matrix')">
             <span class="qt-ico">📡</span>
-            <strong>视频矩阵与发布</strong>
-            <span class="field-hint">账号 Cookie · 混剪 · 群发</span>
+            <strong>视频矩阵与发布演示</strong>
+            <span class="field-hint">账号管理 · 混剪 · 模拟发布</span>
           </button>
           <button class="quick-tile" @click="router.push('/merchant/group-buy')">
             <span class="qt-ico">🎟️</span>
@@ -211,9 +212,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/api/client'
+import { publishStatus } from '@/components/matrixPublishStatus'
 import { pushToast, refreshMerchantSummary, session } from '@/store/session'
 
 const router = useRouter()
@@ -246,14 +248,17 @@ const bestImagePath = computed(() => {
 
 const checklist = computed(() => {
   if (Array.isArray(dash.value.action_checklist) && dash.value.action_checklist.length) {
-    return dash.value.action_checklist
+    return dash.value.action_checklist.map((item: any) => {
+      if (item.key !== 'quick_publish' || dash.value.matrix_demo_count != null) return item
+      return { ...item, title: '演练一键发布', metric: '模拟和排队均未外发' }
+    })
   }
   return [
     { key: 'shop_design', title: '搭建并发布团购小程序', done: false, metric: '进入 4 Tab 装修预览', path: '/merchant/shop-design' },
     { key: 'group_buy_products', title: '上架团购套餐与 POI 挂载', done: false, metric: '管理在售套餐与链接', path: '/merchant/group-buy' },
     { key: 'content_assets', title: '生成爆款图文或短视频', done: (ws.value?.asset_total_count || 0) > 0, metric: `素材库 ${ws.value?.asset_total_count || 0} 个文件`, path: bestVideoPath.value },
     { key: 'matrix_accounts', title: '绑定自媒体账号与登录态', done: false, metric: '视频号/抖音/小红书', path: '/merchant/matrix' },
-    { key: 'quick_publish', title: '一键发布成片引流获客', done: false, metric: '平台内一键发布', path: '/merchant/matrix' },
+    { key: 'quick_publish', title: '演练一键发布', done: false, metric: '模拟和排队均未外发', path: '/merchant/matrix' },
   ]
 })
 
@@ -314,12 +319,16 @@ function enterApp(code: string) {
   router.push(APP_ROUTES[code] || '/merchant/workspace')
 }
 
+let workspaceRequest = 0
 async function loadWorkspace() {
+  const request = ++workspaceRequest
   try {
-    ws.value = await api.get('/api/v1/merchant/workspace', { range: trendRange.value })
+    const data = await api.get('/api/v1/merchant/workspace', { range: trendRange.value })
+    if (request !== workspaceRequest) return
+    ws.value = data
     session.merchantSummary = ws.value
   } catch (e: any) {
-    pushToast(e.message || '加载老板工作台失败', 'error')
+    if (request === workspaceRequest) pushToast(e.message || '加载老板工作台失败', 'error')
   }
 }
 
@@ -333,7 +342,12 @@ async function completeOnboarding() {
   }
 }
 
-onMounted(loadWorkspace)
+watch([() => session.user?.id, () => session.user?.merchant_id], () => {
+  ws.value = null
+  workspaceRequest++
+  if (session.user?.role === 'merchant') loadWorkspace()
+}, { immediate: true })
+onBeforeUnmount(() => { workspaceRequest++ })
 </script>
 
 <style scoped>

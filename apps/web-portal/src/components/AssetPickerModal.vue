@@ -1,0 +1,36 @@
+<template>
+  <Teleport to="body"><div v-if="open" class="asset-picker-mask" @click.self="emit('close')" @keydown.esc="emit('close')">
+    <section ref="panel" class="asset-picker" role="dialog" aria-modal="true" aria-label="选择创作图片" tabindex="-1" @keydown.tab="trapFocus">
+      <header><div><h3>选择创作图片</h3><p>本地上传或使用素材中心的图片，顺序即生成时的引用顺序。</p></div><button class="btn" aria-label="关闭图片选择" @click="emit('close')">×</button></header>
+      <div class="picker-tools"><label class="btn btn-primary upload-label">{{ uploading ? '上传中…' : '＋ 本地上传' }}<input type="file" accept="image/png,image/jpeg,image/webp" multiple :disabled="uploading" @change="upload" /></label><input v-model="search" class="input" aria-label="搜索图片" placeholder="搜索素材名称" /><span>{{ selectedIds.length }} / {{ max }}</span></div>
+      <p v-if="error" role="alert" class="picker-error">{{ error }}</p>
+      <ol class="selection-order"><li v-for="(id,index) in selectedIds" :key="id"><img v-if="assetById(id)?.url" :src="assetById(id)?.url" alt="" /><span>{{ mode === 'first_last_frame' ? (index === 0 ? '首帧' : '尾帧') : index + 1 }} · {{ assetById(id)?.name || `素材 #${id}` }}</span><button class="btn btn-sm" :disabled="index===0" aria-label="向前移动" @click="move(index,-1)">←</button><button class="btn btn-sm" :disabled="index===selectedIds.length-1" aria-label="向后移动" @click="move(index,1)">→</button><button class="btn btn-sm" aria-label="移除图片" @click="toggle({id})">×</button></li></ol>
+      <button v-if="mode==='first_last_frame' && selectedIds.length===2" class="btn btn-sm" @click="swap">⇄ 互换首尾帧</button>
+      <div class="picker-grid" :aria-busy="loading"><button v-for="item in filtered" :key="item.id" class="picker-image" :class="{chosen:selectedIds.includes(item.id)}" :aria-pressed="selectedIds.includes(item.id)" @click="toggle(item)"><img :src="item.url" :alt="item.name" loading="lazy" /><span>{{ item.name }}</span><b v-if="selectedIds.includes(item.id)">{{ selectedIds.indexOf(item.id)+1 }}</b></button><p v-if="!loading && !filtered.length">暂无图片，可直接上传商品或门店实拍图。</p></div>
+      <footer><button class="btn" @click="load">刷新素材</button><button class="btn btn-primary" :disabled="uploading" @click="confirm">使用选中的 {{ selectedIds.length }} 张图片</button></footer>
+    </section>
+  </div></Teleport>
+</template>
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { api } from '@/api/client'
+const props = defineProps<{open:boolean; selected:number[]; max:number; mode?:string}>()
+const emit = defineEmits(['close','select','uploaded'])
+const selectedIds = ref<number[]>([...(props.selected || [])]), items = ref<any[]>([]), search = ref('')
+const error = ref(''), loading = ref(false), uploading = ref(false), panel = ref<HTMLElement|null>(null)
+let previousFocus: HTMLElement|null = null, revision = 0
+const filtered = computed(()=>items.value.filter(item=>String(item.name).includes(search.value)))
+const assetById = (id:number)=>items.value.find(item=>item.id===id)
+function toggle(item:{id:number}) { const i=selectedIds.value.indexOf(item.id); if(i>=0) selectedIds.value.splice(i,1); else if(selectedIds.value.length<props.max) selectedIds.value.push(item.id); else error.value=`最多选择 ${props.max} 张图片，请先移除或替换已选图片` }
+function move(index:number,offset:number) { const target=index+offset; if(target<0 || target>=selectedIds.value.length) return; const values=[...selectedIds.value]; [values[index],values[target]]=[values[target],values[index]];selectedIds.value=values }
+function swap() { if(selectedIds.value.length===2) selectedIds.value=[selectedIds.value[1],selectedIds.value[0]] }
+function confirm() { emit('select',[...selectedIds.value]);emit('close') }
+async function load() { const current=++revision;loading.value=true;try { const result=await api.get('/api/v1/merchant/assets',{media_type:'image',page_size:100});if(current===revision) items.value=Array.isArray(result)?result:result.items||[] } catch(e:any){error.value=e.message||'素材读取失败'} finally{if(current===revision) loading.value=false} }
+async function upload(event:Event) { const input=event.target as HTMLInputElement;uploading.value=true;error.value='';try { for(const file of Array.from(input.files||[])) {if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>24*1024*1024) throw new Error('请上传 24 MiB 以内的 PNG、JPEG 或 WebP 图片');const fd=new FormData();fd.append('file',file);const item=await api.post('/api/v1/merchant/assets/upload',fd,{isFormData:true});if(selectedIds.value.length<props.max) selectedIds.value.push(item.id);emit('uploaded',item)} await load() } catch(e:any){error.value=e.message||'上传失败，已保留选中图片'} finally{uploading.value=false;input.value=''} }
+function trapFocus(event:KeyboardEvent){const nodes=panel.value?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),[tabindex="0"]');if(!nodes?.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}}
+watch(()=>props.open,async value=>{if(value){selectedIds.value=[...(props.selected||[])];error.value='';previousFocus=document.activeElement as HTMLElement;void load();await nextTick();panel.value?.focus()}else previousFocus?.focus()})
+onBeforeUnmount(()=>{revision++;previousFocus?.focus()})
+</script>
+<style scoped>
+.asset-picker-mask{position:fixed;inset:0;background:#23192170;z-index:240;display:grid;place-items:center;padding:20px}.asset-picker{background:white;border-radius:20px;width:min(880px,100%);max-height:90dvh;overflow:auto;padding:24px;color:#30252b}.asset-picker header,.picker-tools,.asset-picker footer{display:flex;align-items:center;gap:12px;justify-content:space-between}.asset-picker header p{font-size:13px;color:#675960;margin:8px 0 20px}.asset-picker h3{margin:0}.picker-tools{flex-wrap:wrap}.picker-tools .input{flex:1;min-width:140px}.upload-label{position:relative;overflow:hidden}.upload-label input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin:20px 0}.picker-image{position:relative;border:2px solid #e9e3e6;border-radius:12px;padding:6px;background:white;cursor:pointer;min-width:0}.picker-image img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}.picker-image span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.picker-image.chosen{border-color:#bd305b}.picker-image b{position:absolute;right:10px;top:10px;background:#bd305b;color:white;border-radius:50%;padding:3px 8px}.selection-order{list-style:none;padding:0;display:flex;gap:8px;flex-wrap:wrap}.selection-order li{display:flex;gap:6px;align-items:center;border:1px solid #e5dce0;border-radius:10px;padding:6px;max-width:100%}.selection-order img{width:38px;height:38px;object-fit:cover;border-radius:6px}.selection-order span{font-size:12px;overflow-wrap:anywhere}.picker-error{color:#9f2345}.asset-picker footer{border-top:1px solid #eee;padding-top:16px;flex-wrap:wrap}@media(max-width:540px){.asset-picker-mask{padding:8px}.asset-picker{padding:16px}.selection-order li{flex-wrap:wrap}}
+</style>

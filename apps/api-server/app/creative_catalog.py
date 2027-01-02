@@ -59,6 +59,14 @@ _DEFAULT_SHOWCASE = (
      "title": "午后手冲咖啡 · 团购爆款短片", "media_type": "video",
      "cover_url": "/showcase/covers/tea.jpg", "media_url": "/showcase/cases/video_gen_demo.mp4",
      "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
+    {"id": "case_digital_human", "app_code": "digital_human", "category": "品牌口播",
+     "title": "数字人品牌讲解 · 门店服务介绍", "media_type": "video",
+     "cover_url": "/showcase/covers/local.jpg", "media_url": "/showcase/cases/digital_human_demo.mp4",
+     "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
+    {"id": "case_viral_clone", "app_code": "viral_clone", "category": "本地生活",
+     "title": "本地生活爆款创意 · 门店推广短片", "media_type": "video",
+     "cover_url": "/showcase/covers/promo.jpg", "media_url": "/showcase/cases/viral_clone_demo.mp4",
+     "prompt_hint": "点击直接一键做同款", "provider_label": "默认精选案例"},
 )
 
 
@@ -134,6 +142,9 @@ class VariablesInput(BaseModel):
     variables: dict[str, VariableText | int | float | VariableList] = Field(default_factory=dict, max_length=40)
 
 
+from .creative_speech import preprocess_spoken_text, normalize_dialogue, NO_TEXT
+
+
 def render_prompt(variables: dict, template, *, prompt="", title=""):
     """Interpolate simple named slots once. Never evaluate attributes, expressions or format strings."""
     values = {key: "、".join(filter(None, value)) if isinstance(value, list) else str(value)
@@ -147,6 +158,8 @@ def render_prompt(variables: dict, template, *, prompt="", title=""):
     rendered = "\n".join(filter(None, (script.strip(), prompt)))
     if not rendered or len(rendered) > 20000:
         fail(40001, "请检查模板内容及变量长度")
+    if template.app_code in ("video_gen", "shop_review", "short_drama"):
+        rendered = normalize_dialogue(rendered)
     return rendered, " ".join([*values.values(), prompt, title]).strip()
 
 
@@ -168,7 +181,7 @@ class TemplateInput(BaseModel):
     title: Name
     style: Name = "自然"
     sample_script: str = Field(default="", max_length=10000)
-    duration_sec: int = Field(default=15, strict=True, ge=0, le=30)
+    duration_sec: int = Field(default=15, strict=True, ge=0, le=60)
     page_count: int = Field(default=6, strict=True, ge=0, le=6)
     enabled: StrictBool = True
     system_prompt: str = Field(default="", max_length=10000)
@@ -317,7 +330,42 @@ def merchant_templates(app_code: CreativeApp, db: DB, category: str = "", style:
         query = query.where(or_(*(column.icontains(keyword.strip(), autoescape=True) for column in columns)))
     public = ("id", "app_code", "category", "title", "style", "sample_script", "duration_sec", "page_count",
               "enabled", "variables_schema", "model_code", "aspect_ratio", "cover_url", "sample_video_url", "tags")
-    return [{key: getattr(row, key) for key in public} for row in db.scalars(query)]
+    items = []
+    for row in db.scalars(query):
+        item = {key: getattr(row, key) for key in public}
+        item["variables_schema"] = row.variables_schema or [
+            {"key": key, "label": label, "placeholder": placeholder, "required": False}
+            for key, label, placeholder in (
+                ("store_name", "门店/品牌名", "如：拾光咖啡"),
+                ("product_name", "产品/套餐名", "如：双人下午茶套餐"),
+                ("selling_points", "核心卖点/价格", "如：现磨咖啡配甜点，双人68元"),
+                ("scene_style", "画面风格/补充", "如：自然光、温馨门店"))]
+        # Build public copy independently; never derive it from the confidential instructions.
+        medium = "商品图片" if row.app_code in IMAGE_GEN_APPS else "推广短视频"
+        item["user_prompt_template"] = (
+            f"请为「{{store_name}}」的「{{product_name}}」制作{medium}。"
+            "重点展示：{selling_points}。画面风格与补充要求：{scene_style}。"
+            "突出商品细节和真实使用场景，表达清晰自然，不编造价格与功效。")
+        if row.app_code in ("shop_review", "short_drama", "video_gen"):
+            seconds = max(1, min(60, row.duration_sec or 15))
+            count = min(3, seconds)
+            boundaries = [seconds * i // count for i in range(count + 1)]
+            actions = (
+                "店主 (S1) 将展示品轻放到台面，镜头缓慢向前推进，最终停在双手与展示品的近景。",
+                "店主 (S1) 指向展示品的一处细节，镜头从左向右缓慢横摇，最终停在该细节的特写。",
+                "店主 (S1) 向来客微笑致意，镜头缓慢向后拉远，最终停在店主与门店环境的中景。",
+            )
+            shots = "\n".join(f"{boundaries[i]}–{boundaries[i + 1]} 秒：{actions[i]}" for i in range(count))
+            item["user_prompt_template"] = (
+                "商业广告与电影质感，真实自然光，人物和展示品前后一致。画面风格：{scene_style}。\n"
+                + shots + "\n店主 (S1) 用标准普通话、咬字清晰、语速舒缓自然地说：“欢迎来到{store_name}，"
+                "为你推荐{product_name}，{selling_points}。”\n"
+                "环境声与动作声：保留门店轻微环境声、衣料摩擦与展示品接触台面的声音。\n"
+                "轻快舒缓的背景轻音乐，音量低于口播。\n"
+                "门店名、产品名与价格仅通过口播表达，不编造价格或功效。"
+                "画面中不要出现任何文字、字幕、水印或价格标签。" + NO_TEXT + "。")
+        items.append(item)
+    return items
 
 
 # Ordered matches keep a category stable across database IDs and Python processes.
@@ -355,6 +403,15 @@ def seed(db):
         for row in db.scalars(select(CreativeTemplate).filter_by(cover_url="")):
             row.cover_url = f"/showcase/covers/{_cover_slug(row.app_code, row.category)}.jpg"
         db.add(CatalogSeed(version=4))
+    if not db.get(CatalogSeed, 5):
+        db.flush()
+        query = select(CreativeTemplate).where(
+            CreativeTemplate.sample_video_url == "",
+            CreativeTemplate.app_code.in_(("shop_review", "short_drama", "video_gen")),
+        )
+        for row in db.scalars(query):
+            row.sample_video_url = f"/showcase/cases/{row.app_code}_demo.mp4"
+        db.add(CatalogSeed(version=5))
 
 
 def _seed_commercial(db):

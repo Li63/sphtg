@@ -8,6 +8,8 @@
       <button class="btn btn-sm" @click="loadAll">刷新数据</button>
     </div>
 
+    <ShowcasePreviewCard app-code="digital_human" />
+
     <div class="tabs-bar">
       <button class="tab-btn" :class="{ active: tab === 'create' }" @click="tab = 'create'">1. 生成口播视频</button>
       <button class="tab-btn" :class="{ active: tab === 'avatars' }" @click="tab = 'avatars'">2. 形象库与授权管理</button>
@@ -161,6 +163,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast, refreshMerchantSummary } from '@/store/session'
 import QuickPublishModal from '@/components/QuickPublishModal.vue'
+import ShowcasePreviewCard from '@/components/ShowcasePreviewCard.vue'
 
 const showQuickPub = ref(false)
 

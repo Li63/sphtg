@@ -1,10 +1,13 @@
 """Merchant shop drafts, published snapshots and anonymous storefront reads."""
 from copy import deepcopy
+import os
+import re
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter
+import httpx
 from fastapi.responses import Response, StreamingResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from sqlalchemy import JSON, ForeignKey, select
@@ -16,6 +19,7 @@ from .core import Base, BusinessError, Merchant, check_app, fail, stamp
 from .group_buy_members import Campaign
 from .group_buy_models import Product, Store
 from .identity import DB, Principal
+from .identity import demo_mode
 from .shop_package import config_js, miniapp_zip
 from .shop_presets import STYLES, TAB_BAR, default_preset, preset
 
@@ -336,6 +340,38 @@ def rollback(db: DB, user: Principal):
         fail(40001, "暂无已发布的店铺装修")
     row.draft_schema = deepcopy(row.published_schema)
     return _save(db, row)
+
+
+class MiniappVerifyInput(BaseModel):
+    app_id: str | None = Field(default=None, max_length=128)
+    app_secret: str | None = Field(default=None, max_length=4096, repr=False)
+
+
+@router.post(DESIGN + "/miniapp/verify")
+def verify_miniapp(db: DB, user: Principal, body: MiniappVerifyInput | None = None):
+    check_app(db, user.merchant, "group_buy")
+    row = _current(db, user.merchant)
+    body = body or MiniappVerifyInput()
+    app_id = (body.app_id if body.app_id is not None else row.miniapp.get("app_id", "")).strip()
+    secret = body.app_secret if body.app_secret else row.miniapp.get("app_secret", "")
+    if not re.fullmatch(r"wx[0-9a-fA-F]{16}", app_id):
+        fail(40001, "AppID 格式不正确，应为 wx 加 16 位字母数字标识")
+    if not secret or not secret.strip() or "*" in secret:
+        fail(40001, "请填写有效的小程序密钥，或先保存小程序配置")
+    result = {"valid": True, "verified": False, "miniapp_path": f"pages/index/index?merchant_id={user.merchant_id}"}
+    if demo_mode() or os.getenv("LAIKE_OFFLINE", "0").lower() in {"1", "true", "yes", "on"}:
+        return {**result, "mode": "offline", "message": "演示/离线模式：配置格式校验通过，尚未向微信验证凭据。正式上线请在线测试联通。"}
+    try:
+        response = httpx.post("https://api.weixin.qq.com/cgi-bin/stable_token", json={
+            "grant_type": "client_credential", "appid": app_id, "secret": secret, "force_refresh": False,
+        }, timeout=10, follow_redirects=False)
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        fail(40001, "微信联通校验暂时失败，请检查网络后重试")
+    if not isinstance(payload, dict) or payload.get("errcode") or not payload.get("access_token"):
+        fail(40001, "微信拒绝了联通校验，请核对 AppID、密钥与服务器 IP 白名单")
+    return {**result, "verified": True, "mode": "online", "message": "微信联通成功，凭据有效。可同步店铺装修。"}
 
 
 @router.get(DESIGN + "/miniapp-package.zip", response_class=StreamingResponse)

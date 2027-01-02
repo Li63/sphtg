@@ -8,11 +8,13 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Literal
 from typing import Annotated
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Form, UploadFile
-from sqlalchemy import BigInteger, ForeignKey, UniqueConstraint, delete, func, select
+from pydantic import BaseModel, Field
+from sqlalchemy import BigInteger, ForeignKey, UniqueConstraint, delete, func, inspect, select, text, true
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from . import core
@@ -36,6 +38,13 @@ class Asset(Base):
     bucket: Mapped[str | None]
     region: Mapped[str | None]
     created_at: Mapped[str] = mapped_column(default=stamp)
+    in_library: Mapped[bool] = mapped_column(default=True, server_default=true())
+
+
+def migrate(db):
+    columns = {column["name"] for column in inspect(db.connection()).get_columns("assets")}
+    if "in_library" not in columns:
+        db.execute(text("ALTER TABLE assets ADD COLUMN in_library BOOLEAN NOT NULL DEFAULT TRUE"))
 
 
 class Reference(Base):
@@ -165,6 +174,51 @@ def stage_asset(mid: int, name: str, media_type: str, content: bytes, config: di
     return row
 
 
+def save_asset_file(db, merchant, name, media_type, source, *, config=None):
+    """Persist a bounded downloaded file without loading the video into memory."""
+    reserve(db, merchant, source.stat().st_size)
+    row = stage_asset_file(merchant.id, name, media_type, source, config=config)
+    return register_asset(db, merchant, row, reserved=True)
+
+
+def stage_asset_file(merchant_id, name, media_type, source, *, config=None):
+    """Stage downloaded media outside the database writer transaction."""
+    from . import ai_http
+    import shutil
+    size = source.stat().st_size
+    if size <= 0:
+        fail(40001, "素材内容不能为空")
+    suffix = Path(name).suffix.lower()
+    if suffix not in {'.mp4', '.mov', '.webm', '.mkv', '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac', '.png', '.jpg', '.jpeg', '.gif', '.webp'}:
+        fail(40001, '素材文件扩展名不支持')
+    row = Asset(merchant_id=merchant_id, name=Path(name).name, media_type=media_type,
+                url=f"/media/{merchant_id}/{uuid4().hex}{suffix}", size_bytes=size)
+    path = asset_path(row)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, path)
+        if config and oss_storage.is_configured(config):
+            key = row.url.lstrip('/')
+            endpoint = oss_storage.normalize_endpoint(config['oss_endpoint'], config['oss_bucket'])
+            url = oss_storage.build_virtual_host_url(config['oss_bucket'], endpoint, key)
+            ai_http.check_url(url, media=True)
+            mime = mimetypes.guess_type(name)[0] or 'application/octet-stream'
+            auth, date = oss_storage.sign_oss_v1_request('PUT', config['oss_bucket'], key,
+                access_key_id=config['oss_access_key_id'], access_key_secret=config['oss_access_key_secret'],
+                content_type=mime)
+            # A timeout can happen after OSS accepted the object; retain its identity for cleanup.
+            row.storage, row.object_key = 'oss', key
+            row.bucket, row.region = config['oss_bucket'], config.get('oss_region') or endpoint
+            with ai_http.client(60) as client, path.open('rb') as stream:
+                response = client.put(url, content=stream, headers={'Authorization': auth, 'Date': date,
+                    'Content-Type': mime, 'Content-Length': str(size)}, follow_redirects=False)
+                response.raise_for_status()
+        return row
+    except BaseException:
+        discard_staged(row, config)
+        raise
+
+
 def register_asset(db, merchant, row, *, reserved=False):
     if row.merchant_id != merchant.id:
         fail(10003)
@@ -205,7 +259,7 @@ def discard_staged(row, config):
 
 def details(row):
     return {"asset_type": row.media_type, "file_type": row.media_type, **{key: getattr(row, key) for key in
-            ("id", "merchant_id", "name", "media_type", "url", "size_bytes", "storage", "created_at")}}
+            ("id", "merchant_id", "name", "media_type", "url", "size_bytes", "storage", "created_at", "in_library")}}
 
 
 def stats(db, mid):
@@ -259,8 +313,10 @@ def check_product_access(db, user, key):
 
 @router.get("")
 def assets(db: DB, user: User, keyword: str = "", media_type: str = "", type: str = "", file_type: str = "",
-           page: int = 1, page_size: int = 20):
+           page: int = 1, page_size: int = 20, include_unlisted: bool = False):
     q = select(Asset).filter_by(merchant_id=user.merchant_id)
+    if not include_unlisted:
+        q = q.where(Asset.in_library.is_(True))
     hidden = history_products(db, user)
     if hidden is not None:
         q = q.where(Asset.id.not_in(hidden))
@@ -269,6 +325,44 @@ def assets(db: DB, user: User, keyword: str = "", media_type: str = "", type: st
     if keyword:
         q = q.where(Asset.name.contains(keyword, autoescape=True))
     return paginate([details(row) for row in db.scalars(q.order_by(Asset.id.desc()))], page, page_size)
+
+
+@router.post("/{asset_id}/add-to-library")
+def add_to_library(asset_id: int, db: DB, user: User):
+    row = get_asset(db, user.merchant_id, asset_id)
+    check_product_access(db, user, asset_id)
+    row.in_library = True
+    db.flush()
+    return details(row)
+
+
+class UploadPlan(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    media_type: Literal["image", "video", "audio", "doc"]
+    size_bytes: int = Field(gt=0, strict=True)
+
+
+class UploadConfirm(BaseModel):
+    asset_id: int = Field(gt=0, strict=True)
+
+
+@router.post("/presign")
+def presign(body: UploadPlan, db: DB, user: User):
+    # This installation uploads through the authenticated local endpoint. The upload itself
+    # reserves quota atomically; a plan must not leave quota held after an abandoned picker.
+    merchant = user.merchant
+    if beijing(merchant.expires_at) <= now():
+        fail(20002)
+    if merchant.used_bytes + merchant.reserved_bytes + body.size_bytes > merchant.storage_limit_mb * MB:
+        fail(20004)
+    return {"upload_url": "/api/v1/merchant/assets/upload", "method": "POST"}
+
+
+@router.post("/confirm")
+def confirm_upload(body: UploadConfirm, db: DB, user: User):
+    row = get_asset(db, user.merchant_id, body.asset_id)
+    check_product_access(db, user, row.id)
+    return details(row)
 
 
 @router.post("/upload")

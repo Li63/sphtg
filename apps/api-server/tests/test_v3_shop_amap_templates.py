@@ -633,7 +633,11 @@ def test_video_seeded_templates_private_repeatable(client, login):
     main.initialize()
     assert private == response_data(client.get(url, headers=admin))
     public = video_public(client.get(VIDEO_MERCHANT + "/templates", headers=shop))
-    assert public == [{k: v for k, v in row.items() if k != "system_prompt"} for row in private]
+    assert [{k: v for k, v in row.items() if k != "user_prompt_template"} for row in public] == [
+        {k: v for k, v in row.items() if k != "system_prompt"} for row in private]
+    assert all("{product_name}" in row["user_prompt_template"] for row in public)
+    assert all(private_row["system_prompt"] not in public_row["user_prompt_template"]
+               for private_row, public_row in zip(private, public))
 
 
 @pytest.mark.parametrize("code", ["matrix", "shop_review", "group_buy"])

@@ -1,5 +1,6 @@
 """Admin-only inference configuration. Only internal callers receive the credentials."""
 import asyncio
+import json
 import os
 import re
 import time
@@ -25,8 +26,41 @@ DEFAULTS = {
     "video_gen": ("视频生成", "wan2.6-t2v"),
     "image_gen": ("图片生成", "wanx2.1-t2i-turbo"),
     "llm_tts": ("大语言模型与语音合成", "qwen3-tts-flash"),
+    "asr": ("语音转文字", "qwen3-asr-flash-filetrans"),
 }
-ProviderType = Literal["bailian", "jimeng", "kling", "openai_compat", "local_demo"]
+ProviderType = Literal["bailian", "jimeng", "kling", "qlmai", "joojo", "openai_compat", "local_demo"]
+JOOJO_URL = "https://xbf.joojo.cn/v1"
+QLMAI_URL = "https://www.qlmai.com/api/open/v1"
+VIDEO_MODELS = {
+    "qlmai": (
+        ("h3-video", "H3 Video · 通用均衡", "4–30秒 / 可拼接至60秒"),
+        ("h3-video-prism", "H3 Video Prism · 高画质多参", "4–30秒"),
+        ("h3-video-flex", "H3 Video Flex · 灵活创意", "4–30秒"),
+        ("h3-video-frames", "H3 Frames · 首尾帧", "4–15秒"),
+    ),
+    "bailian": (("wan2.6-t2v", "通义万相 2.6", ""), ("wan2.1-t2v-turbo", "通义万相 2.1 Turbo", "")),
+    "kling": (("kling-v1", "可灵 V1", ""), ("kling-v1-6", "可灵 V1.6", "")),
+    "jimeng": (("doubao-seedance-1-0-pro", "Seedance 1.0 Pro", ""),
+               ("doubao-seedance-1-0-lite", "Seedance 1.0 Lite", "")),
+    "openai_compat": (("sora-2", "Sora 2", ""), ("sora-2-pro", "Sora 2 Pro", "")),
+    "local_demo": (("demo-video", "本地演示视频", ""),),
+}
+QLMAI_VIDEO_LIMITS = {"h3-video-prism": (4, 30), "h3-video-flex": (4, 30), "h3-video-frames": (4, 15)}
+
+
+def video_models(config):
+    """Explicit public projection shared by the picker and request validation."""
+    provider = config["provider_type"]
+    options = list(VIDEO_MODELS.get(provider, ((config.get("default_model") or "", config.get("default_model") or "", ""),)))
+    default = config.get("default_model") or options[0][0]
+    if default not in {code for code, _, _ in options}:
+        options.append((default, default, ""))
+    limits = QLMAI_VIDEO_LIMITS if provider == "qlmai" else {}
+    return {"provider_type": provider, "default_model": default, "models": [
+        {"model_code": code, "label": label, "description": description, "is_default": code == default,
+         "min_duration_sec": limits.get(code, (1, 60))[0], "max_duration_sec": limits.get(code, (1, 60))[1]}
+        for code, label, description in options
+    ]}
 
 
 class AIProviderConfig(Base):
@@ -55,6 +89,7 @@ class ProviderChange(Base):
 
 
 def initialize(db):
+    AIProviderChannel.__table__.create(db.connection(), checkfirst=True)
     columns = {col["name"] for col in inspect(db.connection()).get_columns("ai_provider_configs")}
     for name, spec in (
         ("label", "VARCHAR NOT NULL DEFAULT ''"), ("provider_type", "VARCHAR NOT NULL DEFAULT 'bailian'"),
@@ -157,8 +192,12 @@ def _key_origin(db, row):
     ).order_by(ProviderChange.id.desc()).limit(1)) or _origin(row.base_url)
 
 
-def get_runtime_provider(db, capability):
+def get_runtime_provider(db, capability, *, channel_id=None, use_channels=True):
     """Take a snapshot for a worker before it releases the request transaction."""
+    if use_channels:
+        channel = runtime_channel(db, capability, channel_id)
+        if channel is not None:
+            return channel
     row = _row(db, capability)
     config = fields(row)
     config["extra_headers"] = {k: v for k, v in row.extra_headers.items() if v != "****"}
@@ -172,19 +211,26 @@ def demo_environment():
     return os.getenv("LAIKE_ENV", "dev").strip().lower() in {"dev", "development", "test", "local"}
 
 
-def runtime_config(db, merchant, app_code, capability, *, demo):
+def runtime_config(db, merchant, app_code, capability, *, demo, channel_id=None, use_channels=True):
     """Keep existing OEM credentials isolated. Never send legacy keys to a new endpoint."""
-    config = get_runtime_provider(db, capability)
     legacy = project_config(db, merchant, app_code)
     project = db.get(Project, (merchant.agent_id, app_code)) if merchant.owner_type == "oem_agent" else None
     own = project and project.config.get("service_source") == "oem_own"
+    config = get_runtime_provider(db, capability, channel_id=channel_id,
+                                  use_channels=use_channels and not (own and channel_id is None))
+    if capability == 'asr' and config.get('channel_id') and not any(
+            model.get('enabled') and model['id'] == config.get('default_model') for model in config['models_json']):
+        fail(40001, '语音识别通道没有已上架的默认模型')
     default = config["provider_type"] == "bailian" and config["base_url"] == DEFAULT_URL
-    if own or (default and not config["api_key"] and not config["extra_headers"]
-               and not config.get("key_requires_update")):
+    if not config.get("channel_id") and (own or (default and not config["api_key"] and not config["extra_headers"]
+               and not config.get("key_requires_update"))):
         config = {**config, **legacy, "legacy": True, "base_url": DEFAULT_URL,
                   "provider_type": "bailian", "extra_headers": {}}
         if own:
             config["default_model"] = DEFAULTS[capability][1]
+    if (capability == 'asr' and not own and config['provider_type'] == 'bailian'
+            and config['base_url'].rstrip('/') == DEFAULT_URL and not config.get('key_requires_update')):
+        config['api_key'] = config.get('api_key') or os.getenv('DASHSCOPE_API_KEY', '')
     online = (config["enabled"] and config["provider_type"] != "local_demo" and config["api_key"]
               and "*" not in config["api_key"] and os.getenv("LAIKE_OFFLINE") != "1")
     if online:
@@ -205,8 +251,10 @@ def runtime_config(db, merchant, app_code, capability, *, demo):
 
 
 @router.get("")
-def list_providers(db: DB):
-    return [_public(_row(db, capability)) for capability in DEFAULTS]
+def list_providers(db: DB, capability: str | None = None):
+    # Keep the legacy three-card response stable. ASR is managed in channels or explicitly queried.
+    capabilities = [capability] if capability else ['video_gen', 'image_gen', 'llm_tts']
+    return [_public(_row(db, item)) for item in capabilities]
 
 
 @router.put("/{capability}")
@@ -237,7 +285,7 @@ def update_provider(capability: str, body: ProviderInput, db: DB, user: Principa
 
 
 def is_probe(path):
-    return path.startswith(PREFIX + "/") and path.endswith("/test")
+    return path.startswith((PREFIX + "/", "/api/v1/admin/ai-channels/")) and path.endswith("/test")
 
 
 def _probe_request(config):
@@ -245,13 +293,26 @@ def _probe_request(config):
     with ai_http.client(5.0) as client:
         # A read-only request, no generation, redirects or response body.
         with client.stream("GET", base + "/models", headers=ai_http.headers(config)) as response:
-            return {"ok": response.is_success, "status_code": response.status_code,
-                    "message": "连接成功" if response.is_success else "服务未通过连通性检测"}
+            result = {"ok": response.is_success, "status_code": response.status_code,
+                      "message": "连接成功" if response.is_success else "服务未通过连通性检测"}
+            if config["provider_type"] in {"qlmai", "joojo"} and response.status_code == 200:
+                content = bytearray()
+                for chunk in response.iter_bytes():
+                    content.extend(chunk)
+                    if len(content) > 1024 * 1024:
+                        raise ValueError("模型列表过大")
+                payload = json.loads(content)
+                rows = payload.get("data", payload.get("models", [])) if isinstance(payload, dict) else payload
+                if isinstance(rows, dict):
+                    rows = rows.get("models", [])
+                result["models"] = [str(row.get("id") or row.get("model") or row.get("name") or "")[:200]
+                                    for row in rows[:100] if isinstance(row, dict)] if isinstance(rows, list) else []
+            return result
 
 
 @router.post("/{capability}/test")
 async def probe(capability: str, db: DB):
-    config = get_runtime_provider(db, capability)
+    config = get_runtime_provider(db, capability, use_channels=False)
     if config["provider_type"] == "local_demo":
         return {"ok": True, "mode": "local_demo", "latency_ms": 0, "message": "本地演示引擎就绪"}
     if not config["api_key"].strip():
@@ -265,3 +326,9 @@ async def probe(capability: str, db: DB):
     except (httpx.HTTPError, OSError, ValueError, httpx.InvalidURL):
         result = {"ok": False, "message": "连接失败，请检查服务地址和网络"}
     return {**result, "latency_ms": int((time.monotonic() - start) * 1000)}
+
+
+# Keep the existing public router so application bootstrap and legacy routes stay stable.
+from .ai_channels import AIProviderChannel, router as channels_router, runtime_channel, model_catalog
+
+router = APIRouter(routes=[*router.routes, *channels_router.routes])

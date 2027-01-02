@@ -164,7 +164,7 @@ def test_video_duration_template_and_common_vue_fields(client, login, idem, code
     url = CR + code + "/creations"
     template = data(client.get(CR + code + "/templates", headers=h))[0]
     body = {**FREE, "template_id": template["id"], "mode": "template", "spec_key": "set_6_pages"}
-    for seconds in (0, -1, 31, 2.5, True):
+    for seconds in (0, -1, 61, 2.5, True):
         assert client.post(url, headers=idem(h), json={**body, "duration_sec": seconds}).status_code == 400
     assert data(client.get(SHOP + "/tasks?app_code=" + code, headers=h))["total"] == 0
     result = data(client.post(url, headers=idem(h), json=body))

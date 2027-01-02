@@ -25,7 +25,7 @@
       <div class="table-wrap">
         <table class="data-table">
           <thead>
-            <tr><th>归属分类</th><th>行业</th><th>模板名称 / 风格</th><th>内置保密提示词（仅总后台可见）</th><th>模型 / 规格</th><th>状态</th><th>操作</th></tr>
+            <tr><th>归属分类</th><th>行业</th><th>模板名称 / 风格</th><th>内置保密提示词（仅总后台可见）</th><th>适用规格</th><th>状态</th><th>操作</th></tr>
           </thead>
           <tbody>
             <tr v-for="t in templates" :key="t.id">
@@ -33,7 +33,7 @@
               <td>{{ t.category }}</td>
               <td><strong>{{ t.title }}</strong><div class="field-hint">{{ t.style }}</div></td>
               <td class="field-hint mono" style="max-width: 300px">{{ t.system_prompt || t.sample_script }}</td>
-              <td class="mono">{{ t.model_code || 'wan2.6-t2v' }}<div class="field-hint">{{ t.aspect_ratio || '9:16' }} · {{ isImageApp(t.app_code) ? `${t.page_count || 1}张` : `${t.duration_sec || 15}s` }}</div></td>
+              <td>全模型通用 · {{ isImageApp(t.app_code) ? `${t.page_count || 1} 屏` : `${t.aspect_ratio || '9:16'} · ${t.duration_sec || 15}秒` }}</td>
               <td><span class="badge" :class="t.enabled !== false ? 'badge-green' : 'badge-gray'">{{ t.enabled !== false ? '启用' : '停用' }}</span></td>
               <td>
                 <div class="row" style="gap: 6px">
@@ -74,11 +74,11 @@
           <div class="form-field"><label>内容风格</label><input v-model="form.style" class="input" placeholder="第一视角实拍 / 强冲突反转 / 棚拍质感" /></div>
           <div class="form-field"><label>画面比例</label><select v-model="form.aspect_ratio" class="select"><option value="9:16">9:16 竖屏</option><option value="16:9">16:9 横屏</option><option value="1:1">1:1 方形</option></select></div>
           <div class="form-field">
-            <label>{{ isImageApp(form.app_code) ? '输出张数 / 模型' : '推荐时长（秒） / 模型' }}</label>
+            <label>{{ isImageApp(form.app_code) ? '输出张数' : '推荐时长（秒）' }}</label>
             <div class="row">
               <input v-if="isImageApp(form.app_code)" v-model.number="form.page_count" type="number" min="1" max="6" class="input mono" style="width: 80px" />
               <input v-else v-model.number="form.duration_sec" type="number" min="1" max="30" class="input mono" style="width: 80px" />
-              <input v-model="form.model_code" class="input mono" style="flex: 1" placeholder="wan2.6-t2v / wanx2.1-t2i-turbo" />
+              <span class="field-hint">全模型通用，生成时使用商家选择的模型</span>
             </div>
           </div>
           <div class="form-field full">
@@ -195,7 +195,6 @@ const form = reactive<any>({
   aspect_ratio: '9:16',
   duration_sec: 15,
   page_count: 1,
-  model_code: 'wan2.6-t2v',
   enabled: true,
   system_prompt: '',
   sample_script: '',
@@ -230,7 +229,6 @@ function onCreateAppChange() {
   form.aspect_ratio = app === 'product_image' ? '1:1' : app === 'promo_image' ? '16:9' : '9:16'
   form.duration_sec = isImageApp(app) ? 0 : 15
   form.page_count = app === 'ecom_detail' ? 6 : 1
-  form.model_code = isImageApp(app) ? 'wanx2.1-t2i-turbo' : 'wan2.6-t2v'
 }
 
 function openCreate() {
@@ -244,7 +242,6 @@ function openCreate() {
     aspect_ratio: app === 'product_image' ? '1:1' : app === 'promo_image' ? '16:9' : '9:16',
     duration_sec: isImageApp(app) ? 0 : 15,
     page_count: app === 'ecom_detail' ? 6 : 1,
-    model_code: isImageApp(app) ? 'wanx2.1-t2i-turbo' : 'wan2.6-t2v',
     enabled: true,
     system_prompt: '',
     sample_script: '',
@@ -264,7 +261,6 @@ function openEdit(t: any) {
     aspect_ratio: t.aspect_ratio || '9:16',
     duration_sec: t.duration_sec ?? 15,
     page_count: t.page_count ?? 1,
-    model_code: t.model_code || (isImageApp(t.app_code) ? 'wanx2.1-t2i-turbo' : 'wan2.6-t2v'),
     enabled: t.enabled !== false,
     system_prompt: t.system_prompt || '',
     sample_script: t.sample_script || '',

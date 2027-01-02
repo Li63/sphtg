@@ -399,6 +399,9 @@ def identify_member(db: DB, body: Identify):
                 fail(10003, "请先核验会员码")
         elif not (demo or bound):
             fail(10003, "请先核验会员码")
+    if not binding or binding.member_id == member.id:
+        from .group_buy import attach_member_coupons
+        attach_member_coupons(db, mid, visitor, member.id)
     if not demo and not bound:
         # Anonymous handles can originate from a retry key. Never promote a caller-chosen handle.
         visitor = db.info["visitor_id"] = token_hex(16)

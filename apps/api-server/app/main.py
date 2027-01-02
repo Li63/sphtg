@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 
 from . import assets, billing, core, identity, live, matrix, organizations, overview
 from . import customer_public, group_buy, group_buy_content, group_buy_distribution, group_buy_members, nfc, offline, store_qr
-from . import ai_providers, creative, creative_catalog, digital_human, viral_clone
+from . import ai_providers, creative, creative_catalog, digital_human, viral_clone, viral_graphic
+from . import creative_pricing, creative_optimizer, creative_drafts
 from . import group_buy_models, platform_settings, shop_design
 from . import crm, geo, geo_bridge, geo_embed, map_leads, merchant_settings, moments_ad
 from .api_schema import install_schema
@@ -28,14 +29,15 @@ from .core import BusinessError, Receipt, check_app, fail
 
 install_filters()
 log = logging.getLogger("laike")
-REQUIRED = ("/credits/adjust", "/refund-simulate", "/matrix/generations", "/matrix/mashups",
+REQUIRED = ("/credits/adjust", "/refund-simulate", "/matrix/generations", "/matrix/studio/generations", "/matrix/mashups",
             "/publish/immediate", "/publish/plans", "/live/config/ai-polish", "/live/voices/clone",
             "/customer/group-buy/orders", "/points/redeem", "/recharge", "/group-buy/videos/compose",
-            "/group-buy/publish-tasks", "/customer/group-buy/cart-checkout", "/matrix/publish/quick")
-MEDIA_JOBS = {"/api/v1/merchant/matrix/generations", "/api/v1/merchant/matrix/mashups",
+            "/group-buy/publish-tasks", "/customer/group-buy/cart-checkout", "/matrix/publish/quick", "/transcribe", "/graphic-draft")
+MEDIA_JOBS = {"/api/v1/merchant/matrix/studio/generations", "/api/v1/merchant/matrix/generations", "/api/v1/merchant/matrix/mashups",
               "/api/v1/merchant/group-buy/videos/compose"}
+PARSE_LINK = re.compile(r"/api/v1/merchant/viral-clone/studios/[^/]+/parse-link")
 CREATIVE_MEDIA = re.compile(
-    r"/api/v1/merchant/(?:creative/[^/]+/creations|viral-clone/studios/[^/]+/enhance"
+    r"/api/v1/merchant/(?:creative/[^/]+/creations|viral-clone/studios/[^/]+/(?:enhance|transcribe|graphic-draft)"
     r"|(?:digital-human/projects|viral-clone/studios)/[^/]+/(?:voice|render))"
 )
 CREATIVE_PATHS = ("/api/v1/merchant/creative/", "/api/v1/merchant/digital-human/",
@@ -49,6 +51,8 @@ def initialize():
     with core.transaction() as db:
         core.Base.metadata.create_all(db.connection())
     with core.transaction() as db:
+        creative_pricing.migrate(db)
+        assets.migrate(db)
         matrix.migrate_history(db)
         offline.migrate(db)
         merchant_settings.migrate(db)
@@ -122,7 +126,7 @@ POI_SEARCH = "/api/v1/merchant/map-leads/search-pois"
 
 
 def needs_writer(method, path):
-    if ai_providers.is_probe(path):
+    if ai_providers.is_probe(path) or PARSE_LINK.fullmatch(path):
         return False
     # Only lazy shop reads may initialize a row. A remote POI search must never hold
     # the global writer lock while awaiting geocoding and up to four pages from the vendor.
@@ -149,7 +153,7 @@ def prepare(request, db, path, write):
             fail(10003)
         if role == "merchant" and len(parts) > 3:
             app_code = parts[3].replace("-", "_")
-            if app_code == "creative" and len(parts) > 4 and path != "/api/v1/merchant/creative/showcase":
+            if app_code == "creative" and len(parts) > 4 and parts[4] not in {"showcase", "video-models", "image-models", "llm-models", "drafts"}:
                 creative_catalog.check_creative_app(db, user.merchant, parts[4])
             elif app_code == "shop_design":
                 check_app(db, user.merchant, "group_buy")
@@ -258,7 +262,7 @@ async def request_context(request: Request, call_next):
         # Wait outside the executor, so a burst of writers cannot starve the committing worker.
         short_write = needs_writer(request.method, path)
         gate = request.app.state.writer if short_write else nullcontext()
-        if request.method == "POST" and CREATIVE_MEDIA.fullmatch(path):
+        if request.method == "POST" and (CREATIVE_MEDIA.fullmatch(path) or PARSE_LINK.fullmatch(path)):
             gate = request.app.state.media_workers
         async with gate:
             try:
@@ -303,7 +307,7 @@ def create_app():
     for module in (identity, geo_bridge, geo_embed, organizations, overview, billing, assets, matrix, live,
                    group_buy, group_buy_members, shop_design, platform_settings,
                    group_buy_distribution, group_buy_content, store_qr, nfc, customer_public,
-                   digital_human, viral_clone, creative_catalog, creative, ai_providers,
+                   digital_human, viral_clone, viral_graphic, creative_catalog, creative, creative_optimizer, creative_drafts, ai_providers,
                    crm, map_leads, merchant_settings, moments_ad, geo):
         service.include_router(module.router)
     service.mount("/media", StaticFiles(directory=core.MEDIA), name="media")

@@ -43,7 +43,7 @@
       <view class="asset-label">可用积分</view>
       <view class="asset-link" style="color:{{primaryColor}}">兑好礼 ›</view>
     </view>
-    <view class="asset-item" bindtap="onGoMenu">
+    <view class="asset-item" bindtap="onOpenCoupons">
       <view class="asset-val">{{coupons.length}}</view>
       <view class="asset-label">优惠券</view>
       <view class="asset-link" style="color:{{primaryColor}}">去使用 ›</view>
@@ -74,7 +74,7 @@
   </view>
 
   <view wx:if="{{showCodeModal && member}}" class="modal-mask" bindtap="onCloseCode">
-    <view class="modal-card" catchtap="">
+    <view class="modal-card" catchtap="noop">
       <view class="modal-title">到店出示会员码</view>
       <view class="code-box">{{member.member_code}}</view>
       <view class="card-sub">结算或核销时向店员展示即可累计成长值与积分</view>
@@ -83,7 +83,7 @@
   </view>
 
   <view wx:if="{{showRechargeModal}}" class="modal-mask" bindtap="onCloseRecharge">
-    <view class="modal-card" catchtap="">
+    <view class="modal-card" catchtap="noop">
       <view class="modal-title">会员余额储值</view>
       <view wx:if="{{!rechargePackages.length}}" class="card-sub">商家暂未配置储值档位</view>
       <view wx:for="{{rechargePackages}}" wx:key="id" class="pkg-row">
@@ -98,7 +98,7 @@
   </view>
 
   <view wx:if="{{showPointsModal}}" class="modal-mask" bindtap="onClosePoints">
-    <view class="modal-card" catchtap="">
+    <view class="modal-card" catchtap="noop">
       <view class="modal-title">积分兑换好礼（当前 {{member ? member.points : 0}} 积分）</view>
       <view wx:if="{{!pointsItems.length}}" class="card-sub">暂无可兑换礼品</view>
       <view wx:for="{{pointsItems}}" wx:key="id" class="pkg-row">
@@ -111,4 +111,5 @@
       <button class="ghost-btn" bindtap="onClosePoints">关闭</button>
     </view>
   </view>
+  <view wx:if="{{showCouponsModal}}" class="modal-mask" bindtap="onCloseCoupons"><view class="modal-card" catchtap="noop"><view class="modal-title">我的优惠券</view><view wx:if="{{!coupons.length}}" class="card-sub">暂无已领取的优惠券，请到首页领取。</view><view wx:for="{{coupons}}" wx:key="id" class="pkg-row"><view><view class="pkg-title">{{item.title}}</view><view class="card-sub">券码：{{item.coupon_code}}</view></view><button class="mini-btn" bindtap="onUseCoupon">去使用</button></view><button class="ghost-btn" bindtap="onCloseCoupons">关闭</button></view></view>
 </view>

@@ -5,7 +5,7 @@ from urllib.parse import unquote, urlsplit
 
 from fastapi import APIRouter
 from pydantic import AfterValidator, AnyHttpUrl, BaseModel, Field, StrictBool, field_validator
-from sqlalchemy import JSON
+from sqlalchemy import JSON, inspect, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .commerce import Name
@@ -25,6 +25,7 @@ class PlatformSetting(Base):
     storage: Mapped[dict] = mapped_column(JSON)
     public_miniapp: Mapped[dict] = mapped_column(JSON)
     tencent_ad: Mapped[dict] = mapped_column(JSON)
+    media_parser: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_at: Mapped[str] = mapped_column(default=stamp)
 
 
@@ -109,14 +110,52 @@ class TencentAd(BaseModel):
     callback_url: OptionalURL = ""
 
 
+class MediaParser(BaseModel):
+    http_enabled: StrictBool = True
+    yt_dlp_enabled: StrictBool = True
+    browser_enabled: StrictBool = True
+    proxy_url: OptionalURL = ''
+    cookies: dict[Literal['douyin', 'xiaohongshu', 'kuaishou', 'bilibili'], str] = Field(default_factory=dict)
+    clear_cookies: list[Literal['douyin', 'xiaohongshu', 'kuaishou', 'bilibili']] = Field(default_factory=list)
+    enabled: StrictBool = False
+    provider: Literal['tikhub', 'jizhile', 'custom_json'] = 'custom_json'
+    base_url: str = Field(default='', max_length=2048)
+    api_key: Secret = ''
+    timeout_sec: int = Field(default=20, ge=1, le=120)
+
+    @field_validator('cookies')
+    @classmethod
+    def check_cookies(cls, value):
+        if any(len(cookie) > 16000 or re.search(r'[\x00-\x1f\x7f]', cookie) for cookie in value.values()):
+            raise ValueError('Cookie 格式无效或过长')
+        return value
+
+    @field_validator('base_url')
+    @classmethod
+    def check_base(cls, value):
+        from .ai_http import check_url
+        return check_url(value).rstrip('/') if value else ''
+
+    @field_validator('api_key')
+    @classmethod
+    def check_key(cls, value):
+        if value and not re.fullmatch(r'[\x21-\x7e]+', value):
+            raise ValueError('密钥格式错误')
+        return value
+
+
 class Settings(BaseModel):
     site: Site = Field(default_factory=Site)
     storage: Storage = Field(default_factory=Storage)
     public_miniapp: PublicMiniapp = Field(default_factory=PublicMiniapp)
     tencent_ad: TencentAd = Field(default_factory=TencentAd)
+    media_parser: MediaParser = Field(default_factory=MediaParser)
 
 
 def initialize(db):
+    columns = {col['name'] for col in inspect(db.connection()).get_columns('platform_settings')}
+    if 'media_parser' not in columns:
+        db.execute(text("ALTER TABLE platform_settings ADD COLUMN media_parser JSON NOT NULL DEFAULT '{}'"))
     if db.get(PlatformSetting, 1) is None:
         db.add(PlatformSetting(id=1, **Settings().model_dump()))
         db.flush()
@@ -132,14 +171,19 @@ def merge_secret(values, name):
         values.pop(name, None)
 
 
-_SECRETS = {"storage": "oss_access_key_secret", "public_miniapp": "app_secret", "tencent_ad": "client_secret"}
+_SECRETS = {"storage": "oss_access_key_secret", "public_miniapp": "app_secret", "tencent_ad": "client_secret", "media_parser": "api_key"}
 
 
 def _admin(row):
     result = {"site": row.site, "updated_at": row.updated_at}
     for name, secret in _SECRETS.items():
         section = dict(getattr(row, name))
-        section[secret + "_masked"] = mask(section.pop(secret))
+        if name == 'media_parser':
+            section = {**MediaParser().model_dump(), **section}
+            cookies = section.pop('cookies', {})
+            section.pop('clear_cookies', None)
+            section['cookies_configured'] = {platform: bool(cookies.get(platform)) for platform in ('douyin', 'xiaohongshu', 'kuaishou', 'bilibili')}
+        section[secret + "_masked"] = mask(section.pop(secret, ''))
         result[name] = section
     result["storage"]["cors_tip"] = CORS_TIP
     return result
@@ -154,11 +198,48 @@ def settings(db: DB):
 def update_settings(db: DB, body: Settings):
     row = db.get(PlatformSetting, 1)
     for name, patch in body.model_dump(exclude_unset=True, exclude_none=True).items():
+        if name == 'media_parser':
+            cookies = dict(row.media_parser.get('cookies', {}))
+            for platform, value in patch.pop('cookies', {}).items():
+                if value and '****' not in value:
+                    cookies[platform] = value
+            for platform in patch.pop('clear_cookies', []):
+                cookies.pop(platform, None)
+            patch['cookies'] = cookies
+        if name == 'media_parser' and 'base_url' in patch and patch['base_url'] != row.media_parser.get('base_url', ''):
+            # Never forward a saved key to a newly configured endpoint.
+            supplied = patch.get('api_key')
+            if not supplied or '****' in supplied:
+                row.media_parser = {**row.media_parser, 'api_key': ''}
         if name in _SECRETS:
             merge_secret(patch, _SECRETS[name])
         setattr(row, name, {**getattr(row, name), **patch})
     row.updated_at = stamp()
     return _admin(row)
+
+
+@router.get('/admin/media-parser/status')
+def parser_status(db: DB):
+    from .media_parser_local import status
+    return status(db.get(PlatformSetting, 1).media_parser)
+
+
+class ParserTestInput(BaseModel):
+    source_url: str = Field(min_length=1, max_length=8000)
+
+
+@router.post('/admin/media-parser/test')
+def parser_test(body: ParserTestInput, db: DB):
+    from . import media_parser
+    config = dict(db.get(PlatformSetting, 1).media_parser)
+    db.commit()
+    try:
+        _, platform = media_parser.share_url(body.source_url)
+        result, _, _ = media_parser.parse_and_prepare(body.source_url, config, 0, media_parser.link_video_limit(platform),
+                                                      {}, diagnostic_only=True)
+        return media_parser.public_diagnostic(result)
+    except ValueError:
+        return media_parser.public_diagnostic(media_parser.diagnostic({}, status='failed', error_code='invalid_link', stage='link_check'))
 
 
 def defaults(db, merchant_id):

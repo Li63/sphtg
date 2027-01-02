@@ -2,11 +2,14 @@
   <div v-if="visible" class="modal-mask" @click.self="$emit('close')">
     <div class="modal-box" style="max-width: 640px">
       <div class="modal-header">
-        <h3>🚀 一键发布到多平台自媒体账号</h3>
+        <h3>多账号发布演示</h3>
         <button class="btn btn-sm" @click="$emit('close')">关闭</button>
       </div>
 
-      <div class="stack" style="gap: 12px">
+      <fieldset class="stack publish-fields" :disabled="submitting">
+        <div class="alert alert-info" style="margin: 0">
+          当前仅支持模拟和排队。图文、视频和团购链接都不会发送到外部平台。
+        </div>
         <div class="form-field">
           <label>发布标题</label>
           <input v-model="form.title" class="input" placeholder="填写吸引点击的视频标题" />
@@ -21,8 +24,9 @@
         </div>
 
         <div class="form-field">
-          <label>选择要发布的自媒体账号（在「视频矩阵 → 账号管理」中统一维护）</label>
-          <div v-if="accounts.length" class="acct-grid">
+          <label>选择自媒体账号（已选 {{ form.account_ids.length }} 个）</label>
+          <div v-if="loading" class="field-hint">正在加载账号…</div>
+          <div v-else-if="accounts.length" class="acct-grid">
             <label v-for="acc in accounts" :key="acc.id" class="acct-chip" :class="{ checked: form.account_ids.includes(acc.id) }">
               <input type="checkbox" :value="acc.id" v-model="form.account_ids" />
               <div style="flex: 1; min-width: 0">
@@ -30,24 +34,25 @@
                 <div class="field-hint" style="font-size: 11px">
                   {{ platformZh(acc.platform) }} ·
                   <span :style="{ color: acc.has_cookie ? 'var(--success)' : '#94a3b8' }">
-                    {{ acc.has_cookie ? 'Cookie已保存' : '演示模式' }}
+                    {{ acc.has_cookie ? '已保存登录态' : '未保存登录态' }}
                   </span>
                 </div>
               </div>
             </label>
           </div>
           <div v-else class="alert alert-info" style="margin: 0">
-            暂未绑定自媒体账号，请先前往「视频矩阵 → 多平台账号管理」绑定微信视频号 / 抖音 / 小红书 / 快手账号。
+            暂无可用账号，请前往「视频矩阵 → 多平台账号与分组」检查账号状态。
           </div>
         </div>
 
         <div class="form-grid">
           <div class="form-field">
-            <label>发布执行引擎</label>
+            <label>演示方式</label>
             <select v-model="form.publish_mode" class="select">
-              <option value="demo">平台标准发布（立即生成多账号发布回执）</option>
-              <option value="browser_rpa">后台默认浏览器 Cookie 模拟发布（需账号已存 Cookie）</option>
+              <option value="demo">模拟发布（仅生成记录）</option>
+              <option value="browser_rpa">浏览器排队（仅入队，不执行）</option>
             </select>
+            <div v-if="needsLogin" class="field-hint">所选账号中有账号未保存登录态，暂不能排队。</div>
           </div>
           <div class="form-field">
             <label>可选：挂载视频号团购 POI / 小程序链接</label>
@@ -57,7 +62,7 @@
             </select>
           </div>
           <div class="form-field full" v-if="form.poi_id">
-            <label>可选：挂载团购商品（观众点视频左下角直达小程序商品页）</label>
+            <label>可选：模拟挂载团购商品</label>
             <select v-model.number="form.product_id" class="select">
               <option :value="0">仅挂门店位置 / 小程序首页</option>
               <option v-for="pr in onSaleProducts" :key="pr.id" :value="pr.id">{{ pr.title }} (¥{{ (pr.price_fen / 100).toFixed(2) }})</option>
@@ -65,13 +70,13 @@
           </div>
         </div>
 
-        <div v-if="resultMsg" class="alert alert-info" style="margin: 0">{{ resultMsg }}</div>
-      </div>
+        <div v-if="resultMsg" class="alert alert-info" role="status" style="margin: 0">{{ resultMsg }}</div>
+      </fieldset>
 
       <div class="modal-footer">
         <button class="btn" @click="$emit('close')">取消</button>
-        <button class="btn btn-primary" :disabled="submitting || !form.account_ids.length" @click="doQuickPublish">
-          {{ submitting ? '正在发布...' : `一键发布到 ${form.account_ids.length} 个账号` }}
+        <button class="btn btn-primary" :disabled="submitting || (!assetId && !assetIds?.length) || !form.account_ids.length || needsLogin" @click="doQuickPublish">
+          {{ submitting ? '正在提交…' : form.publish_mode === 'demo' ? '模拟发布' : '加入队列' }}
         </button>
       </div>
     </div>
@@ -79,13 +84,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { api, makeIdempotencyKey } from '@/api/client'
-import { pushToast } from '@/store/session'
+import { pushToast, session } from '@/store/session'
+import { publishBatchSummary } from './matrixPublishStatus'
 
 const props = defineProps<{
   visible: boolean
   assetId: number | null
+  assetIds?: number[]
   defaultTitle?: string
   defaultDesc?: string
   defaultProductId?: number | null
@@ -107,8 +114,15 @@ const form = reactive({
   product_id: 0,
 })
 const hashtagsText = ref('同城探店, 视频号团购')
+const loading = ref(false)
 const submitting = ref(false)
 const resultMsg = ref('')
+const needsLogin = computed(() => form.publish_mode === 'browser_rpa' &&
+  accounts.value.some(a => form.account_ids.includes(a.id) && !a.has_cookie))
+let dialogVersion = 0
+
+watch([form, hashtagsText], () => { resultMsg.value = '' })
+onBeforeUnmount(() => { dialogVersion++ })
 
 function platformZh(p: string) {
   const m: Record<string, string> = {
@@ -121,13 +135,16 @@ function platformZh(p: string) {
   return m[p] || p
 }
 
-async function loadOptions() {
+async function loadOptions(version: number) {
+  loading.value = true
   const [accs, poiRes, prodRes] = await Promise.all([
     api.get('/api/v1/merchant/matrix/accounts', { page: 1, page_size: 50 }).catch(() => ({ items: [] })),
     api.get('/api/v1/merchant/group-buy/pois', { page: 1, page_size: 50, enabled: 'true' }).catch(() => ({ items: [] })),
     api.get('/api/v1/merchant/group-buy/products', { page: 1, page_size: 50 }).catch(() => ({ items: [] })),
   ])
-  accounts.value = (Array.isArray(accs) ? accs : accs?.items || []).filter((a: any) => a.status !== 'disabled')
+  if (version !== dialogVersion) return
+  loading.value = false
+  accounts.value = (Array.isArray(accs) ? accs : accs?.items || []).filter((a: any) => a.status === 'active')
   pois.value = (Array.isArray(poiRes) ? poiRes : poiRes?.items || []).filter((p: any) => p.enabled !== false)
   products.value = Array.isArray(prodRes) ? prodRes : prodRes?.items || []
   if (!form.account_ids.length && accounts.value.length) {
@@ -136,28 +153,37 @@ async function loadOptions() {
 }
 
 watch(
-  () => props.visible,
-  (show) => {
+  [() => props.visible, () => props.assetId, () => props.assetIds, () => session.user?.id, () => session.user?.merchant_id],
+  ([show]) => {
+    const version = ++dialogVersion
     if (!show) return
+    submitting.value = false
     resultMsg.value = ''
+    accounts.value = []
+    pois.value = []
+    products.value = []
+    form.account_ids = []
+    form.publish_mode = 'demo'
     form.title = props.defaultTitle || '门店爆款短视频推广'
     form.description = props.defaultDesc || '点击左下角定位与团购卡片，立即解锁门店专属优惠！'
     form.product_id = props.defaultProductId || 0
     form.poi_id = 0
-    loadOptions()
+    loadOptions(version)
   },
+  { immediate: true },
 )
 
 async function doQuickPublish() {
-  if (!props.assetId || submitting.value) return
+  if ((!props.assetId && !props.assetIds?.length) || submitting.value || needsLogin.value) return
   if (!form.title.trim()) return pushToast('请填写发布标题', 'warn')
   if (!form.account_ids.length) return pushToast('请至少选择一个发布账号', 'warn')
+  const version = dialogVersion
   submitting.value = true
   resultMsg.value = ''
   try {
     const hashtags = hashtagsText.value.split(/[,，\s#]+/).map((s) => s.trim()).filter(Boolean)
     const res = await api.post('/api/v1/merchant/matrix/publish/quick', {
-      asset_id: props.assetId,
+      ...(props.assetIds?.length ? { asset_ids: [...props.assetIds] } : { asset_id: props.assetId }),
       title: form.title.trim(),
       description: form.description.trim(),
       hashtags,
@@ -166,21 +192,21 @@ async function doQuickPublish() {
       poi_id: form.poi_id || undefined,
       product_id: form.poi_id && form.product_id ? form.product_id : undefined,
     }, { idempotencyKey: makeIdempotencyKey('qpub') })
-    const msg = form.publish_mode === 'browser_rpa'
-      ? `已加入后台浏览器 Cookie 模拟发布队列（共 ${res.queued_count ?? res.total_accounts} 个账号，批次 ${res.batch_id}）`
-      : `一键发布成功！已推送 ${res.success_count ?? res.total_accounts} 个自媒体账号（批次 ${res.batch_id}）`
+    if (version !== dialogVersion) return
+    const msg = publishBatchSummary(res)
     resultMsg.value = msg
-    pushToast(msg, 'success')
+    pushToast(msg, 'info')
     emit('published', res)
   } catch (e: any) {
-    pushToast(e.message || '一键发布失败', 'error')
+    if (version === dialogVersion) pushToast(e.message || '提交演示失败', 'error')
   } finally {
-    submitting.value = false
+    if (version === dialogVersion) submitting.value = false
   }
 }
 </script>
 
 <style scoped>
+.publish-fields { min-width: 0; border: 0; padding: 0; margin: 0; gap: 12px; }
 .acct-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .acct-chip {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px;

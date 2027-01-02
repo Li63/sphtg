@@ -23,21 +23,25 @@
                     <option v-for="st in allStores" :key="st.id" :value="st.id">{{ st.name }}</option>
                   </select>
                 </div>
-                <div class="field-hint">{{ activeStore?.address || '到店出示电子核销券码即可使用' }}</div>
+                <div class="field-hint">{{ activeStore?.address || '到店出示电子核销券码即可使用' }}</div><button class="btn btn-sm" @click="showStoreContact('navigation')">一键路线</button>
               </div>
-              <button class="btn btn-primary btn-sm" :style="{ background: shopTheme.primary_color, borderColor: shopTheme.primary_color }" @click="gbTab = 'menu'">去点单</button>
+              <button class="btn btn-primary btn-sm" :style="{ background: shopTheme.primary_color, borderColor: shopTheme.primary_color }" @click="gbTab = 'menu'">去选购</button>
             </div>
 
-            <div v-if="shopDesignBanner" class="card" :style="{ background: shopDesignBanner.bg || shopTheme.primary_color, color: '#fff', border: 'none' }">
-              <span class="badge" style="background: rgba(255,255,255,0.22); color: #fff">{{ shopDesignBanner.tag || '视频号团购专享' }}</span>
-              <div style="font-size: 18px; font-weight: 800; margin-top: 6px">{{ shopDesignBanner.title || shopDesignName || gbData.merchant_name }}</div>
-              <div style="font-size: 12px; opacity: 0.92; margin-top: 4px">{{ shopDesignBanner.subtitle || '随时退 · 过期自动退' }}</div>
+            <input v-model="menuKeyword" class="input" aria-label="搜索团购套餐" placeholder="搜索套餐名称 / 卖点" @input="gbTab = 'menu'" />
+            <div v-if="shopDesignBanner" class="card gb-banner" role="button" tabindex="0" @click="gbTab = 'menu'" @keydown.enter="gbTab = 'menu'" :style="{ background: shopDesignBanner.bg || shopTheme.primary_color }">
+              <img v-if="bannerImage" :key="bannerImage" :src="bannerImage" alt="" @error="failedBanner = bannerImage" />
+              <div class="gb-banner-copy">
+                <span class="badge" style="background: rgba(255,255,255,0.22); color: #fff">{{ shopDesignBanner.tag || '视频号团购专享' }}</span>
+                <div style="font-size: 18px; font-weight: 800; margin-top: 6px">{{ shopDesignBanner.title || shopDesignName || gbData.merchant_name }}</div>
+                <div v-if="shopDesignBanner.subtitle" style="font-size: 12px; opacity: 0.92; margin-top: 4px">{{ shopDesignBanner.subtitle }}</div>
+              </div>
             </div>
 
             <div class="gb-dual-grid">
               <div class="card gb-dual-btn" @click="gbTab = 'menu'">
                 <div style="font-size: 22px">🛍️</div>
-                <strong>到店团购选购</strong>
+                <strong>团购选购</strong>
                 <div class="field-hint">分类挑选 · 加购结算</div>
               </div>
               <div class="card gb-dual-btn" @click="gbTab = 'mine'">
@@ -48,6 +52,14 @@
             </div>
 
             <div v-if="shopNoticeText" class="alert alert-info" style="margin: 0">📢 {{ shopNoticeText }}</div>
+
+            <div v-if="availableCoupons.length" class="card stack">
+              <div class="card-title">进店先领券</div>
+              <div v-for="coupon in availableCoupons" :key="coupon.id" class="row" style="justify-content: space-between">
+                <div><strong>{{ coupon.title }}</strong><div class="field-hint">领取后可在「我的优惠券」查看券码和使用条件</div></div>
+                <button class="btn btn-primary" :disabled="claimingGroupCoupon !== null || myCoupons.some(c => c.campaign_id === coupon.id)" @click="claimGroupCoupon(coupon)">{{ myCoupons.some(c => c.campaign_id === coupon.id) ? '已领取' : '立即领券' }}</button>
+              </div>
+            </div>
 
             <div class="card stack" style="gap: 8px">
               <div class="row" style="justify-content: space-between">
@@ -65,7 +77,7 @@
             </div>
 
             <div class="card" v-if="(gbData.booking_forms || []).length">
-              <div class="card-title">📅 到店服务预约</div>
+              <div class="card-title">📅 服务预约</div>
               <div class="stack">
                 <select v-model.number="bookingSubmit.form_id" class="select" @change="syncBookingDefaults">
                   <option v-for="f in gbData.booking_forms" :key="f.id" :value="f.id">{{ f.service_name }}</option>
@@ -73,8 +85,8 @@
                 <input v-model="bookingSubmit.customer_name" class="input" placeholder="您的称呼" />
                 <input v-model="bookingSubmit.customer_phone" class="input mono" placeholder="联系手机号" />
                 <div class="row">
-                  <input v-model="bookingSubmit.booking_date" class="input mono" style="flex: 1" placeholder="YYYY-MM-DD" />
-                  <input v-model="bookingSubmit.time_slot" class="input mono" style="flex: 1" placeholder="10:00-12:00" />
+                  <select v-model="bookingSubmit.booking_date" class="select" aria-label="预约日期" @change="syncBookingSlot"><option v-for="day in activeBookingForm?.available_dates || []" :key="day">{{ day }}</option></select>
+                  <select v-model="bookingSubmit.time_slot" class="select" aria-label="预约时段"><option v-for="slot in bookingSlots" :key="slot.slot" :value="slot.slot">{{ slot.slot }}（余 {{ slot.remaining ?? slot.capacity }}）</option></select>
                 </div>
                 <button class="btn btn-primary btn-sm" :style="{ background: shopTheme.primary_color, borderColor: shopTheme.primary_color }" :disabled="submittingBooking" @click="submitBooking">
                   {{ submittingBooking ? '提交中...' : '确认提交预约' }}
@@ -161,6 +173,7 @@
                 <input v-model="orderLookupNo" class="input mono" style="flex: 1" placeholder="输入订单号找回历史电子券码" />
                 <button class="btn btn-sm" :disabled="lookingUpOrder" @click="lookupOrderByNo">{{ lookingUpOrder ? '查询中...' : '找回券码' }}</button>
               </div>
+              <button class="btn btn-sm" :disabled="refreshingGroupOrders" @click="refreshGroupOrders">{{ refreshingGroupOrders ? '刷新中…' : '刷新核销 / 退款状态' }}</button>
               <div v-if="!myOrders.length" class="empty-state">
                 暂无下单记录，去「选购」挑选心仪团购套餐吧！
                 <div style="margin-top: 10px">
@@ -171,16 +184,16 @@
                 <div class="row" style="justify-content: space-between">
                   <strong>{{ ord.product_title || '团购套餐' }} × {{ ord.quantity || 1 }}</strong>
                   <span class="badge" :class="ord.refund_status === 'none' ? 'badge-green' : 'badge-gray'">
-                    {{ ord.refund_status === 'none' ? '待核销' : '已申请退款' }}
+                    {{ groupOrderStatus(ord) }}
                   </span>
                 </div>
                 <div class="mono field-hint">订单号：{{ ord.order_no }} · 实付 ¥{{ ((ord.amount_fen || 0) / 100).toFixed(2) }}</div>
                 <div v-if="ord.voucher_code" class="mono" style="font-size: 16px; color: var(--brand-red); font-weight: 800; background: #f8fafc; padding: 8px; border-radius: 8px; text-align: center">
-                  团购券码：{{ ord.voucher_code }}
+                  团购券码：{{ ord.voucher_code }} <button class="btn btn-sm" @click="copyGroupText(ord.voucher_code, '团购券码')">一键复制券码</button>
                 </div>
                 <div class="row" style="justify-content: space-between">
                   <span class="field-hint">到店出示给前台核销</span>
-                  <button v-if="ord.refund_status === 'none'" class="btn btn-sm btn-soft" :disabled="submittingRefund" @click="applyRefundFor(ord)">申请未使用退款</button>
+                  <button v-if="ord.pay_status === 'paid' && ord.refund_status === 'none' && !ord.used_count && !ord.verified_count && ord.status !== 'used'" class="btn btn-sm btn-soft" :disabled="submittingRefund" @click="applyRefundFor(ord)">申请未使用退款</button>
                 </div>
               </div>
             </div>
@@ -226,25 +239,25 @@
 
             <!-- 余额 / 积分 / 优惠券 三宫格 -->
             <div class="card" style="display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; padding: 14px 8px">
-              <div style="cursor: pointer" @click="showRechargePanel = !showRechargePanel">
+              <div role="button" tabindex="0" style="cursor: pointer" @click="openMemberSection('recharge')" @keydown.enter="openMemberSection('recharge')">
                 <div class="mono" style="font-size: 17px; font-weight: 800">¥{{ memberProfile ? ((memberProfile.balance_fen || 0) / 100).toFixed(2) : '0.00' }}</div>
                 <div class="field-hint">储值余额</div>
                 <div style="font-size: 11px; font-weight: 600" :style="{ color: shopTheme.primary_color }">去充值 ›</div>
               </div>
-              <div style="cursor: pointer" @click="showPointsPanel = !showPointsPanel">
+              <div role="button" tabindex="0" style="cursor: pointer" @click="openMemberSection('points')" @keydown.enter="openMemberSection('points')">
                 <div class="mono" style="font-size: 17px; font-weight: 800">{{ memberProfile ? memberProfile.points : 0 }}</div>
                 <div class="field-hint">可用积分</div>
                 <div style="font-size: 11px; font-weight: 600" :style="{ color: shopTheme.primary_color }">兑好礼 ›</div>
               </div>
-              <div style="cursor: pointer" @click="gbTab = 'menu'">
-                <div class="mono" style="font-size: 17px; font-weight: 800">{{ (shopDesign?.coupons || []).length }}</div>
+              <div role="button" tabindex="0" style="cursor: pointer" @click="openMemberSection('coupons')" @keydown.enter="openMemberSection('coupons')">
+                <div class="mono" style="font-size: 17px; font-weight: 800">{{ myCoupons.length }}</div>
                 <div class="field-hint">优惠券</div>
                 <div style="font-size: 11px; font-weight: 600" :style="{ color: shopTheme.primary_color }">去使用 ›</div>
               </div>
             </div>
 
             <!-- 在线储值档位 -->
-            <div v-if="showRechargePanel" class="card stack" style="gap: 8px">
+            <div v-if="showRechargePanel" id="gb-recharge" class="card stack" style="gap: 8px">
               <div class="card-title">💰 会员储值档位（充赠即时到账）</div>
               <div v-for="pkg in rechargePackages" :key="pkg.id" class="stat-card row" style="justify-content: space-between">
                 <div>
@@ -259,9 +272,9 @@
             </div>
 
             <!-- 积分兑换好礼（自动带入已绑定会员身份） -->
-            <div v-if="showPointsPanel && (gbData.points_items || []).length" class="card stack" style="gap: 8px">
+            <div v-if="showPointsPanel" id="gb-points" class="card stack" style="gap: 8px">
               <div class="card-title">🎁 积分兑换好礼</div>
-              <div v-for="item in gbData.points_items" :key="item.id" class="stat-card row" style="justify-content: space-between">
+              <div v-for="item in gbData.points_items || []" :key="item.id" class="stat-card row" style="justify-content: space-between">
                 <div>
                   <strong>{{ item.title }}</strong>
                   <div class="field-hint">{{ item.points ?? item.config_json?.points ?? 50 }} 积分 · 余 {{ item.stock ?? item.config_json?.stock ?? 0 }} 件</div>
@@ -270,18 +283,26 @@
                   {{ redeemingId === item.id ? '兑换中...' : '立即兑换' }}
                 </button>
               </div>
+              <div v-if="!(gbData.points_items || []).length" class="field-hint">暂无可兑换好礼</div>
               <div v-if="redeemResult" class="alert alert-info">{{ redeemResult }}</div>
             </div>
+
+            <div v-if="showCouponsPanel" id="gb-coupons" class="card stack">
+              <div class="card-title">我的优惠券</div>
+              <div v-for="coupon in myCoupons" :key="coupon.id" class="stat-card stack"><strong>{{ coupon.title }}</strong><span class="mono">{{ coupon.coupon_code }}</span><span class="field-hint">有效期至 {{ coupon.expires_at?.slice(0, 10) }}，到店出示，使用条件以券面说明为准。</span><button class="btn btn-primary" @click="gbTab = 'menu'">去使用 · 选购套餐</button></div>
+              <div v-if="!myCoupons.length" class="field-hint">还没有优惠券，去首页领取到店优惠。</div><button class="btn" @click="gbTab = 'index'">去领券</button>
+            </div>
+            <div v-if="showBookingsPanel" id="gb-bookings" class="card stack"><div class="card-title">我的到店预约</div><div v-for="booking in myBookings" :key="booking.booking_no" class="stat-card"><strong>{{ booking.service_name }}</strong><div>{{ booking.booking_date }} {{ booking.time_slot || booking.slot }}</div><div class="mono">核销码：{{ booking.booking_code }}</div><div>{{ booking.status === 'verified' ? '已核销' : '预约已受理' }}</div></div><div v-if="!myBookings.length" class="field-hint">暂无预约记录</div><button class="btn" @click="gbTab = 'index'">预约到店服务</button></div>
 
             <div class="card stack" style="gap: 8px; font-size: 13px">
               <div class="row" style="justify-content: space-between; cursor: pointer" @click="gbTab = 'orders'">
                 <span>🎟️ 我的团购券与订单</span><span class="field-hint">{{ myOrders.length }} 笔 ›</span>
               </div>
-              <div class="row" style="justify-content: space-between; cursor: pointer" @click="gbTab = 'index'">
+              <div class="row" style="justify-content: space-between; cursor: pointer" @click="openMemberSection('bookings')">
                 <span>📅 我的到店预约</span><span class="field-hint">去预约 ›</span>
               </div>
               <div class="row" style="justify-content: space-between">
-                <span>📍 门店地址</span><span class="field-hint">{{ activeStore?.address || activeStore?.name || '主门店' }}</span>
+                <button class="btn" @click="showStoreContact('navigation')">📍 门店导航</button><button class="btn" @click="showStoreContact('phone')">📞 联系门店</button>
               </div>
               <div v-if="memberProfile" class="row" style="justify-content: space-between; cursor: pointer; color: #64748b" @click="logoutCustomerMember">
                 <span>安全退出 / 切换手机号</span><span>退出 ›</span>
@@ -290,6 +311,15 @@
           </div>
         </div>
 
+        <div v-if="showNavigationPanel" class="gb-navigation-backdrop" @click.self="showNavigationPanel = false" @keydown.esc="showNavigationPanel = false">
+          <section ref="navigationPanel" class="gb-navigation-sheet" @keydown.tab="trapNavigationFocus" role="dialog" aria-modal="true" aria-label="选择手机地图导航" tabindex="-1">
+            <div class="row" style="justify-content: space-between"><h3>选择手机地图导航</h3><button class="btn btn-sm" @click="showNavigationPanel = false">关闭</button></div>
+            <strong>{{ navigationStore?.name || '门店地址' }}</strong><p>{{ navigationStore?.address || '暂未设置地址，请联系门店' }}</p>
+            <a v-for="link in navigationLinks" :key="link.name" :href="link.url" target="_blank" rel="noopener noreferrer" class="btn">{{ link.name }} · 打开导航 ↗</a>
+            <p v-if="!navigationLinks.length" class="field-hint">门店暂未配置坐标，可复制地址后在手机地图搜索。</p>
+            <button class="btn btn-primary" :disabled="!navigationStore?.address" @click="copyGroupText(navigationStore?.address, '门店地址')">复制门店地址</button>
+          </section>
+        </div>
         <!-- 底部动态 Tab 固定栏（严格同步商家店铺设计的 2~4 个 Tab） -->
         <div class="gb-tabbar" :style="{ gridTemplateColumns: `repeat(${gbTabBarItems.length}, 1fr)` }">
           <button
@@ -322,7 +352,8 @@
             </div>
             <div class="modal-footer">
               <button class="btn" @click="detailProduct = null">继续逛逛</button>
-              <button class="btn btn-primary" :style="{ background: shopTheme.primary_color, borderColor: shopTheme.primary_color }" @click="addToCart(detailProduct); detailProduct = null; gbTab = 'menu'">加入选购车</button>
+              <button class="btn" @click="addToCart(detailProduct); detailProduct = null; gbTab = 'menu'">加入购物车</button>
+              <button class="btn btn-primary" :disabled="detailProduct.stock <= 0" @click="buyProductNow(detailProduct)">立即抢购</button>
             </div>
           </div>
         </div>
@@ -336,7 +367,7 @@
             </div>
             <div class="stack" style="gap: 8px">
               <div v-for="ci in cartItems" :key="ci.id" class="row" style="justify-content: space-between; font-size: 13px">
-                <span>{{ ci.title }} × {{ ci.qty }}</span>
+                <span>{{ ci.title }}</span><div class="row"><button class="btn btn-sm" @click="subFromCart(ci.id)">−</button>{{ ci.qty }}<button class="btn btn-sm" @click="addToCart(ci)">+</button></div>
                 <strong class="mono">¥{{ ((ci.price_fen * ci.qty) / 100).toFixed(2) }}</strong>
               </div>
               <input v-model="gbBuyer.customer_name" class="input" placeholder="联系人姓名" />
@@ -411,10 +442,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, makeIdempotencyKey } from '@/api/client'
 import { pushToast } from '@/store/session'
+import { storeMapLinks } from '@/utils/storeNavigation'
 
 const route = useRoute()
 const mode = computed(() => String(route.meta.h5Mode || 'group-buy'))
@@ -438,6 +470,11 @@ const shopDesignBanner = computed(() => {
   const comps = shopDesign.value?.schema?.components || []
   const b = comps.find((c: any) => c.type === 'banner' && c.visible !== false)
   return b?.props?.items?.[0] || null
+})
+const failedBanner = ref('')
+const bannerImage = computed(() => {
+  const url = shopDesignBanner.value?.image_url || ''
+  return url === failedBanner.value ? '' : url
 })
 const shopNoticeText = computed(() => {
   const comps = shopDesign.value?.schema?.components || []
@@ -480,6 +517,84 @@ const bindingMember = ref(false)
 const showMemberCodeModal = ref(false)
 const showRechargePanel = ref(true)
 const showPointsPanel = ref(true)
+const showCouponsPanel = ref(false)
+const showBookingsPanel = ref(false)
+const myCoupons = ref<any[]>([])
+const myBookings = ref<any[]>([])
+const claimingGroupCoupon = ref<number | null>(null)
+const availableCoupons = computed(() => shopDesign.value?.coupons || [])
+const activeBookingForm = computed(() => (gbData.value?.booking_forms || []).find((f: any) => f.id === bookingSubmit.form_id))
+const bookingSlots = computed(() => (activeBookingForm.value?.slots_by_date?.[bookingSubmit.booking_date] || activeBookingForm.value?.time_slots || []).filter((s: any) => (s.remaining ?? s.capacity ?? 1) > 0))
+
+async function openMemberSection(section: 'recharge' | 'points' | 'coupons' | 'bookings') {
+  gbTab.value = 'mine'
+  if (section === 'recharge') showRechargePanel.value = true
+  if (section === 'points') showPointsPanel.value = true
+  if (section === 'coupons') showCouponsPanel.value = true
+  if (section === 'bookings') { showBookingsPanel.value = true; await refreshBookings() }
+  await Promise.resolve()
+  document.getElementById(`gb-${section}`)?.scrollIntoView({ block: 'start', behavior: 'auto' })
+}
+
+async function claimGroupCoupon(coupon: any) {
+  if (claimingGroupCoupon.value !== null || myCoupons.value.some(c => c.campaign_id === coupon.id)) return
+  claimingGroupCoupon.value = coupon.id
+  try {
+    const result = await api.post(`/api/v1/customer/group-buy/coupons/${coupon.id}/claim`, { merchant_id: Number(route.params.merchantId) })
+    myCoupons.value = [result, ...myCoupons.value.filter(c => c.id !== result.id)]
+    pushToast('领取成功，可在「我的优惠券」查看', 'success')
+  } catch (e: any) { pushToast(e.message || '领券失败，请重试', 'error') }
+  finally { claimingGroupCoupon.value = null }
+}
+
+async function refreshBookings() {
+  myBookings.value = await Promise.all(myBookings.value.map(async booking => {
+    try { return await api.get(`/api/v1/customer/group-buy/bookings/${booking.booking_no}`, { merchant_id: Number(route.params.merchantId) }) }
+    catch { return booking }
+  }))
+}
+
+const showNavigationPanel = ref(false)
+const navigationStore = ref<any>(null)
+const navigationPanel = ref<HTMLElement | null>(null)
+let navigationTrigger: HTMLElement | null = null
+watch(showNavigationPanel, async open => {
+  if (open) { navigationTrigger = document.activeElement as HTMLElement; await nextTick(); navigationPanel.value?.focus() }
+  else navigationTrigger?.focus()
+})
+function trapNavigationFocus(event: KeyboardEvent) {
+  const elements = navigationPanel.value?.querySelectorAll<HTMLElement>('a, button:not(:disabled)')
+  if (!elements?.length) return
+  const first = elements[0], last = elements[elements.length - 1]
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === navigationPanel.value)) { event.preventDefault(); last.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+}
+const navigationLinks = computed(() => storeMapLinks(navigationStore.value))
+function showStoreContact(action: 'navigation' | 'phone', target?: any) {
+  const store = target || activeStore.value
+  if (action === 'navigation') { navigationStore.value = store; showNavigationPanel.value = true; return }
+  if (!store?.phone) return pushToast('门店暂未设置联系电话', 'info')
+  window.location.href = `tel:${String(store.phone).replace(/[^+0-9-]/g, '')}`
+}
+async function copyGroupText(text: string, label = '内容') {
+  if (!text) return pushToast(`暂无可复制的${label}`, 'warn')
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
+    else {
+      const field = document.createElement('textarea'); field.value = text; field.style.position = 'fixed'; field.style.opacity = '0'; document.body.appendChild(field)
+      try { field.select(); if (!document.execCommand('copy')) throw new Error('copy failed') } finally { field.remove() }
+    }
+    pushToast(`${label}已复制`, 'success')
+  } catch { pushToast(`复制失败，请长按复制：${text}`, 'warn') }
+}
+
+
+function buyProductNow(product: any) {
+  if ((product.stock ?? 0) <= 0) return pushToast('商品已售罄', 'warn')
+  if (!cart[product.id]) addToCart(product)
+  detailProduct.value = null
+  showCheckoutModal.value = true
+}
 const rechargingId = ref<number | null>(null)
 const redeemingId = ref<number | null>(null)
 const redeemResult = ref('')
@@ -491,11 +606,11 @@ const rechargePackages = computed(() => memberProfile.value?.recharge_packages |
 
 const DEFAULT_GB_TABS: Array<{ key: GbTabKey; icon: string; text: string }> = [
   { key: 'index', icon: '🏠', text: '首页' },
-  { key: 'menu', icon: '🍔', text: '选购' },
+  { key: 'menu', icon: '🛍️', text: '选购' },
   { key: 'orders', icon: '🎟️', text: '订单' },
   { key: 'mine', icon: '👤', text: '我的' },
 ]
-const TAB_ICON_MAP: Record<GbTabKey, string> = { index: '🏠', menu: '🍔', orders: '🎟️', mine: '👤' }
+const TAB_ICON_MAP: Record<GbTabKey, string> = { index: '🏠', menu: '🛍️', orders: '🎟️', mine: '👤' }
 const gbTabBarItems = computed(() => {
   const configured = shopDesign.value?.miniapp?.tab_bar
   if (Array.isArray(configured) && configured.length >= 2) {
@@ -539,12 +654,35 @@ const memberGrowthPct = computed(() => {
   return Math.min(100, Math.round((cur / target) * 100))
 })
 
-function ordersStorageKey() {
-  return `laike_h5_m${Number(route.params.merchantId || 1)}_orders`
+// Capture the owner when this page mounts. A response may arrive after a shop switch.
+const ordersStorageKey = `laike_h5_m${Number(route.params.merchantId)}_orders`
+const refreshingGroupOrders = ref(false)
+let groupOrderVersion = 0
+function groupOrderStatus(order: any) {
+  if (order.refund_status === 'refunded' || order.pay_status === 'refunded') return '已退款'
+  if (['refunding', 'applied'].includes(order.refund_status)) return '退款审核中'
+  if (order.use_status === 'used' || (order.quantity && order.used_count >= order.quantity)) return '已核销'
+  if (order.used_count > 0) return `已核销 ${order.used_count}/${order.quantity}`
+  if (order.can_verify === false) return '当前不可核销'
+  return order.pay_status === 'paid' ? '待核销' : '待支付'
 }
+async function refreshGroupOrders() {
+  if (refreshingGroupOrders.value || submittingRefund.value || !myOrders.value.length) return
+  const version = groupOrderVersion
+  refreshingGroupOrders.value = true
+  try {
+    const results = await Promise.allSettled(myOrders.value.map(order => api.get(`/api/v1/customer/group-buy/orders/${encodeURIComponent(order.order_no)}`, { merchant_id: Number(route.params.merchantId) })))
+    if (version !== groupOrderVersion) return
+    const updated = new Map(results.flatMap(result => result.status === 'fulfilled' ? [[result.value.order_no, result.value]] : []))
+    myOrders.value = myOrders.value.map(order => updated.get(order.order_no) || order)
+    persistOrders()
+    if (results.some(result => result.status === 'rejected')) pushToast('部分订单状态刷新失败，请稍后重试', 'warn')
+  } finally { refreshingGroupOrders.value = false }
+}
+watch(gbTab, tab => { if (mode.value === 'group-buy' && tab === 'orders') void refreshGroupOrders() })
 function loadSavedOrders() {
   try {
-    const raw = localStorage.getItem(ordersStorageKey())
+    const raw = localStorage.getItem(ordersStorageKey)
     const parsed = raw ? JSON.parse(raw) : []
     myOrders.value = Array.isArray(parsed) ? parsed : []
   } catch {
@@ -553,7 +691,7 @@ function loadSavedOrders() {
 }
 function persistOrders() {
   try {
-    localStorage.setItem(ordersStorageKey(), JSON.stringify(myOrders.value.slice(0, 50)))
+    localStorage.setItem(ordersStorageKey, JSON.stringify(myOrders.value.slice(0, 50)))
   } catch {}
 }
 
@@ -570,7 +708,7 @@ function onStoreSwitch() {
 function openDetailModal(p: any) { detailProduct.value = p }
 function addToCart(p: any) {
   const cur = cart[p.id] || 0
-  if (cur >= (p.stock || 99)) return pushToast('已达当前库存上限', 'warn')
+  if (cur >= (p.stock ?? 0)) return pushToast('已达当前库存上限', 'warn')
   cart[p.id] = cur + 1
 }
 function subFromCart(id: number) {
@@ -598,12 +736,14 @@ const drawingLottery = ref(false)
 function syncBookingDefaults() {
   const form = (gbData.value?.booking_forms || []).find((f: any) => f.id === bookingSubmit.form_id)
   if (form?.available_dates?.[0]) bookingSubmit.booking_date = form.available_dates[0]
-  if (form?.time_slots?.[0]?.slot) bookingSubmit.time_slot = form.time_slots[0].slot
+  syncBookingSlot()
 }
+
+function syncBookingSlot() { bookingSubmit.time_slot = bookingSlots.value[0]?.slot || '' }
 
 async function submitCartCheckout() {
   if (submittingOrder.value || !cartItems.value.length) return
-  if (!gbBuyer.customer_phone.trim()) return pushToast('请填写联系手机号', 'warn')
+  if (!/^1\d{10}$/.test(gbBuyer.customer_phone.trim())) return pushToast('请填写 11 位联系手机号', 'warn')
   const items = cartItems.value.map((ci: any) => ({ product_id: ci.id, quantity: ci.qty }))
   const storeId = activeStore.value?.id
   const sig = JSON.stringify({ m: Number(route.params.merchantId), s: storeId || 0, items, p: gbBuyer.customer_phone.trim(), pr: gbBuyer.promoter_code.trim() })
@@ -662,10 +802,12 @@ async function lookupOrderByNo() {
 
 async function applyRefundFor(ord: any) {
   if (!ord || submittingRefund.value) return
+  groupOrderVersion++
   submittingRefund.value = true
   try {
     await api.post(`/api/v1/customer/group-buy/orders/${ord.order_no}/refund-apply`, { reason: '顾客申请未使用退款' })
-    ord.refund_status = 'applied'
+    const latest = myOrders.value.find(order => order.order_no === ord.order_no) || ord
+    Object.assign(latest, { refund_status: 'refunding', can_verify: false, voucher_code: null })
     persistOrders()
     pushToast('售后退款申请已提交，该券已冻结不可核销', 'info')
   } catch (e: any) { pushToast(e.message || '申请失败', 'error') } finally { submittingRefund.value = false }
@@ -685,6 +827,8 @@ async function bindCustomerMember() {
     })
     memberProfile.value = { ...res, phone_raw: phone }
     gbBuyer.customer_phone = phone
+    const ownedCoupons = await api.get('/api/v1/customer/group-buy/coupons', { merchant_id: Number(route.params.merchantId) })
+    myCoupons.value = ownedCoupons.items || []
     pushToast(`欢迎回来，${res.nickname}！已同步会员资产`, 'success')
   } catch (e: any) {
     pushToast(e.message || '绑定会员失败', 'error')
@@ -701,6 +845,13 @@ async function logoutCustomerMember() {
   memberBindForm.phone = ''
   memberBindForm.nickname = ''
   memberBindForm.member_code = ''
+  myOrders.value = []
+  myCoupons.value = []
+  myBookings.value = []
+  showMemberCodeModal.value = false
+  createdBooking.value = null
+  persistOrders()
+  try { localStorage.removeItem(`laike_h5_m${Number(route.params.merchantId)}_bookings`) } catch {}
   gbBuyer.customer_phone = ''
   gbBuyer.customer_name = ''
   pendingCartSig.value = ''
@@ -780,9 +931,13 @@ async function redeemPointsItem(item: any) {
 
 async function submitBooking() {
   if (submittingBooking.value) return
+  if (!bookingSubmit.time_slot || !bookingSubmit.form_id) return pushToast('请选择可预约项目和时段', 'warn')
+  if (!/^1\d{10}$/.test(bookingSubmit.customer_phone.trim())) return pushToast('请填写 11 位联系手机号', 'warn')
   submittingBooking.value = true
   try {
-    createdBooking.value = await api.post('/api/v1/customer/group-buy/bookings', bookingSubmit, { idempotencyKey: makeIdempotencyKey('cust_bk') })
+    createdBooking.value = await api.post('/api/v1/customer/group-buy/bookings', { ...bookingSubmit, merchant_id: Number(route.params.merchantId) }, { idempotencyKey: makeIdempotencyKey('cust_bk') })
+    myBookings.value = [createdBooking.value, ...myBookings.value.filter(b => b.booking_no !== createdBooking.value.booking_no)]
+    try { localStorage.setItem(`laike_h5_m${Number(route.params.merchantId)}_bookings`, JSON.stringify(myBookings.value)) } catch {}
     pushToast('到店预约提交成功', 'success')
   } catch (e: any) { pushToast(e.message || '预约失败', 'error') } finally { submittingBooking.value = false }
 }
@@ -819,12 +974,16 @@ onMounted(async () => {
   try {
     if (mode.value === 'group-buy') {
       loadSavedOrders()
+      await refreshGroupOrders()
+      try { myBookings.value = JSON.parse(localStorage.getItem(`laike_h5_m${Number(route.params.merchantId)}_bookings`) || '[]') } catch {}
+      const ownedCoupons = await api.get('/api/v1/customer/group-buy/coupons', { merchant_id: Number(route.params.merchantId) })
+      myCoupons.value = ownedCoupons.items || []
       const [gb, shop] = await Promise.all([
         api.get(`/api/v1/customer/group-buy/store/${route.params.merchantId}`),
         api.get(`/api/v1/customer/shop/${route.params.merchantId}`).catch(() => null),
       ])
       shopDesign.value = shop
-      gbData.value = shop?.products?.length ? { ...gb, products: shop.products } : gb
+      gbData.value = shop ? { ...gb, products: shop.products || gb.products, booking_forms: shop.booking_forms || gb.booking_forms } : gb
       if (allStores.value[0]) {
         selectedStoreId.value = allStores.value[0].id
       }
@@ -845,6 +1004,9 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.gb-navigation-backdrop { position: fixed; inset: 0; z-index: 1000; background: #17203380; display: flex; align-items: end; justify-content: center; padding: 16px; }
+.gb-navigation-sheet { display: grid; gap: 12px; width: min(100%, 480px); background: white; border-radius: 20px; padding: 22px; padding-bottom: max(22px, env(safe-area-inset-bottom)); box-shadow: 0 12px 50px #17203330; }
+.gb-navigation-sheet h3 { margin: 0; font-size: 17px; }.gb-navigation-sheet p { margin: 0; color: #64748b; font-size: 13px; }.gb-navigation-sheet .btn { min-height: 44px; }
 .h5-wrap {
   min-height: 100vh;
   background: #e5e7eb;
@@ -882,6 +1044,29 @@ onMounted(async () => {
 .gb-content {
   flex: 1;
   padding-bottom: 58px;
+}
+.gb-banner {
+  position: relative;
+  overflow: hidden;
+  border: none;
+  padding: 0;
+  color: white;
+}
+.gb-banner img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gb-banner-copy {
+  position: relative;
+  padding: 18px 16px;
+  overflow-wrap: anywhere;
+}
+.gb-banner img + .gb-banner-copy {
+  padding-top: clamp(58px, 22vw, 96px);
+  background: linear-gradient(0deg, rgba(14, 20, 30, .85), rgba(14, 20, 30, .45) 48%, transparent);
 }
 .gb-dual-grid {
   display: grid;

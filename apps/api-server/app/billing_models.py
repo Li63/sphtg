@@ -60,6 +60,7 @@ class Task(Base):
     scene_id: Mapped[int | None]
     idempotency_key: Mapped[str]
     quantity: Mapped[int]
+    billing_unit: Mapped[str | None]
     base_total: Mapped[Decimal] = mapped_column(Points())
     charged_points: Mapped[Decimal] = mapped_column(Points())
     refunded_points: Mapped[Decimal] = mapped_column(Points(), default=Decimal(0))

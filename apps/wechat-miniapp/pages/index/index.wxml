@@ -68,7 +68,7 @@
           <view class="section-title">{{comp.props.title || '进店先领券'}}</view>
           <scroll-view scroll-x class="coupon-scroll">
             <view class="coupon-list">
-              <view wx:for="{{coupons}}" wx:key="id" class="coupon-ticket" style="border-color: {{theme.primary_color || '#e11d48'}};" bindtap="onClaimCoupon" data-title="{{item.title}}">
+              <view wx:for="{{coupons}}" wx:key="id" class="coupon-ticket" style="border-color: {{theme.primary_color || '#e11d48'}};" bindtap="onClaimCoupon" data-id="{{item.id}}" data-title="{{item.title}}">
                 <view class="coupon-title">{{item.title}}</view>
                 <view class="coupon-btn" style="background: {{theme.primary_color || '#e11d48'}};">立即领券</view>
               </view>

@@ -10,11 +10,17 @@
     <picker wx:if="{{slots.length}}" mode="selector" range="{{slots}}" value="{{slotIdx}}" bindchange="onPickSlot">
       <view class="picker-box">到店时段：{{slots[slotIdx]}}</view>
     </picker>
+    <button wx:if="{{forms.length}}" class="btn-soft" bindtap="onNavStore">预约门店 · 导航到店</button>
     <input class="field-input" placeholder="您的称呼" value="{{customerName}}" bindinput="onName" />
     <input class="field-input" placeholder="联系手机号" type="number" value="{{customerPhone}}" bindinput="onPhone" />
-    <button class="btn-primary" disabled="{{submitting}}" bindtap="onSubmit">{{submitting ? '提交中...' : '确认提交预约'}}</button>
+    <view wx:if="{{!forms.length}}" class="muted">门店暂未开放预约，请联系门店。</view>
+    <button class="btn-primary" disabled="{{submitting || !forms.length || !slots.length}}" bindtap="onSubmit">{{submitting ? '提交中...' : '确认提交预约'}}</button>
   </view>
 
+  <view class="card" wx:for="{{bookings}}" wx:key="booking_no">
+    <button class="btn-soft" data-store-id="{{item.store_id}}" bindtap="onNavStore">导航到预约门店</button>
+    <view class="section-title">我的到店预约 · {{item.service_name}}</view><view>{{item.booking_date}} {{item.time_slot || item.slot}}</view><view class="price">{{item.booking_code}}</view><view class="muted">{{item.status === 'verified' ? '已核销' : '预约已受理'}}</view>
+  </view>
   <view class="card" wx:if="{{result}}">
     <view class="section-title">预约成功 · 电子预约码</view>
     <view class="price">{{result.booking_code}}</view>

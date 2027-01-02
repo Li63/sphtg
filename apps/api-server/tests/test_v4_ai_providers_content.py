@@ -758,7 +758,9 @@ def test_v4_matrix_presets_change_decoded_audio_and_video_independently(client, 
         return client.get(result["result_url"]).content
 
     def decode(mp4, *args):
-        return subprocess.check_output(["ffmpeg", "-v", "error", "-i", "pipe:0", *args, "pipe:1"],
+        from app.media_tools import resolve_binary
+
+        return subprocess.check_output([resolve_binary("ffmpeg"), "-v", "error", "-i", "pipe:0", *args, "pipe:1"],
                                        input=mp4, timeout=15)
 
     styles = [mix(style, "modern") for style in ("none", "upbeat", "warm", "cinematic")]
@@ -844,7 +846,12 @@ def test_v4_tabs_package_preserves_all_pages_in_merchant_order(client, login):
         assert response.status_code == 200
         with zipfile.ZipFile(BytesIO(response.content)) as package:
             manifest = json.loads(package.read("app.json"))
-            assert manifest["tabBar"]["list"] == tabs[:size]
+            expected = [{**tab, "iconPath": f"assets/tab/{page}.png",
+                         "selectedIconPath": f"assets/tab/{page}-active.png"}
+                        for tab, page in zip(tabs[:size], pages[:size])]
+            assert manifest["tabBar"]["list"] == expected
+            assert all(tab[key] in package.namelist() for tab in expected
+                       for key in ("iconPath", "selectedIconPath"))
 
 
 def test_v4_screens_reject_empty_content_before_billing_and_allow_omission(client, login, idem):

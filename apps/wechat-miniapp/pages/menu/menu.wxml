@@ -70,7 +70,7 @@
   </view>
 
   <view wx:if="{{showCartSheet}}" class="sheet-mask" bindtap="onToggleCartSheet">
-    <view class="sheet-panel" catchtap="">
+    <view class="sheet-panel" catchtap="noop">
       <view class="sheet-head">
         <text class="sheet-title">已选商品 ({{cartCount}})</text>
         <text class="sheet-clear" bindtap="onClearCart">清空</text>
@@ -90,7 +90,7 @@
   </view>
 
   <view wx:if="{{detailProduct}}" class="sheet-mask" bindtap="onCloseDetail">
-    <view class="detail-panel" catchtap="">
+    <view class="detail-panel" catchtap="noop">
       <view class="sheet-head">
         <text class="sheet-title">{{detailProduct.title}}</text>
         <text class="sheet-clear" bindtap="onCloseDetail">关闭</text>
@@ -114,7 +114,7 @@
   </view>
 
   <view wx:if="{{showCheckoutModal}}" class="sheet-mask" bindtap="onCloseCheckout">
-    <view class="checkout-panel" catchtap="">
+    <view class="checkout-panel" catchtap="noop">
       <view class="sheet-head">
         <text class="sheet-title">确认下单 · 合计 ¥{{cartTotalYuan}}</text>
         <text class="sheet-clear" bindtap="onCloseCheckout">取消</text>

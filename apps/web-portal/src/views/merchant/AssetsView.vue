@@ -47,14 +47,14 @@
               <td class="mono">#{{ a.id }}</td>
               <td>
                 <strong>{{ a.name }}</strong>
-                <div v-if="a.url" class="field-hint"><a :href="a.url" target="_blank">预览文件</a></div>
               </td>
               <td><span class="badge badge-blue">{{ a.asset_type || a.file_type }}</span></td>
               <td class="mono">{{ ((a.size_bytes || 0) / 1024).toFixed(1) }} KB</td>
               <td><span class="badge badge-gray">{{ a.source || 'upload' }}</span></td>
               <td class="mono">{{ String(a.created_at || '').slice(0, 19).replace('T', ' ') }}</td>
               <td>
-                <div class="row" style="gap: 6px">
+                <div class="asset-actions">
+                  <button class="btn btn-soft" :disabled="!a.url" @click="openPreview(a)">👁 预览</button>
                   <button
                     v-if="(a.asset_type || a.file_type || a.media_type) === 'video'"
                     class="btn btn-sm btn-primary"
@@ -93,6 +93,22 @@
       </div>
     </div>
 
+    <dialog ref="previewDialog" class="modal-box asset-preview" aria-labelledby="asset-preview-title" @close="previewTarget = null" @click="closeOnBackdrop">
+      <template v-if="previewTarget">
+        <div class="modal-header"><h3 id="asset-preview-title">{{ previewTarget.name }}</h3></div>
+        <div class="preview-content">
+          <video v-if="previewType === 'video'" :src="previewTarget.url" controls autoplay playsinline></video>
+          <img v-else-if="previewType === 'image'" :src="previewTarget.url" :alt="previewTarget.name" />
+          <audio v-else-if="previewType === 'audio'" :src="previewTarget.url" controls></audio>
+          <p v-else class="field-hint">此文件暂不支持站内预览，请在新窗口打开或下载查看。</p>
+        </div>
+        <div class="modal-footer preview-actions">
+          <a :href="previewTarget.url" target="_blank" rel="noopener noreferrer" class="btn btn-primary">新窗口打开 / 下载文件</a>
+          <button class="btn" autofocus @click="closePreview">关闭</button>
+        </div>
+      </template>
+    </dialog>
+
     <QuickPublishModal
       :visible="showQuickPub"
       :asset-id="pubTarget?.id || null"
@@ -103,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { api } from '@/api/client'
 import { pushToast, refreshMerchantSummary } from '@/store/session'
 import QuickPublishModal from '@/components/QuickPublishModal.vue'
@@ -115,6 +131,26 @@ const keyword = ref('')
 const showLogs = ref(false)
 const showQuickPub = ref(false)
 const pubTarget = ref<any>(null)
+const previewDialog = ref<HTMLDialogElement | null>(null)
+const previewTarget = ref<any>(null)
+const previewType = computed(() => previewTarget.value?.asset_type || previewTarget.value?.file_type || previewTarget.value?.media_type)
+
+async function openPreview(asset: any) {
+  previewTarget.value = asset
+  await nextTick()
+  previewDialog.value?.showModal()
+}
+
+function closePreview() {
+  previewDialog.value?.close()
+  previewTarget.value = null
+}
+
+function closeOnBackdrop(event: MouseEvent) {
+  if (event.target !== previewDialog.value) return
+  const rect = previewDialog.value!.getBoundingClientRect()
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closePreview()
+}
 
 function openAssetPublish(a: any) {
   pubTarget.value = a
@@ -175,3 +211,16 @@ async function removeAsset(a: any) {
 
 onMounted(loadAll)
 </script>
+
+<style scoped>
+.asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 240px; max-width: 480px; }
+.asset-actions .btn, .preview-actions .btn { padding: 8px 14px; font-size: 13px; font-weight: 600; }
+.asset-preview { width: min(880px, calc(100vw - 32px)); max-width: 880px; margin: auto; color: var(--text-primary); }
+.asset-preview::backdrop { background: rgba(15, 23, 42, 0.6); }
+.asset-preview h3 { overflow-wrap: anywhere; }
+.preview-content { display: flex; align-items: center; justify-content: center; min-height: 120px; }
+.preview-content video, .preview-content img { display: block; max-width: 100%; max-height: 62vh; border-radius: 8px; object-fit: contain; }
+.preview-content video { width: 100%; background: #000; }
+.preview-content audio { width: 100%; }
+.preview-actions { flex-wrap: wrap; }
+</style>

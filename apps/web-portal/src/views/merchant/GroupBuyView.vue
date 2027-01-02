@@ -77,23 +77,27 @@
     <!-- 2. 门店与核销员 -->
     <div v-if="tab === 'stores'" class="grid-2">
       <div class="card stack">
-        <div class="card-title">门店 / 分店管理</div>
+        <div class="card-title" ref="storeEditor">门店 / 分店管理</div>
+        <div v-if="editingStoreId" class="editing-banner" role="status">正在编辑：{{ storeForm.name }} <button class="btn btn-sm" :disabled="savingStore" @click="resetStoreForm">取消编辑</button></div>
         <div class="form-grid">
           <div class="form-field"><label>门店名称</label><input v-model="storeForm.name" class="input" placeholder="如：拾光咖啡·万象城分店" /></div>
           <div class="form-field"><label>联系电话</label><input v-model="storeForm.phone" class="input" /></div>
           <div class="form-field full"><label>经营地址</label><input v-model="storeForm.address" class="input" /></div>
+          <div class="form-field"><label for="store-lng">经度（GCJ-02）</label><input id="store-lng" v-model="storeForm.lng" type="number" min="-180" max="180" step="any" class="input" placeholder="例如 116.6312" /></div>
+          <div class="form-field"><label for="store-lat">纬度（GCJ-02）</label><input id="store-lat" v-model="storeForm.lat" type="number" min="-90" max="90" step="any" class="input" placeholder="例如 40.3168" /></div>
+          <div class="form-field full"><button class="btn" :disabled="resolvingStore || savingStore || !storeForm.address.trim()" @click="resolveStoreCoordinates">{{ resolvingStore ? '正在查询地址…' : '按地址智能解析经纬度' }}</button><span class="field-hint">输入完整省市街道地址；多个结果时请选择正确门店，再保存。</span><span v-if="coordinateTip" class="field-hint" role="status">{{ coordinateTip }}</span><button v-for="item in coordinateCandidates" :key="item.id || `${item.lng},${item.lat}`" class="btn btn-sm" @click="chooseStoreCoordinates(item)">{{ item.name }} · {{ item.district }} {{ item.address }}</button></div>
           <div class="form-field"><label>营业时间</label><input v-model="storeForm.business_hours" class="input" /></div>
           <div class="form-field"><label style="margin-top:22px;display:flex;gap:6px"><input type="checkbox" v-model="storeForm.is_branch" /> 设为分店</label></div>
         </div>
-        <button class="btn btn-primary btn-sm" @click="createStore">保存门店</button>
+        <button class="btn btn-primary btn-sm" :disabled="savingStore || resolvingStore" @click="createStore">{{ savingStore ? '保存中…' : editingStoreId ? '保存门店修改' : '新增门店' }}</button>
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>名称</th><th>地址</th><th>营业时间</th></tr></thead>
             <tbody>
               <tr v-for="s in stores" :key="s.id">
                 <td><strong>{{ s.name }}</strong> <span v-if="s.is_branch" class="badge badge-blue">分店</span></td>
-                <td>{{ s.address }}</td>
-                <td class="mono">{{ s.business_hours }}</td>
+                <td>{{ s.address }}<div v-if="hasStoreCoordinates(s)" class="field-hint">已配坐标 · 可拉起手机地图导航</div><button v-else class="btn btn-sm" :disabled="savingStore || resolvingStore" @click="editStore(s); resolveStoreCoordinates()">未配坐标（点此一键补全）</button></td>
+                <td class="mono">{{ s.business_hours }}<button class="btn btn-sm" :disabled="savingStore || resolvingStore" @click="editStore(s)">编辑门店</button></td>
               </tr>
             </tbody>
           </table>
@@ -133,15 +137,58 @@
     <!-- 3. 套餐商品 -->
     <div v-if="tab === 'products'" class="grid-2">
       <div class="card stack">
-        <div class="card-title">新增团购套餐商品</div>
+        <div class="card-title" ref="productEditor"><span>{{ editingProductId ? '编辑团购套餐商品' : '新增团购套餐商品' }}</span><button v-if="editingProductId" class="btn btn-sm" :disabled="uploadingImages || savingProduct" @click="resetProductForm">取消编辑</button></div>
+        <div v-if="editingProductId" class="editing-banner" role="status">正在编辑：{{ prodForm.title }}（保存后更新此商品）</div>
         <div class="form-grid">
+          <h3 class="form-field full product-section">1. 基础信息</h3>
           <div class="form-field full"><label>套餐标题</label><input v-model="prodForm.title" class="input" placeholder="如：新店双人手冲套餐" /></div>
+          <div class="form-field full"><label>套餐内容清单</label><input v-model="prodForm.content_desc" class="input" placeholder="美式/拿铁任选2杯 + 提拉米苏1份" /></div>
+          <div class="form-field full"><label>使用限制</label><input v-model="prodForm.usage_rules" class="input" placeholder="周一至周日可用，节假日通用，免预约" /></div>
+          <h3 class="form-field full product-section">2. 价格与库存</h3>
           <div class="form-field"><label>团购价（元）</label><input v-model="prodPriceYuan" class="input mono" /></div>
           <div class="form-field"><label>门市原价（元）</label><input v-model="prodOrigYuan" class="input mono" /></div>
           <div class="form-field"><label>库存份数</label><input v-model.number="prodForm.stock" type="number" class="input mono" /></div>
           <div class="form-field"><label>有效天数</label><input v-model.number="prodForm.valid_days" type="number" class="input mono" /></div>
-          <div class="form-field full"><label>套餐内容清单</label><input v-model="prodForm.content_desc" class="input" placeholder="美式/拿铁任选2杯 + 提拉米苏1份" /></div>
-          <div class="form-field full"><label>使用限制</label><input v-model="prodForm.usage_rules" class="input" placeholder="周一至周日可用，节假日通用，免预约" /></div>
+          <h3 class="form-field full product-section">3. 商品图片</h3>
+          <div class="form-field full">
+            <label for="product-cover">商品主图上传</label>
+            <input id="product-cover" ref="coverInput" hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="uploadingImages || savingProduct" @change="uploadProductImages($event, 'cover')" />
+            <div class="cover-upload" @dragover.prevent @drop.prevent="dropProductImages($event, 'cover')">
+              <button class="upload-drop cover-drop" :disabled="uploadingImages || savingProduct" @click="coverInput?.click()">
+                <img v-if="prodForm.cover_image_url" :src="prodForm.cover_image_url" alt="商品主图预览，点击更换" />
+                <span v-else>+ 点击或拖拽上传商品主图（建议 4:3）<small>支持 JPG、PNG、WebP、GIF</small></span>
+              </button>
+              <div v-if="prodForm.cover_image_url" class="row" style="margin-top: 8px"><button class="btn" :disabled="uploadingImages || savingProduct" @click="coverInput?.click()">更换</button><button class="btn" :disabled="uploadingImages || savingProduct" @click="prodForm.cover_image_url = ''">删除</button></div>
+            </div>
+          </div>
+          <div class="form-field full">
+            <label for="product-details">详情图多图上传</label>
+            <input id="product-details" ref="detailInput" hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple :disabled="uploadingImages || savingProduct" @change="uploadProductImages($event, 'detail')" />
+            <div class="product-image-grid" @dragover.prevent @drop.prevent="dropProductImages($event, 'detail')">
+              <div v-for="(url, index) in prodForm.detail_images" :key="`${url}-${index}`" class="product-image-item detail-tile">
+                <img :src="url" :alt="`详情图 ${index + 1}`" />
+                <button class="image-remove" :aria-label="`删除第 ${index + 1} 张详情图`" :disabled="uploadingImages || savingProduct" @click="prodForm.detail_images.splice(index, 1)">×</button>
+              </div>
+              <button class="upload-drop detail-add" :disabled="uploadingImages || savingProduct" @click="detailInput?.click()">+ 添加详情图<small>支持多张拖拽</small></button>
+            </div>
+            <span v-if="uploadingImages" class="field-hint" role="status">图片上传中，已完成 {{ uploadedCount }} 张，请稍候…</span>
+          </div>
+          <div class="form-field full"><button class="btn" @click="showImagePicker = true">从素材中心选择</button><span class="field-hint">先放清晰主图，再按顺序添加套餐内容、环境或使用说明。</span></div>
+          <h3 class="form-field full product-section">4. 适用门店</h3>
+          <Teleport to="body"><div v-if="showImagePicker" class="modal-mask" role="dialog" aria-modal="true" aria-label="从素材中心选择图片" @click.self="showImagePicker = false" @keydown.esc="showImagePicker = false"><div class="modal-box" style="width: min(760px, 94vw)">
+            <div class="modal-header"><h3>从素材中心选择图片</h3><button class="btn" @click="showImagePicker = false">完成选择</button></div>
+            <div class="product-image-grid">
+              <div v-for="asset in imageAssets" :key="asset.id" class="product-image-item">
+                <img :src="asset.url" :alt="asset.name" loading="lazy" />
+                <span class="field-hint">{{ asset.name }}</span>
+                <button class="btn btn-sm" :disabled="uploadingImages || savingProduct" @click="chooseProductImage(asset.url, 'cover')">设为主图</button>
+                <button class="btn btn-sm" :disabled="uploadingImages || savingProduct || prodForm.detail_images.includes(asset.url)" @click="chooseProductImage(asset.url, 'detail')">追加详情图</button>
+              </div>
+            </div>
+            <p v-if="!imageAssets.length" class="field-hint">素材中心暂无图片，可在上方直接上传。</p>
+            <button class="btn btn-sm" :disabled="loadingImageAssets" @click="loadImageAssets()">{{ loadingImageAssets ? '加载中…' : '刷新图片素材' }}</button>
+            <button v-if="hasMoreImageAssets" class="btn btn-sm" :disabled="loadingImageAssets" @click="loadImageAssets(true)">加载更多</button>
+          </div></div></Teleport>
           <div class="form-field full">
             <label>适用门店（限定门店不跨店核销）</label>
             <div class="row">
@@ -151,7 +198,7 @@
             </div>
           </div>
         </div>
-        <button class="btn btn-primary btn-sm" @click="createProduct">上架团购套餐</button>
+        <button class="btn btn-primary" style="min-height: 48px" :disabled="uploadingImages || savingProduct" @click="createProduct">{{ savingProduct ? '保存中…' : editingProductId ? '保存商品修改' : '上架团购套餐' }}</button>
       </div>
 
       <div class="card stack">
@@ -161,7 +208,7 @@
             <thead><tr><th>套餐</th><th>团购价</th><th>库存</th><th>详情图</th><th>状态 / 操作</th></tr></thead>
             <tbody>
               <tr v-for="p in products" :key="p.id">
-                <td><strong>{{ p.title }}</strong><div class="field-hint">{{ p.content_desc }}</div></td>
+                <td><img v-if="p.cover_image_url" :src="p.cover_image_url" :alt="p.title" class="product-cover-thumb" loading="lazy" /><strong>{{ p.title }}</strong><div class="field-hint">{{ p.content_desc }}</div></td>
                 <td class="mono">¥{{ fenToYuan(p.price_fen) }}</td>
                 <td class="mono">{{ p.stock }}</td>
                 <td>
@@ -173,6 +220,7 @@
                   <div class="row" style="gap: 6px">
                     <span class="badge" :class="p.status === 'on_sale' ? 'badge-green' : 'badge-gray'">{{ p.status === 'on_sale' ? '在售' : '下架' }}</span>
                     <button class="btn btn-sm" @click="toggleProductStatus(p)">{{ p.status === 'on_sale' ? '下架' : '上架' }}</button>
+                    <button class="btn btn-sm" :disabled="uploadingImages || savingProduct" @click="editProduct(p)">编辑商品</button>
                   </div>
                 </td>
               </tr>
@@ -188,7 +236,7 @@
       <div class="card">
         <div class="card-title">团购核销台（仅核验团购券，已退款/跨店/预约码一律拦截）</div>
         <div class="row">
-          <input v-model="voucherVerify.voucher_code" class="input mono" style="width: 240px" placeholder="输入或扫码团购券码" />
+          <input id="voucher-verify-code" v-model="voucherVerify.voucher_code" class="input mono" style="width: 240px" placeholder="输入或扫码团购券码" />
           <select v-model.number="voucherVerify.store_id" class="select" style="width: 200px">
             <option v-for="s in stores" :key="s.id" :value="s.id">{{ s.name }}</option>
           </select>
@@ -228,7 +276,7 @@
                 </td>
                 <td>
                   <div class="row">
-                    <button class="btn btn-sm" @click="voucherVerify.voucher_code = o.voucher_code">填入核销台</button>
+                    <button v-if="o.pay_status === 'paid' && o.refund_status === 'none' && o.used_count < o.quantity" class="btn btn-sm" :disabled="verifyingVoucher" @click="fillVoucher(o)">一键填入核销码</button>
                     <button v-if="o.pay_status === 'paid' && (o.refund_status === 'none' || o.refund_status === 'refunding')" class="btn btn-sm btn-soft" @click="refundOrder(o.order_no)">
                       {{ o.refund_status === 'refunding' ? '同意退款并冲回佣金' : '退款并冲回佣金' }}
                     </button>
@@ -248,11 +296,11 @@
         <div class="card stack">
           <div class="card-title">预约核销台（仅核验预约码，不与团购券混用）</div>
           <div class="row">
-            <input v-model="bookingVerify.booking_code" class="input mono" style="flex: 1" placeholder="输入预约码" />
+            <input id="booking-verify-code" v-model="bookingVerify.booking_code" class="input mono" style="flex: 1" placeholder="输入预约码" />
             <select v-model.number="bookingVerify.store_id" class="select" style="width: 180px">
               <option v-for="s in stores" :key="s.id" :value="s.id">{{ s.name }}</option>
             </select>
-            <button class="btn btn-primary btn-sm" @click="verifyBooking">核销预约</button>
+            <button class="btn btn-primary btn-sm" :disabled="verifyingBooking" @click="verifyBooking">{{ verifyingBooking ? '核销中…' : '核销预约' }}</button>
           </div>
         </div>
 
@@ -282,7 +330,7 @@
                 <td><span class="badge badge-blue">{{ b.status }}</span></td>
                 <td>
                   <div class="row">
-                    <button class="btn btn-sm" @click="bookingVerify.booking_code = b.booking_code">填核销台</button>
+                    <button v-if="b.status === 'booked'" class="btn btn-sm" :disabled="verifyingBooking" @click="fillBooking(b)">一键填入核销码</button>
                     <button v-if="b.status === 'booked'" class="btn btn-sm" @click="rescheduleBooking(b)">改期</button>
                   </div>
                 </td>
@@ -717,6 +765,7 @@
 </template>
 
 <script setup lang="ts">
+import { hasStoreCoordinates } from '@/utils/storeNavigation'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, getStoredToken, makeIdempotencyKey } from '@/api/client'
@@ -756,13 +805,62 @@ const gbPubForm = reactive<any>({
 
 const videoAssets = computed(() => assets.value.filter((a) => (a.asset_type || a.file_type) === 'video'))
 
-const storeForm = reactive({ name: '', phone: '', address: '', business_hours: '09:00-22:00', is_branch: false, enabled: true })
+const emptyStore = () => ({ name: '', phone: '', address: '', business_hours: '09:00-22:00', is_branch: false, enabled: true, lng: '' as string | number, lat: '' as string | number })
+const storeForm = reactive(emptyStore())
+const editingStoreId = ref<number | null>(null), savingStore = ref(false), resolvingStore = ref(false)
+const storeEditor = ref<HTMLElement | null>(null)
+const coordinateCandidates = ref<any[]>([]), coordinateTip = ref('')
+let coordinateRequest = 0
+function resetStoreForm() { coordinateRequest++; editingStoreId.value = null; Object.assign(storeForm, emptyStore()); coordinateCandidates.value = []; coordinateTip.value = ''; resolvingStore.value = false }
+function editStore(store: any) {
+  if (savingStore.value) return
+  coordinateRequest++; resolvingStore.value = false; editingStoreId.value = store.id
+  for (const key of Object.keys(emptyStore())) (storeForm as any)[key] = store[key] ?? (emptyStore() as any)[key]
+  coordinateCandidates.value = []; coordinateTip.value = ''
+  storeEditor.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+function chooseStoreCoordinates(item: any) {
+  if (!hasStoreCoordinates(item)) return pushToast('该地点没有有效坐标，请换一个地点', 'warn')
+  storeForm.lng = item.lng; storeForm.lat = item.lat; coordinateCandidates.value = []
+  coordinateTip.value = '坐标已填入，请确认门店地址后保存。'
+}
+async function resolveStoreCoordinates() {
+  if (resolvingStore.value || savingStore.value) return
+  const keyword = storeForm.address.trim()
+  if (!keyword) return pushToast('请先填写门店完整地址', 'warn')
+  const request = ++coordinateRequest
+  resolvingStore.value = true; coordinateCandidates.value = []; coordinateTip.value = ''
+  try {
+    const result = await api.get('/api/v1/merchant/map-leads/suggest', { keyword })
+    if (request !== coordinateRequest || keyword !== storeForm.address.trim()) return
+    if (result.mode === 'demo') { coordinateTip.value = '当前为模拟地图数据，不能用于真实到店导航。请在地图获客配置真实高德服务，或手动填写坐标。'; return }
+    const items = (result.items || []).filter(hasStoreCoordinates)
+    if (items.length === 1) chooseStoreCoordinates(items[0])
+    else { coordinateCandidates.value = items; coordinateTip.value = items.length ? '找到多个地点，请选择地址完全匹配的门店。' : '未查到坐标，请补充省、市、街道和门牌号重试。' }
+  } catch (e: any) { coordinateTip.value = e.message || '地址解析失败，请重试或手动填写经纬度'; pushToast(coordinateTip.value, 'error') }
+  finally { if (request === coordinateRequest) resolvingStore.value = false }
+}
 const verifierForm = reactive({ employee_name: '', phone: '', store_ids: [] as number[], enabled: true })
-const prodForm = reactive({ title: '', content_desc: '', usage_rules: '全时段可用', stock: 100, valid_days: 30, applicable_store_ids: [] as number[], status: 'on_sale' })
+const emptyProduct = () => ({ title: '', content_desc: '', usage_rules: '全时段可用', stock: 100, valid_days: 30, applicable_store_ids: [] as number[], status: 'on_sale', cover_image_url: '', detail_images: [] as string[] })
+const prodForm = reactive(emptyProduct())
+const coverInput = ref<HTMLInputElement | null>(null)
+const detailInput = ref<HTMLInputElement | null>(null)
+const showImagePicker = ref(false)
+const editingProductId = ref<number | null>(null)
+const savingProduct = ref(false)
+const uploadingImages = ref(false)
+const uploadedCount = ref(0)
+const productEditor = ref<HTMLElement | null>(null)
+const imageLibrary = ref<any[]>([])
+const imageAssets = computed(() => imageLibrary.value.filter((a) => a.url))
+const loadingImageAssets = ref(false)
+const hasMoreImageAssets = ref(false)
+let imageAssetPage = 1
 const prodPriceYuan = ref('59.90')
 const prodOrigYuan = ref('98.00')
 const voucherVerify = reactive({ voucher_code: '', store_id: 0, count: 1 })
 const verifyingVoucher = ref(false)
+const verifyingBooking = ref(false)
 const bookingVerify = reactive({ booking_code: '', store_id: 0 })
 const bookingFormCreate = reactive({ service_name: '', store_id: 0 })
 const campForm = reactive({ campaign_type: 'full_reduction', title: '', enabled: true, points_cost: 50, stock: 20 })
@@ -802,13 +900,19 @@ async function loadDashboard() {
 }
 
 async function createStore() {
+  if (savingStore.value || resolvingStore.value) return
   if (!storeForm.name.trim()) return pushToast('请填写门店名称', 'warn')
+  const hasAny = String(storeForm.lng).trim() !== '' || String(storeForm.lat).trim() !== ''
+  if (hasAny && !hasStoreCoordinates(storeForm)) return pushToast('请同时填写合法经度（-180～180）和纬度（-90～90）', 'warn')
+  savingStore.value = true
   try {
-    await api.post('/api/v1/merchant/group-buy/stores', storeForm)
-    pushToast('门店已保存', 'success')
-    storeForm.name = ''
+    const payload = { ...storeForm, lng: hasAny ? Number(storeForm.lng) : null, lat: hasAny ? Number(storeForm.lat) : null }
+    if (editingStoreId.value) await api.put(`/api/v1/merchant/group-buy/stores/${editingStoreId.value}`, payload)
+    else await api.post('/api/v1/merchant/group-buy/stores', payload)
+    pushToast('门店已保存', 'success'); resetStoreForm()
     await loadAll()
   } catch (e: any) { pushToast(e.message || '保存门店失败', 'error') }
+  finally { savingStore.value = false }
 }
 
 async function createVerifier() {
@@ -822,24 +926,122 @@ async function createVerifier() {
 }
 
 async function createProduct() {
+  if (savingProduct.value || uploadingImages.value) return
+  if (!prodForm.title.trim()) return pushToast('请填写套餐标题', 'warn')
+  savingProduct.value = true
   try {
-    await api.post('/api/v1/merchant/group-buy/products', {
+    const payload = {
       ...prodForm,
+      detail_images: [...prodForm.detail_images],
+      applicable_store_ids: [...prodForm.applicable_store_ids],
       price_fen: Math.round(Number(prodPriceYuan.value) * 100),
       original_price_fen: Math.round(Number(prodOrigYuan.value) * 100),
-    })
-    pushToast('团购套餐已上架', 'success')
-    prodForm.title = ''
+    }
+    if (editingProductId.value) await api.put(`/api/v1/merchant/group-buy/products/${editingProductId.value}`, payload)
+    else await api.post('/api/v1/merchant/group-buy/products', payload)
+    pushToast(editingProductId.value ? '商品修改已保存' : '团购套餐已上架', 'success')
+    resetProductForm()
     await loadAll()
-  } catch (e: any) { pushToast(e.message || '上架失败', 'error') }
+  } catch (e: any) { pushToast(e.message || '保存商品失败', 'error') }
+  finally { savingProduct.value = false }
 }
 
+function resetProductForm() {
+  editingProductId.value = null
+  Object.assign(prodForm, emptyProduct())
+  prodPriceYuan.value = '59.90'
+  prodOrigYuan.value = '98.00'
+}
+
+function editProduct(product: any) {
+  if (uploadingImages.value || savingProduct.value) return
+  editingProductId.value = product.id
+  const defaults = emptyProduct()
+  for (const key of Object.keys(defaults) as Array<keyof typeof defaults>) {
+    (prodForm as any)[key] = product[key] ?? defaults[key]
+  }
+  prodForm.detail_images = [...(product.detail_images || [])]
+  prodForm.applicable_store_ids = [...(product.applicable_store_ids || [])]
+  prodPriceYuan.value = fenToYuan(product.price_fen)
+  prodOrigYuan.value = fenToYuan(product.original_price_fen)
+  productEditor.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function chooseProductImage(url: string, target: 'cover' | 'detail') {
+  if (target === 'cover') prodForm.cover_image_url = url
+  else if (!prodForm.detail_images.includes(url)) prodForm.detail_images.push(url)
+}
+
+async function loadImageAssets(append = false) {
+  if (loadingImageAssets.value) return
+  loadingImageAssets.value = true
+  const page = append ? imageAssetPage + 1 : 1
+  try {
+    const res = await api.get('/api/v1/merchant/assets', { media_type: 'image', page, page_size: 40 })
+    const items = Array.isArray(res) ? res : res?.items || []
+    imageLibrary.value = append ? [...imageLibrary.value, ...items] : items
+    imageAssetPage = page
+    hasMoreImageAssets.value = res?.total != null ? page * 40 < res.total : items.length === 40
+  } catch (e: any) { pushToast(e.message || '加载图片素材失败', 'error') }
+  finally { loadingImageAssets.value = false }
+}
+
+async function uploadProductImages(event: Event, target: 'cover' | 'detail') {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  await uploadImageFiles(files, target)
+  input.value = ''
+}
+
+async function dropProductImages(event: DragEvent, target: 'cover' | 'detail') {
+  await uploadImageFiles(Array.from(event.dataTransfer?.files || []), target)
+}
+
+async function uploadImageFiles(files: File[], target: 'cover' | 'detail') {
+  if (!files.length || uploadingImages.value || savingProduct.value) return
+  uploadingImages.value = true
+  uploadedCount.value = 0
+  try {
+    for (const file of target === 'cover' ? files.slice(0, 1) : files) {
+      try {
+        if (!/\.(png|jpe?g|webp|gif)$/i.test(file.name) || (file.type && !/^image\/(png|jpeg|webp|gif)$/.test(file.type))) throw new Error('请选择 PNG、JPG、WebP 或 GIF 图片')
+        const plan = await api.post('/api/v1/merchant/assets/presign', { filename: file.name, media_type: 'image', size_bytes: file.size })
+        const data = new FormData()
+        data.append('file', file)
+        data.append('media_type', 'image')
+        const uploaded = await api.post(plan.upload_url, data, { isFormData: true })
+        const asset = await api.post('/api/v1/merchant/assets/confirm', { asset_id: uploaded.id })
+        if (!asset.url) throw new Error('上传确认未返回图片地址')
+        chooseProductImage(asset.url, target)
+        uploadedCount.value++
+      } catch (e: any) { pushToast(`${file.name}：${e.message || '上传失败，请重试'}`, 'error') }
+    }
+    if (uploadedCount.value) {
+      pushToast(`已上传 ${uploadedCount.value} 张图片`, 'success')
+      await loadImageAssets()
+    }
+  } finally {
+    uploadingImages.value = false
+  }
+}
+
+function fillVoucher(order: any) {
+  voucherVerify.voucher_code = order.voucher_code; voucherVerify.count = 1
+  if (order.store_id) voucherVerify.store_id = order.store_id
+  const input = document.getElementById('voucher-verify-code'); input?.scrollIntoView({ behavior: 'smooth', block: 'center' }); input?.focus({ preventScroll: true })
+}
+function fillBooking(booking: any) {
+  bookingVerify.booking_code = booking.booking_code
+  if (booking.store_id) bookingVerify.store_id = booking.store_id
+  const input = document.getElementById('booking-verify-code'); input?.scrollIntoView({ behavior: 'smooth', block: 'center' }); input?.focus({ preventScroll: true })
+}
 async function verifyVoucher() {
   if (!voucherVerify.voucher_code.trim() || verifyingVoucher.value) return
   verifyingVoucher.value = true
   try {
     await api.post('/api/v1/merchant/group-buy/verify/voucher', voucherVerify, { idempotencyKey: makeIdempotencyKey('gb_verify') })
     pushToast('团购券核销成功！', 'success')
+    voucherVerify.voucher_code = ''
     await loadAll()
   } catch (e: any) { pushToast(e.message || '核销失败', 'error') } finally { verifyingVoucher.value = false }
 }
@@ -876,16 +1078,18 @@ async function createBookingForm() {
 }
 
 async function verifyBooking() {
-  if (!bookingVerify.booking_code.trim()) return
+  if (!bookingVerify.booking_code.trim() || verifyingBooking.value) return
+  verifyingBooking.value = true
   try {
     await api.post('/api/v1/merchant/group-buy/verify/booking', bookingVerify, { idempotencyKey: makeIdempotencyKey('gb_bk_verify') })
     pushToast('预约到店核销成功', 'success')
+    bookingVerify.booking_code = ''
     await loadAll()
-  } catch (e: any) { pushToast(e.message || '核销失败', 'error') }
+  } catch (e: any) { pushToast(e.message || '核销失败', 'error') } finally { verifyingBooking.value = false }
 }
 
 async function rescheduleBooking(b: any) {
-  const newDate = prompt('请输入改期后的日期（YYYY-MM-DD）', '2027-01-02')
+  const newDate = prompt('请输入改期后的日期（YYYY-MM-DD）', b.booking_date || new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10))
   const newSlot = prompt('请输入改期后的时段（如 14:00-16:00）', '14:00-16:00')
   if (!newDate || !newSlot) return
   try {
@@ -1242,10 +1446,25 @@ async function loadAll() {
   }
 }
 
-onMounted(loadAll)
+onMounted(() => { loadAll(); loadImageAssets() })
 </script>
 
 <style scoped>
+.editing-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; background: #fff4ed; color: #9a3412; border: 1px solid #fed7aa; border-radius: 10px; }
+.product-section { margin: 14px 0 0; padding-top: 16px; border-top: 1px solid var(--border-color); font-size: 16px; }
+.upload-drop { border: 2px dashed #94a3b8; background: var(--bg-subtle); border-radius: 12px; color: #334155; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 12px; }
+.upload-drop:hover, .upload-drop:focus-visible { border-color: var(--brand-red); outline: 2px solid var(--brand-red-soft); }
+.upload-drop:disabled { opacity: .6; cursor: wait; }
+.upload-drop small { display: block; font-size: 12px; margin-top: 8px; }
+.cover-drop { width: 100%; min-height: 220px; aspect-ratio: 4 / 3; overflow: hidden; }
+.cover-drop img { width: 100%; height: 100%; max-height: 360px; object-fit: contain; }
+.detail-add { width: 140px; min-height: 132px; flex-direction: column; }
+.detail-tile { position: relative; }
+.image-remove { position: absolute; top: 4px; right: 10px; width: 30px; height: 30px; border-radius: 50%; border: 0; color: white; background: #334155; cursor: pointer; font-size: 22px; }
+.product-image-grid { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; max-height: 360px; overflow: auto; }
+.product-image-item { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 112px; overflow-wrap: anywhere; }
+.product-image-item img { width: 104px; height: 104px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border-color); }
+.product-cover-thumb { display: block; width: 56px; height: 56px; object-fit: cover; border-radius: 6px; margin-bottom: 6px; }
 .mount-mode {
   flex: 1; display: flex; align-items: center; gap: 6px; padding: 8px 10px;
   border: 1px solid var(--border-color); border-radius: 8px; cursor: pointer;

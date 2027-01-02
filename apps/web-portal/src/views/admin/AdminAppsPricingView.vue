@@ -15,6 +15,7 @@
     </div>
 
     <div v-if="tab === 'ai'" class="stack">
+      <AIChannelsManager />
       <div class="alert alert-info">
         <strong>可插拔多平台 AI 接口中心：</strong>支持随时自由切换 <strong>阿里云百炼（DashScope）/ 火山即梦 / 可灵 / 任意 OpenAI 兼容平台 / 本地演示引擎</strong>，无需修改代码。所有 API Key 脱敏存储，留空保存不覆盖原密钥。
       </div>
@@ -46,6 +47,7 @@
                 <option value="bailian">阿里云百炼（DashScope）</option>
                 <option value="jimeng">火山方舟 / 即梦（Seedance）</option>
                 <option value="kling">快手可灵（Kling）</option>
+                <option v-if="['video_gen', 'image_gen'].includes(p.capability)" value="qlmai">千里马 AI（qlmai.com）</option>
                 <option value="openai_compat">OpenAI 兼容 / 自定义中转平台</option>
                 <option value="local_demo">本地高清演示排版 / FFmpeg</option>
               </select>
@@ -198,6 +200,7 @@
 </template>
 
 <script setup lang="ts">
+import AIChannelsManager from '@/components/AIChannelsManager.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/client'
 import { pushToast } from '@/store/session'
@@ -229,7 +232,17 @@ function unitLabel(u: string) {
 }
 
 function applyProviderPreset(p: any) {
-  if (p.provider_type === 'bailian') {
+  if (p.provider_type === 'qlmai') {
+    const defaultUrls = ['https://dashscope.aliyuncs.com/api/v1', 'https://ark.cn-beijing.volces.com/api/v3', 'https://api.klingai.com/v1', 'https://api.openai.com/v1']
+    const defaultModels = ['wan2.6-t2v', 'wanx2.1-t2i-turbo', 'qwen3-tts-flash', 'seedance-2.0-pro', 'seedream-4.0', 'kling-v2-master', 'gpt-image-1', 'dall-e-3', 'sora-2', 'local_demo']
+    if (!String(p.base_url || '').trim() || defaultUrls.includes(String(p.base_url).trim().replace(/\/+$/, ''))) {
+      p.base_url = 'https://www.qlmai.com/api/open/v1'
+    }
+    if (!String(p.default_model || '').trim() || defaultModels.includes(String(p.default_model).trim())) {
+      if (p.capability === 'video_gen') p.default_model = 'h3-video'
+      else if (p.capability === 'image_gen') p.default_model = 'img-2'
+    }
+  } else if (p.provider_type === 'bailian') {
     p.base_url = 'https://dashscope.aliyuncs.com/api/v1'
     if (p.capability === 'video_gen') p.default_model = 'wan2.6-t2v'
     else if (p.capability === 'image_gen') p.default_model = 'wanx2.1-t2i-turbo'

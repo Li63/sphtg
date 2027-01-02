@@ -137,9 +137,9 @@ const pageBgStyle = computed(() => {
 })
 
 const leftBannerStyle = computed(() => {
-  if (!session.brand.login_banner_url) return {}
+  const image = session.brand.login_image_url || session.brand.login_banner_url || '/showcase/brand/login_hero.jpg'
   return {
-    backgroundImage: `linear-gradient(155deg, rgba(24,24,27,0.78), rgba(127,29,29,0.72)), url(${session.brand.login_banner_url})`,
+    backgroundImage: `linear-gradient(155deg, rgba(24,24,27,0.78), rgba(127,29,29,0.72)), url(${image})`,
     backgroundSize: 'cover',
     backgroundPosition: 'center',
   }

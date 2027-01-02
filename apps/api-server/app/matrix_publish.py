@@ -20,6 +20,7 @@ from .matrix_models import (
     Account, AccountGroup, Binding, ItemGroup, MatrixPolicy, PublishItem, PublishPlan, PublishRecord,
 )
 from .matrix_schedule import BJ, assign, schedule
+from .media_tools import resolve_binary
 
 router = APIRouter()
 DB = Annotated[Session, Depends(session)]
@@ -77,7 +78,8 @@ class ItemIn(Form):
 
 
 class QuickPublish(Form):
-    asset_id: Id
+    asset_id: Id | None = None
+    asset_ids: list[Id] = Field(default_factory=list, max_length=12)
     title: str = Field(min_length=1, max_length=500)
     description: str = Field("", max_length=8000)
     hashtags: list[Name] = Field(default_factory=list, max_length=100)
@@ -198,16 +200,15 @@ def account_data(row):
 
 
 def qr_image(ticket):
-    # This local QR encodes only a randomly generated simulated binding ID.
-    try:
-        result = subprocess.run([
-            "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
-            f"qrencodesrc=text={ticket}:q=240:Q=300", "-frames:v", "1",
-            "-c:v", "png", "-f", "image2pipe", "-"
-        ], capture_output=True, check=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return None  # FFmpeg builds without libqrencode still support simulated confirmation.
-    return "data:image/png;base64," + b64encode(result.stdout).decode()
+    # Pure Python QR encoder: no FFmpeg filters or native image libraries required.
+    import qrcode
+    from qrcode.image.svg import SvgPathFillImage
+
+    qr = qrcode.QRCode(box_size=10, border=4)
+    qr.add_data(ticket)
+    qr.make(fit=True)
+    svg = qr.make_image(image_factory=SvgPathFillImage).to_string()
+    return "data:image/svg+xml;base64," + b64encode(svg).decode()
 
 
 @router.post("/accounts/qr")
@@ -216,7 +217,8 @@ def bind_qr(body: BindIn, db: DB, user: User):
         owned(db, AccountGroup, user.merchant_id, body.group_id)
     ticket = add(db, Binding(merchant_id=user.merchant_id, qr_id=uuid4().hex,
                              expires_at=(now() + timedelta(minutes=5)).isoformat(), **body.model_dump()))
-    return {"qr_id": ticket.qr_id, "qr_ticket": ticket.qr_id, "qr_url": qr_image(ticket.qr_id),
+    image = qr_image(ticket.qr_id)
+    return {"qr_id": ticket.qr_id, "qr_ticket": ticket.qr_id, "qr_url": image, "qr_image_url": image,
             "expires_at": ticket.expires_at, "platform": ticket.platform, "provider": "mock"}
 
 
@@ -534,14 +536,21 @@ def quick_mount(db, mid, body):
 @router.post("/publish/quick")
 def quick_publish(body: QuickPublish, db: DB, user: User):
     mid = user.merchant_id
-    ensure_media(db, mid, body.asset_id, "video")
+    if bool(body.asset_id) == bool(body.asset_ids):
+        fail(40001, '请选择一个视频或 1~12 张图文图片')
+    ids = body.asset_ids or [body.asset_id]
+    if len(set(ids)) != len(ids):
+        fail(40001, '图文图片不能重复')
+    media_type = 'image_set' if body.asset_ids else 'video'
+    for aid in ids:
+        ensure_media(db, mid, aid, 'image' if body.asset_ids else 'video')
     policy = db.get(MatrixPolicy, 1)
     members = selected_accounts(db, mid, body.account_ids, policy)
     queued = body.publish_mode == "browser_rpa"
     if queued and any(not row.has_cookie for row in members):
         fail(40001, "请先为该账号保存浏览器登录态 Cookie")
     mount = quick_mount(db, mid, body)
-    item = register_item(db, mid, media_type="video", asset_ids=[body.asset_id],
+    item = register_item(db, mid, media_type=media_type, asset_ids=ids,
                          platforms=[row.platform for row in members], title=body.title,
                          description=body.description, hashtags=body.hashtags)
     snapshot = item_data(item, policy.hashtag_limits)

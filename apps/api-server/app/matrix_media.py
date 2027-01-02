@@ -3,10 +3,13 @@ from dataclasses import dataclass
 from decimal import Decimal
 import json
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw
+
+from .media_tools import resolve_binary
 
 
 FPS = 25
@@ -24,10 +27,17 @@ _ENCODE = [
 def probe(path: Path) -> tuple[set[str], int]:
     if not path.is_file():
         return set(), 0
-    result = subprocess.run([
-        "ffprobe", "-v", "error", *_READ_FLAGS, "-show_entries",
-        "stream=codec_type,duration,width,height:format=duration", "-of", "json", str(path)
-    ], capture_output=True, timeout=15)
+    path = path.resolve()
+    executable = resolve_binary("ffprobe")
+    if not executable:
+        return _probe_ffmpeg(path)
+    try:
+        result = subprocess.run([
+            executable, "-v", "error", *_READ_FLAGS, "-show_entries",
+            "stream=codec_type,duration,width,height:format=duration", "-of", "json", str(path)
+        ], capture_output=True, timeout=15)
+    except FileNotFoundError:
+        return _probe_ffmpeg(path)
     if result.returncode:
         return set(), 0
     info = json.loads(result.stdout)
@@ -39,6 +49,27 @@ def probe(path: Path) -> tuple[set[str], int]:
                    if s["codec_type"] == "video" and s.get("duration")), None)
     length = length or info.get("format", {}).get("duration") or "0"
     return {s["codec_type"] for s in streams}, int(Decimal(length) * 1000)
+
+
+def _probe_ffmpeg(path: Path) -> tuple[set[str], int]:
+    # No output is requested: FFmpeg reports input metadata on stderr and exits with 1.
+    result = subprocess.run([
+        resolve_binary("ffmpeg"), "-nostdin", "-hide_banner", *_READ_FLAGS, "-i", str(path),
+    ], capture_output=True, timeout=15)
+    diagnostic = result.stderr.decode("utf-8", errors="replace")
+    streams = set()
+    for kind, description in re.findall(
+        r"^\s*Stream #\d+:\d+[^\r\n]*?: (Video|Audio): ([^\r\n]*)", diagnostic, re.M
+    ):
+        if kind == "Audio":
+            streams.add("audio")
+        else:
+            size = re.search(r"(?:^|,\s*)(\d+)x(\d+)(?=[\s,\[]|$)", description)
+            if size and int(size[1]) > 0 and int(size[2]) > 0:
+                streams.add("video")
+    duration = re.search(r"^\s*Duration: (\d+):(\d{2}):(\d{2}(?:\.\d+)?)", diagnostic, re.M)
+    length = (int(duration[1]) * 3600 + int(duration[2]) * 60 + Decimal(duration[3])) if duration else 0
+    return streams, int(length * 1000)
 
 
 @dataclass(frozen=True)
@@ -61,17 +92,49 @@ class Clip:
             return cls(path, "image", 0, request.display_ms or 3000, streams)
         start = request.start_ms or 0
         end = request.end_ms or length or start + 3000
-        if end <= start or (length and end > length + 1):
+        if length > start:
+            end = min(end, length)
+        if end <= start or (length and start >= length):
             raise ValueError("视频裁切起止时间无效或超过片长")
         return cls(path, "video", start, end - start, streams)
 
 
 def _ffmpeg(args: list[str], output: Path) -> bytes:
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *args, str(output)],
+        [resolve_binary("ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error", *args, str(output)],
         check=True, timeout=180, capture_output=True,
     )
     return output.read_bytes()
+
+
+def join_generated_videos(parts: list[bytes], duration_sec: int) -> bytes:
+    """Normalize generated segments and trim to the requested 1–60 second duration."""
+    if not parts or not 1 <= duration_sec <= 60:
+        raise ValueError("无效的生成片段或时长")
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        normalized = []
+        for index, content in enumerate(parts):
+            source = root / f"source{index}.mp4"
+            source.write_bytes(content)
+            streams, length = probe(source)
+            if "video" not in streams or length <= 0:
+                raise ValueError("生成片段不是可播放视频")
+            segment = root / f"segment{index}.mp4"
+            # Normalize timestamps and encoding so concat also works across provider outputs.
+            args = [*_READ_FLAGS, "-i", str(source)]
+            if "audio" not in streams:
+                args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+            args += ["-map", "0:v:0", "-map", "0:a:0" if "audio" in streams else "1:a:0",
+                     "-vf", f"fps={FPS},setsar=1,setpts=PTS-STARTPTS",
+                     "-af", "aresample=48000,asetpts=PTS-STARTPTS,apad",
+                     "-c:a", "aac", "-ar", "48000", "-ac", "2", "-t", str(length / 1000), *_ENCODE]
+            _ffmpeg(args, segment)
+            normalized.append(segment)
+        listing = root / "segments.txt"
+        listing.write_text("\n".join(f"file '{path.name}'" for path in normalized), encoding="utf-8")
+        return _ffmpeg(["-f", "concat", "-safe", "1", "-i", str(listing),
+                        "-t", str(duration_sec), "-c:a", "aac", *_ENCODE], root / "result.mp4")
 
 
 # Base frequency, harmony and pulse rate in Hz. Only constants enter the filter graph.

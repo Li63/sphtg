@@ -130,13 +130,17 @@ def _boss_dashboard(db, user, agent_id, counts, codes=()):
         month_net -= monthly or 0
 
     def totals(model, condition, *filters):
-        scope = history(model) if model is PublishRecord else [model.merchant_id == mid]
         return db.execute(select(func.count(model.id), func.count(model.id).filter(condition)).where(
-            *scope, *filters)).one()
+            model.merchant_id == mid, *filters)).one()
 
     accounts, ready = totals(Account, (Account.cookie_status == "saved") & (Account.cookie_blob != ""),
                              Account.status == "active")
-    publishes, successes = totals(PublishRecord, PublishRecord.status == "success")
+    # The current dispatcher is a simulator. A successful run has no platform receipt.
+    publishes, demos, queued = db.execute(select(
+        func.count(PublishRecord.id),
+        func.count(PublishRecord.id).filter(PublishRecord.status == "success"),
+        func.count(PublishRecord.id).filter(PublishRecord.status == "queued_browser_rpa"),
+    ).where(*history(PublishRecord))).one()
     products, on_sale = totals(Product, Product.status == "on_sale")
     pois, enabled_pois = totals(Poi, Poi.enabled)
     orders = summaries(db, mid).values()
@@ -163,7 +167,7 @@ def _boss_dashboard(db, user, agent_id, counts, codes=()):
          f"素材库 {sum(counts.values())} 个文件", content_path),
         ("matrix_accounts", "绑定自媒体账号与登录态", ready > 0,
          f"已绑 {accounts} 个账号 · {ready} 个已保存登录态", "matrix"),
-        ("quick_publish", "一键发布成片引流获客", successes > 0, f"累计成功发布 {successes} 次", "matrix"),
+        ("quick_publish", "演练一键发布", demos > 0, f"模拟完成 {demos} 次 · 排队 {queued} 次，均未外发", "matrix"),
     ]
     tasks = select(Task.task_id, Task.app_code, Task.title, Task.status, Task.charged_points, Task.created_at).where(
         *history(Task)).order_by(Task.created_at.desc(), Task.task_id).limit(5)
@@ -176,7 +180,7 @@ def _boss_dashboard(db, user, agent_id, counts, codes=()):
             "id": record.id, "platform": payload.get("platform", ""),
             "account_name": payload.get("account_name") or payload.get("account_nickname") or payload.get("nickname", ""),
             "title": payload.get("title") or payload.get("item_title", ""),
-            "status": record.status, "created_at": record.created_at,
+            "status": record.status, "provider": "mock", "created_at": record.created_at,
         })
     capacity = merchant.storage_limit_mb * MB
     return {
@@ -185,6 +189,7 @@ def _boss_dashboard(db, user, agent_id, counts, codes=()):
         "days_remaining": max(0, (beijing(merchant.expires_at).date() - today).days),
         "storage_usage_pct": round(100 * merchant.used_bytes / capacity, 2) if capacity else 0,
         "matrix_account_count": accounts, "matrix_cookie_ready_count": ready, "matrix_publish_count": publishes,
+        "matrix_demo_count": demos, "matrix_queued_count": queued,
         "group_buy_product_count": products, "group_buy_on_sale_product_count": on_sale,
         "group_buy_poi_count": pois, "group_buy_enabled_poi_count": enabled_pois,
         "group_buy_order_count": sum(row["order_count"] for row in orders),

@@ -1,3 +1,4 @@
+const { navigateToStore } = require('../../utils/navigation')
 const api = require('../../utils/api')
 
 Page({
@@ -18,8 +19,9 @@ Page({
     if (options && options.merchant_id) {
       api.setActiveMerchantId(options.merchant_id)
     }
-    this.loadShop()
   },
+
+  onShow() { return this.loadShop() },
 
   onPullDownRefresh() {
     this.loadShop().finally(() => wx.stopPullDownRefresh())
@@ -105,18 +107,16 @@ Page({
     wx.makePhoneCall({ phoneNumber: phone })
   },
 
-  onNavStore() {
-    const st = this.data.primaryStore
-    if (!st) return
-    wx.openLocation({
-      latitude: Number(st.lat || 39.90923),
-      longitude: Number(st.lng || 116.397428),
-      name: st.name,
-      address: st.address || st.name
-    })
-  },
+  onNavStore() { navigateToStore(this.data.primaryStore) },
 
-  onClaimCoupon(e) {
-    wx.showToast({ title: `已领取「${e.currentTarget.dataset.title}」`, icon: 'success' })
+  async onClaimCoupon(e) {
+    if (this.claimingCoupon) return
+    this.claimingCoupon = true
+    try {
+      const coupon = await api.post(`/api/v1/customer/group-buy/coupons/${e.currentTarget.dataset.id}/claim`, { merchant_id: api.getMerchantId() })
+      const saved = api.getMerchantStorage('coupons', [])
+      api.setMerchantStorage('coupons', [coupon, ...saved.filter(c => c.id !== coupon.id)])
+      wx.showToast({ title: '领取成功，请到我的优惠券查看', icon: 'none' })
+    } catch (e) {} finally { this.claimingCoupon = false }
   }
 })

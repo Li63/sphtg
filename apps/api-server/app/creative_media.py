@@ -312,6 +312,12 @@ def commercial_image(app_code, title, prompt, variables, aspect_ratio, *, refs=(
     """Use the provider's finished creative, or lay out merchant copy and photography locally."""
     promo = app_code == "promo_image"
     name = "营销宣传图.png" if promo else "商业产品图.png"
+    if aspect_ratio not in _COMMERCIAL_SIZES:
+        if not key_visual:
+            raise ValueError("此画面比例需要模型返回真实图片")
+        # Preserve the model's native canvas for dynamically advertised ratios.
+        with Image.open(BytesIO(key_visual)) as picture:
+            return _png(picture.convert("RGB"), name)
     size = _COMMERCIAL_SIZES[aspect_ratio]
     if theme_style is None:
         if category in {"数码3C", "门窗家居", "门窗量尺邀约", "酒店特惠房", "健身体验课"}:

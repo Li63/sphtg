@@ -52,7 +52,8 @@ function makeIdempotencyKey(prefix) {
 
 function resolveUrl(url) {
   if (!url) return ''
-  if (/^https?:\/\//i.test(url)) return url
+  if (/^(https?:\/\/|data:|wxfile:)/i.test(url)) return url
+  if (url.startsWith('//')) return `https:${url}`
   return `${config.API_BASE_URL.replace(/\/$/, '')}${url.startsWith('/') ? '' : '/'}${url}`
 }
 
@@ -73,7 +74,10 @@ function navigateSmart(url) {
 
 function request(method, path, data, opts = {}) {
   return new Promise((resolve, reject) => {
+    const cookieKey = storageKey('visitor_cookie')
     const header = { 'Content-Type': 'application/json' }
+    const cookie = wx.getStorageSync(cookieKey)
+    if (cookie) header.Cookie = cookie
     if (opts.idempotencyKey) {
       header['X-Idempotency-Key'] = opts.idempotencyKey
     }
@@ -83,9 +87,12 @@ function request(method, path, data, opts = {}) {
       data,
       header,
       success(res) {
+        const cookies = res.cookies || [res.header && (res.header['Set-Cookie'] || res.header['set-cookie'])].filter(Boolean)
+        const visitor = cookies.map(value => String(value).split(';')[0]).find(value => value.startsWith('laike_visitor='))
+        if (visitor) wx.setStorageSync(cookieKey, visitor)
         const body = res.data || {}
         if (res.statusCode >= 200 && res.statusCode < 300 && (body.code === 0 || body.code === undefined)) {
-          resolve(body.data !== undefined ? body.data : body)
+          resolve(resolveMedia(body.data !== undefined ? body.data : body))
         } else {
           const msg = body.message || `请求失败(${res.statusCode})`
           wx.showToast({ title: String(msg).slice(0, 24), icon: 'none' })
@@ -104,6 +111,17 @@ function request(method, path, data, opts = {}) {
       }
     })
   })
+}
+
+function resolveMedia(value) {
+  if (typeof value === 'string' && /^\/?(media|showcase)\//.test(value)) return resolveUrl(value)
+  if (Array.isArray(value)) return value.map(resolveMedia)
+  if (value && typeof value === 'object') {
+    const result = {}
+    for (const key of Object.keys(value)) result[key] = resolveMedia(value[key])
+    return result
+  }
+  return value
 }
 
 module.exports = {

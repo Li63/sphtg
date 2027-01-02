@@ -25,12 +25,15 @@
     <input class="field-input" placeholder="达人推广码（选填）" value="{{promoterCode}}" bindinput="onPromoterInput" />
   </view>
 
+  <view class="card" wx:if="{{product.stores.length}}"><view class="section-title">适用门店 · 手机地图导航</view><button wx:for="{{product.stores}}" wx:key="id" data-id="{{item.id}}" bindtap="onNavStore">{{item.name}} · 导航到店</button></view>
+
   <view class="bottom-bar">
     <view>
       <text class="muted">实付：</text>
       <text class="price">¥{{product.price_yuan}}</text>
     </view>
-    <button class="btn-primary" disabled="{{submitting}}" bindtap="onBuyNow">
+    <button class="btn-soft" disabled="{{product.stock <= 0}}" bindtap="onAddCart">加入购物车</button>
+    <button class="btn-primary" disabled="{{submitting || product.stock <= 0}}" bindtap="onBuyNow">
       {{submitting ? '提交中...' : '立即抢购领券'}}
     </button>
   </view>

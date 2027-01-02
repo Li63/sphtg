@@ -80,7 +80,7 @@
           </div>
           <div class="spacer"></div>
           <input v-model="tplSearch" class="input" style="width: 260px; border-radius: 999px" placeholder="🔍 搜索你想创作的内容或行业" />
-          <button class="btn btn-sm" @click="selectedTpl = null; tab = 'create'">跳过模板自由创作</button>
+          <button class="btn btn-sm" @click="leaveSameStyle(); tab = 'create'">跳过模板自由创作</button>
         </div>
       </div>
 
@@ -109,20 +109,53 @@
     <!-- 2. 极简填参出图 -->
     <div v-if="tab === 'create'" class="card stack">
       <div class="card-title">
-        <span>{{ selectedTpl ? `模板做同款：${selectedTpl.title}（已自动加载行业保密提示词）` : `自由生成 · ${currentTypeMeta.label}` }}</span>
+        <span>{{ sameStyleSource ? `做同款：${sameStyleSource.title}` : `自由生成 · ${currentTypeMeta.label}` }}</span>
         <div class="row">
           <select v-if="onSaleProducts.length" class="select" style="width: 240px" @change="fillFromProduct(($event.target as HTMLSelectElement).value)">
-            <option value="">一键带入自家在售团购商品</option>
+            <option value="">一键套用本店团购商品</option>
             <option v-for="p in onSaleProducts" :key="p.id" :value="String(p.id)">{{ p.title }} (¥{{ (p.price_fen / 100).toFixed(2) }})</option>
           </select>
-          <button v-if="selectedTpl" class="btn btn-sm" @click="selectedTpl = null">切回自由描述</button>
+          <button v-if="sameStyleSource" class="btn btn-sm" @click="leaveSameStyle">切回自由描述</button>
         </div>
+      </div>
+
+      <div v-if="sameStyleSource" class="same-style-editor stack">
+        <strong>填几句话，做出本店同款</strong>
+        <div class="form-grid">
+          <div v-for="field in sameStyleFields.slice(0, 4)" :key="field.key" class="form-field">
+            <label :for="`same-style-${field.key}`">{{ field.label || field.key }} <span v-if="field.required" style="color: var(--brand-red)">*</span></label>
+            <input :id="`same-style-${field.key}`" v-model="form.variables[field.key]" class="input" :placeholder="field.placeholder || `填写${field.label || field.key}`" maxlength="2000" />
+          </div>
+        </div>
+        <details v-if="sameStyleFields.length > 4">
+          <summary>更多模板信息</summary>
+          <div v-for="field in sameStyleFields.slice(4)" :key="field.key" class="form-field">
+            <label :for="`same-style-${field.key}`">{{ field.label || field.key }}{{ field.required ? '（必填）' : '' }}</label>
+            <input :id="`same-style-${field.key}`" v-model="form.variables[field.key]" class="input" :placeholder="field.placeholder" maxlength="2000" />
+          </div>
+        </details>
+      </div>
+      <div class="form-field">
+        <label for="creation-prompt">{{ sameStyleSource ? '同款出图提示词' : '简单描述产品、卖点和想要的画面' }}</label>
+        <textarea id="creation-prompt" v-model="form.prompt" class="textarea" rows="5" placeholder="描述真实产品、价格和画面风格…"></textarea>
+        <div v-if="sameStyleSource" class="row"><span class="field-hint">填空会实时更新提示词，也可直接微调下方内容。</span><button class="btn btn-sm" @click="resetSameStylePrompt">按当前填空重新生成</button></div>
       </div>
 
       <div class="form-grid">
         <div class="form-field">
           <label>图片标题（内部记录与封面标题）</label>
           <input v-model="form.title" class="input" placeholder="例如：招牌手冲双人套餐主图 / 开业特惠海报" />
+        </div>
+        <div class="form-field full model-field">
+          <label>生成模型</label>
+          <div class="current-model-card">
+            <div class="stack" style="gap: 7px"><strong>{{ selectedModel?.short_label || selectedModel?.label || (modelsLoading ? '正在加载模型…' : '暂无可用模型') }}</strong><div class="row" style="flex-wrap: wrap"><span class="badge badge-gray">{{ selectedModel?.channel_name || selectedModel?.provider_label || '默认通道' }}</span><span v-for="res in selectedModel?.resolutions || []" :key="res" class="badge badge-gray">{{ res }}</span><span v-if="selectedModel?.duration_range" class="badge badge-blue">{{ selectedModel.duration_range }}</span></div></div>
+            <button class="btn" :disabled="modelsLoading || !imageModels.length" @click="showModelPicker = true">切换模型</button>
+          </div>
+          <strong class="field-hint">{{ currentEstimate.label }}</strong>
+          <p v-if="!modelsLoading && !imageModels.length" class="field-hint">暂未获取可用模型，请刷新或联系管理员配置通道。<button class="btn btn-sm" @click="loadAll">重新加载</button></p>
+          <ModelPickerModal :open="showModelPicker" :models="imageModels" :image-quantity="imageQuantity" :selected-key="modelSelection" @select="modelSelection = $event" @close="showModelPicker = false" />
+          <span class="field-hint">{{ selectedModel?.ratios?.length ? `支持比例：${selectedModel.ratios.join(' / ')}` : '模型由后台上架，可自由切换通道。' }}</span>
         </div>
 
         <template v-if="activeApp === 'ecom_detail'">
@@ -152,9 +185,7 @@
           <div class="form-field">
             <label>画幅尺寸比例</label>
             <select v-model="form.aspect_ratio" class="select">
-              <option value="1:1">1:1 方形（团购商品主图 / 朋友圈九宫格）</option>
-              <option value="9:16">9:16 竖屏海报（视频号封面 / 朋友圈大图）</option>
-              <option value="16:9">16:9 横幅（小程序首页轮播 Banner）</option>
+              <option v-for="ratio in (selectedModel?.ratios?.length ? selectedModel.ratios : ['1:1', '9:16', '16:9'])" :key="ratio" :value="ratio">{{ ratio }}</option>
             </select>
           </div>
           <div class="form-field">
@@ -172,12 +203,7 @@
           </div>
         </template>
 
-        <template v-if="selectedTpl && (selectedTpl.variables_schema || []).length">
-          <div v-for="v in selectedTpl.variables_schema" :key="v.key" class="form-field">
-            <label>{{ v.label }} <span v-if="v.required" style="color: var(--brand-red)">*</span></label>
-            <input v-model="form.variables[v.key]" class="input" :placeholder="v.placeholder || `请输入${v.label}`" />
-          </div>
-        </template>
+
 
         <div v-if="activeApp === 'ecom_detail' && form.spec_key === 'set_6_pages'" class="form-field full stack">
           <label>6 屏商业详情页逐屏编排（可选填自定义每屏标题、卖点及实拍图；全部留空则完全按所选行业模板自动排版）</label>
@@ -194,10 +220,7 @@
           </div>
         </div>
 
-        <div class="form-field full">
-          <label>{{ selectedTpl ? '补充产品描述或画面细节（可选）' : '简单描述你的产品、卖点和想要的效果' }}</label>
-          <textarea v-model="form.prompt" class="textarea" rows="3" placeholder="例如：现磨手冲拿铁搭配提拉米苏，暖色木桌自然光特写，突出双人下午茶惬意氛围..."></textarea>
-        </div>
+
 
         <div class="form-field full" v-if="imageAssets.length">
           <label>可选：上传/选用门店实拍参考图（来自素材中心）</label>
@@ -209,10 +232,12 @@
         </div>
       </div>
 
+      <QuoteSummary :quote="quote" :message="quoteMessage" :loading="quoteLoading" :estimate="currentEstimate.total" @refresh="refreshQuote" />
+      <button v-if="retryAvailable" class="btn" :disabled="submitting" @click="retryUnknownCreation">查询 / 重试上次提交（保留原请求，不重复扣费）</button>
       <div class="row">
         <span class="field-hint">AI 模型由平台统一托管，无需商家申请 Key；成图可直接设为团购封面、详情长图或小程序轮播图。</span>
         <div class="spacer"></div>
-        <button class="btn btn-primary" :disabled="submitting" @click="submitImage">
+        <button class="btn btn-primary" :disabled="submitting || modelsLoading || !selectedModel || !canSubmit" @click="submitImage">
           {{ submitting ? '商业图片生成中...' : `立即生成${currentTypeMeta.label}` }}
         </button>
       </div>
@@ -285,6 +310,9 @@
 </template>
 
 <script setup lang="ts">
+import ModelPickerModal from '@/components/ModelPickerModal.vue'
+import QuoteSummary from '@/components/QuoteSummary.vue'
+import { modelEstimate, useCreativeQuote } from '@/utils/creativePricing'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, makeIdempotencyKey } from '@/api/client'
@@ -344,6 +372,8 @@ function makeDefaultScreens() {
 
 const form = reactive<any>({
   title: '',
+  channel_id: null,
+  model_code: '',
   aspect_ratio: '1:1',
   spec_key: 'set_6_pages',
   theme_style: 'food_red',
@@ -353,6 +383,174 @@ const form = reactive<any>({
   ref_asset_ids: [] as number[],
   screens: makeDefaultScreens(),
 })
+
+const imageModels = ref<any[]>([])
+const modelsLoading = ref(true)
+const showModelPicker = ref(false)
+function modelKey(model: any) { return `${model.channel_id ?? 'legacy'}:${model.model_code}` }
+const selectedModel = computed(() => imageModels.value.find(model => model.model_code === form.model_code && (model.channel_id ?? null) === form.channel_id))
+const imageQuantity = computed(() => activeApp.value === 'ecom_detail' && form.spec_key === 'set_6_pages' ? 6 : 1)
+const currentEstimate = computed(() => modelEstimate(selectedModel.value, 15, imageQuantity.value))
+const { quote, loading: quoteLoading, message: quoteMessage, canSubmit, refresh: refreshQuote, submissionKey, prepareSubmission, replaySubmission, retryAvailable, submitted, invalidate } = useCreativeQuote(
+  () => activeApp.value, () => ({ channel_id: form.channel_id, model_code: form.model_code, template_id: selectedTpl.value?.id || null, spec_key: activeApp.value === 'ecom_detail' ? form.spec_key : 'single_image', aspect_ratio: form.aspect_ratio }), api, makeIdempotencyKey)
+const modelSelection = computed({
+  get: () => form.model_code ? modelKey(form) : '',
+  set: (key: string) => {
+    const model = imageModels.value.find(item => modelKey(item) === key)
+    if (model) { form.channel_id = model.channel_id ?? null; form.model_code = model.model_code; alignModel() }
+  },
+})
+function alignModel() {
+  const ratios = selectedModel.value?.ratios || []
+  if (ratios.length && !ratios.includes(form.aspect_ratio)) form.aspect_ratio = ratios[0]
+}
+watch(selectedModel, alignModel)
+let modelPriceRevision = 0
+watch(() => [selectedTpl.value?.id, form.spec_key], async () => {
+  const revision = ++modelPriceRevision, app = activeApp.value
+  try {
+    const result = await api.get('/api/v1/merchant/creative/image-models', { app_code: app, template_id: selectedTpl.value?.id, spec_key: app === 'ecom_detail' ? form.spec_key : 'single_image' })
+    if (revision !== modelPriceRevision || app !== activeApp.value) return
+    for (const model of imageModels.value) {
+      const priced = (result.models || []).find((item: any) => modelKey(item) === modelKey(model))
+      if (priced) Object.assign(model, { sale_unit_price: priced.sale_unit_price, billing_unit: priced.billing_unit, priced: priced.priced })
+    }
+  } catch { for (const model of imageModels.value) model.priced = false }
+})
+
+const sameStyleCase = ref<any>(null)
+const sameStyleSource = computed(() => selectedTpl.value || sameStyleCase.value)
+const defaultFields = [
+  { key: 'store_name', label: '门店名', placeholder: '如：拾光咖啡' },
+  { key: 'product_name', label: '产品/套餐名', placeholder: '如：双人下午茶套餐' },
+  { key: 'selling_points', label: '核心卖点/价格', placeholder: '如：现磨咖啡配甜点，双人 68 元' },
+  { key: 'scene_style', label: '画面风格/补充', placeholder: '如：自然光、温馨门店' },
+]
+const sameStyleFields = computed<any[]>(() => {
+  const schema = sameStyleSource.value?.variables_schema
+  if (!schema?.length) return defaultFields
+  const fields = [...schema]
+  for (const field of defaultFields) {
+    if (fields.length >= 4) break
+    if (!fields.some((item) => item.key === field.key || (field.key === 'product_name' && item.key === 'product_title'))) fields.push(field)
+  }
+  return fields
+})
+const promptValues = computed<Record<string, string>>(() => {
+  const variables = form.variables
+  const values: Record<string, string> = {}
+  for (const field of sameStyleFields.value) values[field.key] = String(variables[field.key] || '').trim() || `【${field.label || field.key}】`
+  const product = variables.product_name || variables.product_title || variables.headline
+  const selling = [variables.selling_points, variables.price, variables.offer_text].filter(Boolean).join('；')
+  return {
+    ...values,
+    store_name: variables.store_name || (sameStyleFields.value.some((field) => field.key === 'store_name') ? '【门店名】' : '本店'),
+    product_name: product || '【产品/套餐名】',
+    selling_points: selling || '【核心卖点/价格】',
+    scene_style: variables.scene_style || variables.pain_point || sameStyleSource.value?.style || '自然真实，突出商品细节',
+  }
+})
+
+const sameStylePromptTemplate = computed(() => {
+  let template = sameStyleSource.value?.user_prompt_template ||
+    `请为「{store_name}」的「{product_name}」制作商品图片。重点展示：{selling_points}。画面风格与补充：{scene_style}。参考「${sameStyleSource.value?.title || '本店商品'}」的表达方式，信息真实，不编造价格和功效。`
+  const aliases: Record<string, string> = { product_title: 'product_name', price: 'selling_points', offer_text: 'selling_points', pain_point: 'scene_style' }
+  const slots = new Set(Array.from(template.matchAll(/\{\{?\s*([A-Za-z_][\w]*)\s*\}?\}/g), (match: any) => match[1]))
+  for (const field of sameStyleFields.value) {
+    if (!slots.has(field.key) && !slots.has(aliases[field.key] || field.key)) template += `\n${field.label || field.key}：{${field.key}}。`
+  }
+  return template
+})
+
+type PromptSpan = { key: string; start: number; end: number }
+let promptSpans: PromptSpan[] = []
+let trackedPrompt = ''
+function resetSameStylePrompt() {
+  const template = sameStylePromptTemplate.value
+  let text = '', offset = 0
+  promptSpans = []
+  for (const match of template.matchAll(/\{\{?\s*([A-Za-z_][\w]*)\s*\}?\}/g)) {
+    text += template.slice(offset, match.index)
+    const start = text.length
+    text += promptValues.value[match[1]] || `【${match[1]}】`
+    promptSpans.push({ key: match[1], start, end: text.length })
+    offset = match.index! + match[0].length
+  }
+  form.prompt = trackedPrompt = text + template.slice(offset)
+}
+
+function trackManualPromptEdit() {
+  const next = String(form.prompt)
+  if (next === trackedPrompt) return
+  let start = 0, tail = 0
+  while (start < next.length && start < trackedPrompt.length && next[start] === trackedPrompt[start]) start++
+  while (tail < next.length - start && tail < trackedPrompt.length - start && next[next.length - 1 - tail] === trackedPrompt[trackedPrompt.length - 1 - tail]) tail++
+  const oldEnd = trackedPrompt.length - tail
+  const delta = next.length - trackedPrompt.length
+  // A manually rewritten field loses its automatic span; unrelated field spans keep their positions.
+  promptSpans = promptSpans.filter((span) => span.end <= start || span.start >= oldEnd).map((span) =>
+    span.start >= oldEnd ? { ...span, start: span.start + delta, end: span.end + delta } : span)
+  trackedPrompt = next
+}
+
+watch([sameStyleSource, promptValues], ([source, values], [previousSource, previousValues]) => {
+  if (!source) return
+  if (source !== previousSource || !form.prompt) return resetSameStylePrompt()
+  trackManualPromptEdit()
+  let draft = String(form.prompt)
+  const changedKeys = Object.keys(values).filter((key) => values[key] !== previousValues?.[key])
+  for (let index = promptSpans.length - 1; index >= 0; index--) {
+    const span = promptSpans[index]
+    if (!changedKeys.includes(span.key)) continue
+    const value = values[span.key]
+    draft = draft.slice(0, span.start) + value + draft.slice(span.end)
+    const delta = value.length - (span.end - span.start)
+    span.end += delta
+    for (let later = index + 1; later < promptSpans.length; later++) {
+      promptSpans[later].start += delta
+      promptSpans[later].end += delta
+    }
+  }
+  // If a slot itself was manually rewritten, keep that text and add the new field as an explicit instruction.
+  const slots = new Set(Array.from(sameStylePromptTemplate.value.matchAll(/\{\{?\s*([A-Za-z_][\w]*)\s*\}?\}/g), (match: any) => match[1]))
+  for (const key of changedKeys) {
+    if (!slots.has(key) || promptSpans.some((span) => span.key === key)) continue
+    const label = sameStyleFields.value.find((field) => field.key === key)?.label || defaultFields.find((field) => field.key === key)?.label || key
+    draft += `\n${label}：`
+    const start = draft.length
+    draft += values[key]
+    promptSpans.push({ key, start, end: draft.length })
+  }
+  form.prompt = trackedPrompt = draft
+})
+
+function leaveSameStyle() {
+  selectedTpl.value = null
+  sameStyleCase.value = null
+}
+
+function prepareSameStyle(_source: any) {
+  importedProductId.value = null
+  form.price_label = ''
+  form.screens = makeDefaultScreens()
+  const schema = sameStyleFields.value
+  form.variables = Object.fromEntries(schema.map((field: any) => [field.key, field.default || '']))
+  form.ref_asset_ids = []
+  form.prompt = ''
+}
+
+function fillSameStyleProduct(product: any, storeName: string, priceText: string) {
+  // Populate the exact schema keys; public prompt aliases are derived from these values.
+  const values: Record<string, string> = {
+    store_name: storeName, product_name: product.title, product_title: product.title,
+    headline: `${product.title} · 团购推荐`, price: priceText, offer_text: `团购价 ${priceText}`,
+    selling_points: [product.content_desc, product.usage_rules, ...(sameStyleFields.value.some((field) => ['price', 'offer_text'].includes(field.key)) ? [] : [`团购价 ${priceText}`])].filter(Boolean).join('；'),
+  }
+  for (const field of sameStyleFields.value) {
+    if (values[field.key] !== undefined) form.variables[field.key] = values[field.key]
+  }
+  form.variables.store_name = storeName
+}
 
 const imageAssets = computed(() => assets.value.filter((a) => (a.asset_type || a.file_type || a.media_type) === 'image'))
 const categories = computed(() => Array.from(new Set(templates.value.map((t) => t.category).filter(Boolean))))
@@ -390,8 +588,13 @@ function useShowcaseAsSameStyle(sc: any) {
   } else {
     // 找不到同应用同行业模板时切入自由创作并预填该案例主题，绝不误套其他行业或应用模板
     selectedTpl.value = null
+    sameStyleCase.value = sc
+    prepareSameStyle(sc)
+    form.aspect_ratio = sc.aspect_ratio || (activeApp.value === 'promo_image' ? '16:9' : '1:1')
+    alignModel()
+    form.spec_key = 'set_6_pages'
     form.title = `${sc.title} · 本店同款`
-    form.prompt = `${sc.category}行业商业视觉，参考「${sc.title}」的棚拍质感与构图风格`
+
     tab.value = 'create'
   }
 }
@@ -399,7 +602,10 @@ function useShowcaseAsSameStyle(sc: any) {
 let loadSeq = 0
 function switchApp(code: ImageAppCode) {
   activeApp.value = code
-  selectedTpl.value = null
+  leaveSameStyle()
+  importedProductId.value = null
+  form.variables = {}
+  form.prompt = ''
   templates.value = []
   creations.value = []
   tplCategory.value = ''
@@ -411,17 +617,17 @@ function switchApp(code: ImageAppCode) {
 }
 
 function pickTemplate(t: any) {
+  sameStyleCase.value = null
   selectedTpl.value = t
+  prepareSameStyle(t)
   form.title = `${t.title} · 本店定制`
   form.aspect_ratio = t.aspect_ratio || (activeApp.value === 'promo_image' ? '16:9' : '1:1')
-  form.prompt = t.sample_script || ''
+  alignModel()
+  form.prompt = ''
   if (activeApp.value === 'ecom_detail') {
     form.spec_key = Number(t.page_count) === 1 ? 'single_poster' : 'set_6_pages'
     form.screens = makeDefaultScreens()
   }
-  const vars: Record<string, string> = {}
-  for (const v of t.variables_schema || []) vars[v.key] = v.default || ''
-  form.variables = vars
   tab.value = 'create'
 }
 
@@ -434,13 +640,8 @@ function fillFromProduct(idStr: string) {
   const priceText = `¥${(p.price_fen / 100).toFixed(2)}`
   form.title = `${p.title} · ${currentTypeMeta.value.label}`
   form.price_label = `团购价 ${priceText}`
-  form.prompt = `${p.title}，${p.content_desc || '到店热销人气套餐'}，${p.usage_rules || ''}`
-  form.variables.product_name = p.title
-  form.variables.product_title = p.title
-  form.variables.headline = `${p.title} 限时特惠`
-  form.variables.offer_text = `团购价 ${priceText}`
-  form.variables.store_name = storeName
-  form.variables.selling_points = p.content_desc || '品质优选'
+  fillSameStyleProduct(p, storeName, priceText)
+  if (!sameStyleSource.value) form.prompt = `${p.title}，${p.content_desc || ''}，团购价${priceText}`
   if (activeApp.value === 'ecom_detail') {
     form.screens[0].heading = p.title
     form.screens[0].copy = p.content_desc || '门店人气精选'
@@ -451,17 +652,24 @@ function fillFromProduct(idStr: string) {
 
 async function submitImage() {
   if (!form.title.trim() || submitting.value) return pushToast('请填写图片标题', 'warn')
+  if (modelsLoading.value || !selectedModel.value) return pushToast('请先选择可用的生成模型', 'warn')
   if (!selectedTpl.value && !form.prompt.trim() && activeApp.value !== 'ecom_detail') {
     return pushToast('请简单描述你的产品或宣传内容', 'warn')
   }
+  const missing = sameStyleFields.value.find((field) => field.required && !String(form.variables[field.key] || '').trim())
+  if (sameStyleSource.value && missing) return pushToast(`请填写${missing.label || missing.key}`, 'warn')
+  if (!canSubmit.value) return pushToast(quoteMessage.value, 'warn')
   submitting.value = true
   try {
     const payload: any = {
+      quote_id: quote.value?.quote_id,
       mode: selectedTpl.value ? 'template' : 'free',
       template_id: selectedTpl.value?.id || null,
       title: form.title.trim(),
       prompt: form.prompt.trim(),
       aspect_ratio: form.aspect_ratio,
+      channel_id: form.channel_id,
+      model_code: form.model_code,
       theme_style: form.theme_style,
       price_label: form.price_label.trim(),
       variables: form.variables,
@@ -481,17 +689,36 @@ async function submitImage() {
         }
       }
     }
-    const res = await api.post(`/api/v1/merchant/creative/${activeApp.value}/creations`, payload, {
-      idempotencyKey: makeIdempotencyKey(`img_${activeApp.value}`),
+    const requestPayload = prepareSubmission(payload)
+    const res = await api.post(`/api/v1/merchant/creative/${activeApp.value}/creations`, requestPayload, {
+      idempotencyKey: submissionKey(requestPayload),
     })
     pushToast(`图片生成完成：${res.task_id}`, 'success')
     tab.value = 'mine'
-    await Promise.all([loadAll(), refreshMerchantSummary()])
+    await Promise.all([loadAll(), refreshMerchantSummary(), refreshQuote()])
+    submitted()
   } catch (e: any) {
+    if (e.code === 40009) { submitted(); invalidate(e.message) }
+    else if (!e.code || e.code === -1) retryAvailable.value = true
+    if (e.data?.task_id && /已.*退回/.test(e.message || '')) { submitted(); await Promise.all([refreshQuote(), refreshMerchantSummary()]) }
     pushToast(e.message || '图片生成失败', 'error')
   } finally {
     submitting.value = false
   }
+}
+
+async function retryUnknownCreation() {
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    const result = await replaySubmission()
+    submitted(); tab.value = 'mine'
+    pushToast(`已取得上次任务：${result.task_id}`, 'success')
+    await Promise.all([loadAll(), refreshMerchantSummary(), refreshQuote()])
+  } catch (cause: any) {
+    if (cause.code === 40009 || cause.data?.task_id) { submitted(); invalidate(cause.message) }
+    pushToast(cause.message || '暂未取得任务结果，可继续查询', 'error')
+  } finally { submitting.value = false }
 }
 
 async function bindToProduct(c: any) {
@@ -527,15 +754,21 @@ async function bindToProduct(c: any) {
 async function loadAll() {
   const seq = ++loadSeq
   const app = activeApp.value
-  const [tpls, list, asts, prods, stList, scRes] = await Promise.all([
+  modelsLoading.value = true
+  const [tpls, list, asts, prods, stList, scRes, modelCatalog] = await Promise.all([
     api.get(`/api/v1/merchant/creative/${app}/templates`).catch(() => []),
     api.get(`/api/v1/merchant/creative/${app}/creations`).catch(() => []),
     api.get('/api/v1/merchant/assets', { page: 1, page_size: 80 }).catch(() => ({ items: [] })),
     api.get('/api/v1/merchant/group-buy/products', { page: 1, page_size: 50 }).catch(() => ({ items: [] })),
     api.get('/api/v1/merchant/group-buy/stores', { page: 1, page_size: 20 }).catch(() => ({ items: [] })),
     api.get('/api/v1/merchant/creative/showcase').catch(() => ({ items: [] })),
+    api.get('/api/v1/merchant/creative/image-models', { app_code: app, spec_key: app === 'ecom_detail' ? form.spec_key : 'single_image', template_id: selectedTpl.value?.id }).catch(() => null),
   ])
   if (seq !== loadSeq) return
+  modelsLoading.value = false
+  imageModels.value = modelCatalog?.models || []
+  if (!selectedModel.value) { form.model_code = modelCatalog?.default_model || ''; form.channel_id = modelCatalog?.default_channel_id ?? null }
+  alignModel()
   templates.value = Array.isArray(tpls) ? tpls : tpls?.items || []
   creations.value = Array.isArray(list) ? list : list?.items || []
   assets.value = Array.isArray(asts) ? asts : asts?.items || []
@@ -553,6 +786,15 @@ onMounted(loadAll)
 </script>
 
 <style scoped>
+.current-model-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; border: 1px solid var(--border-color); border-radius: 14px; background: #fafbfc; }
+.current-model-card strong { font-size: 17px; overflow-wrap: anywhere; }
+.current-model-card .btn { flex-shrink: 0; }
+@media (max-width: 480px) { .current-model-card { align-items: stretch; flex-direction: column; } }
+.model-field label { font-size: 14px; font-weight: 700; }
+.model-select { min-height: 44px; font-size: 14px; font-weight: 600; }
+.same-style-editor { padding-bottom: 16px; border-bottom: 1px solid var(--border-color); }
+.same-style-editor .form-grid { gap: 12px; }
+
 .showcase-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
 .showcase-card { display: flex; gap: 12px; padding: 10px; border-radius: 12px; border: 1px solid var(--border-color); background: var(--bg-card); align-items: center; }
 .showcase-img { width: 88px; height: 116px; border-radius: 8px; object-fit: cover; cursor: pointer; flex-shrink: 0; }

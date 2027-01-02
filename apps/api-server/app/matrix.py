@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from anyio import to_thread
 from fastapi import APIRouter, Request
-from pydantic import Field
+from pydantic import Field, StrictBool
 from sqlalchemy import func, inspect, select, text
 
 from . import core
@@ -411,3 +411,94 @@ def _mashup(body, db, user):
         reference(db, mid, key, "mashup", row.id)
     return produce(db, user.merchant, task, row, "video", body.name + ".mp4",
                    lambda: render(clips, body.aspect_ratio, bgm, body.bgm_style, body.subtitle_preset, body.name))
+
+
+class StudioInput(GenerateIn):
+    prompt: str = Field(default='', max_length=10000)
+    aspect_ratio: str = '9:16'
+    resolution: str = '720p'
+    channel_id: Id | None = None
+    quote_id: str | None = Field(default=None, max_length=100)
+    generation_mode: Literal['text', 'reference_images', 'first_last_frame'] | None = None
+    first_frame_asset_id: Id | None = None
+    last_frame_asset_id: Id | None = None
+    generate_audio: StrictBool | None = None
+    extra_notes: str = Field(default='', max_length=4000)
+    draft_id: Id | None = None
+
+
+@router.get('/studio/models')
+def studio_models(db: DB, user: User, duration_sec: int = 15):
+    from . import ai_providers, creative_media, creative_pricing
+    core.check_app(db, user.merchant, 'matrix')
+    result, capabilities = [], {}
+    for code, capability in (('video_gen', 'video_gen'), ('product_image', 'image_gen')):
+        try:
+            core.check_app(db, user.merchant, code)
+            catalog = ai_providers.model_catalog(db, user.merchant, code, capability, demo=creative_media.demo_environment())
+            priced = creative_pricing.priced_catalog(db, user.merchant, code, catalog, duration=max(1, min(60, duration_sec)))
+            items = [{**item, 'service_type': capability, 'mode': 'video' if capability == 'video_gen' else 'image',
+                      'aspect_ratios': item.get('ratios', []), 'spec_label': item['label']} for item in priced['models']]
+            capabilities[capability] = {'models': items, 'status': 'available' if items else 'unavailable',
+                                       'message': '' if items else '暂无可用的视频模型' if capability == 'video_gen' else '暂无可用的图片模型'}
+            result.extend(items)
+        except core.BusinessError as exc:
+            capabilities[capability] = {'models': [], 'status': 'unavailable', 'code': exc.code, 'message': exc.message}
+    return {'models': result, 'capabilities': capabilities}
+
+
+@router.post('/studio/quote')
+def studio_quote(body: StudioInput, db: DB, user: User):
+    from . import creative_pricing
+    return creative_pricing.issue(db, user.merchant, 'video_gen' if body.mode == 'video' else 'product_image',
+                                  body.model_dump(), permission_app='matrix')
+
+
+@router.post('/studio/generations')
+async def studio_generate(body: StudioInput, db: DB, user: User, request: Request):
+    return await to_thread.run_sync(_studio_generate, body, db, user, limiter=request.app.state.media_workers)
+
+
+def _studio_generate(body, db, user):
+    from . import ai_providers, ai_inference, creative_media, creative_pricing, assets
+    from .creative_capabilities import resolve_image_paths
+    if previous := begin_submission(db):
+        return previous
+    core.check_app(db, user.merchant, 'matrix')
+    if not body.prompt.strip() or not body.quote_id:
+        fail(40001, '请填写创作内容并确认报价')
+    code = 'video_gen' if body.mode == 'video' else 'product_image'
+    confirmed = creative_pricing.validate(db, user.merchant, code, body.quote_id, body.model_dump(), permission_app='matrix')
+    if body.conversation_id:
+        conversation(body.conversation_id, db, user)
+    config = ai_providers.runtime_config(db, user.merchant, code, 'video_gen' if body.mode == 'video' else 'image_gen',
+        demo=creative_media.demo_environment(), channel_id=body.channel_id, use_channels=body.channel_id is not None)
+    images = resolve_image_paths(db, user.merchant, body.model_dump())
+    for aid in images:
+        assets.check_product_access(db, user, aid)
+    spec = next((m for m in config.get('models_json', []) if m['id'] == body.model_code), {})
+    config = {**config, 'default_model': body.model_code, 'model_spec': spec,
+              'reference_paths': [images[aid] for aid in body.ref_asset_ids],
+              'first_frame_path': images.get(body.first_frame_asset_id), 'last_frame_path': images.get(body.last_frame_asset_id)}
+    require_space(user.merchant)
+    tariff = db.get(Spec, confirmed.pricing['spec_id'])
+    task = start_task(db, user.merchant, tariff, confirmed.pricing['billable_quantity'], pricing_snapshot=confirmed.pricing)
+    task.app_code, task.title, task.model_code = 'matrix', body.prompt[:40], body.model_code
+    confirmed.task_id = task.task_id
+    if not body.conversation_id:
+        body.conversation_id = add(db, Conversation(merchant_id=user.merchant_id, title=body.prompt[:40])).id
+    params = {**body.model_dump(), **confirmed.parameters, 'mode': body.mode, 'conversation_id': body.conversation_id}
+    row = add(db, Generation(merchant_id=user.merchant_id, task_id=task.task_id, request_json=params,
+                             conversation_id=body.conversation_id, provider=config['provider_type']))
+    for aid in images:
+        reference(db, user.merchant_id, aid, 'generation', row.id)
+    def render_studio():
+        request = {**params, 'prompt': body.prompt + ('\n补充要求：' + body.extra_notes if body.extra_notes else '')}
+        if config['provider_type'] == 'local_demo':
+            from .matrix_provider import mock_media
+            request['resolution'] = '720p' if body.mode == 'video' else '1K'
+            return mock_media(request, list(images.values()))
+        if body.mode == 'video':
+            return ai_inference.generate_video(config, request)
+        return ai_inference.generate_image({**config, 'aspect_ratio': body.aspect_ratio}, request['prompt'])
+    return produce(db, user.merchant, task, row, body.mode, task.task_id + ('.mp4' if body.mode == 'video' else '.png'), render_studio)

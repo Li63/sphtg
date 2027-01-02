@@ -25,8 +25,8 @@ Page({
     pendingCheckoutKey: ''
   },
 
-  onLoad() {
-    this.loadMenu()
+  onShow() {
+    return this.loadMenu()
   },
 
   onPullDownRefresh() {
@@ -47,22 +47,32 @@ Page({
       }))
       const savedPhone = api.getMerchantStorage('customer_phone', '')
       const savedName = api.getMerchantStorage('customer_name', '')
+      const storeId = api.getMerchantStorage('selected_store_id', 0)
       this.setData({
         loading: false,
         primaryColor: (data.theme && data.theme.primary_color) || '#c62d33',
         stores: data.stores || [],
+        selectedStoreIdx: Math.max(0, (data.stores || []).findIndex(store => store.id === storeId)),
         categories: cats,
         allProducts: products,
         customerPhone: savedPhone,
         customerName: savedName
-      }, () => this.applyFilter())
+      }, () => {
+        this.applyFilter()
+        this.syncCart(api.getMerchantStorage('cart', {}))
+      })
     } catch (e) {
       this.setData({ loading: false })
     }
   },
 
   onStoreChange(e) {
-    this.setData({ selectedStoreIdx: Number(e.detail.value || 0) })
+    this.setData({ selectedStoreIdx: Number(e.detail.value || 0) }, () => {
+      const store = this.data.stores[this.data.selectedStoreIdx]
+      if (store) api.setMerchantStorage('selected_store_id', store.id)
+      this.applyFilter()
+      this.syncCart(this.data.cart)
+    })
   },
 
   onCategoryTap(e) {
@@ -79,18 +89,25 @@ Page({
     const list = allProducts.filter((p) => {
       const catOk = activeCategoryId === 0 || Number(p.category_id || 0) === activeCategoryId
       const kwOk = !q || `${p.title} ${p.content_desc || ''}`.toLowerCase().includes(q)
-      return catOk && kwOk
+      return catOk && kwOk && this.availableInStore(p)
     })
     this.setData({ visibleProducts: list })
   },
 
+  availableInStore(product) {
+    const store = this.data.stores[this.data.selectedStoreIdx]
+    return !store || !product.applicable_store_ids || !product.applicable_store_ids.length || product.applicable_store_ids.includes(store.id)
+  },
+
+  noop() {},
+
   onAddCart(e) {
     const id = Number(e.currentTarget.dataset.id)
     const prod = this.data.allProducts.find((p) => p.id === id)
-    if (!prod) return
+    if (!prod || !this.availableInStore(prod)) return
     const next = { ...this.data.cart }
     const cur = next[id] || 0
-    if (cur >= (prod.stock || 99)) {
+    if (cur >= (prod.stock || 0)) {
       return wx.showToast({ title: '已达当前库存上限', icon: 'none' })
     }
     next[id] = cur + 1
@@ -112,10 +129,13 @@ Page({
   },
 
   syncCart(cart) {
+    cart = { ...cart }
     const list = []
     let count = 0
     let totalFen = 0
     for (const p of this.data.allProducts) {
+      if (!this.availableInStore(p)) { delete cart[p.id]; continue }
+      if (cart[p.id]) cart[p.id] = Math.min(cart[p.id], p.stock || 0)
       const qty = cart[p.id] || 0
       if (qty > 0) {
         count += qty
@@ -129,6 +149,7 @@ Page({
       cartCount: count,
       cartTotalYuan: (totalFen / 100).toFixed(2)
     })
+    api.setMerchantStorage('cart', cart)
   },
 
   onToggleCartSheet() {

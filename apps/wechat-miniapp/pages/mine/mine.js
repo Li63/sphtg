@@ -1,3 +1,4 @@
+const { navigateToStore } = require('../../utils/navigation')
 const api = require('../../utils/api')
 
 Page({
@@ -17,6 +18,7 @@ Page({
     showCodeModal: false,
     showRechargeModal: false,
     showPointsModal: false,
+    showCouponsModal: false,
     actionLoading: false,
     pendingRechargeSig: '',
     pendingRechargeKey: '',
@@ -49,8 +51,10 @@ Page({
         primaryStore: (data.stores && data.stores[0]) || null,
         rechargePackages: data.recharge_packages || [],
         pointsItems: data.points_items || [],
-        coupons: data.coupons || []
+        coupons: []
       })
+      const coupons = await api.get('/api/v1/customer/group-buy/coupons', { merchant_id: api.getMerchantId() })
+      this.setData({ coupons: coupons.items || [] })
       const savedPhone = api.getMerchantStorage('customer_phone', '')
       const savedCode = api.getMerchantStorage('member_code', '')
       if (savedPhone) {
@@ -66,6 +70,7 @@ Page({
   onMemberCodeInput(e) { this.setData({ memberCodeInput: e.detail.value }) },
 
   async onBindMember() {
+    if (this.data.loggingIn) return
     const phone = (this.data.phoneInput || '').trim()
     if (!/^1\d{10}$/.test(phone)) {
       return wx.showToast({ title: '请输入 11 位手机号', icon: 'none' })
@@ -99,6 +104,8 @@ Page({
         rechargePackages: res.recharge_packages || this.data.rechargePackages,
         pointsItems: res.points_items || this.data.pointsItems
       })
+      const coupons = await api.get('/api/v1/customer/group-buy/coupons', { merchant_id: api.getMerchantId() })
+      this.setData({ coupons: coupons.items || [] })
       if (!silent) wx.showToast({ title: '会员身份已绑定', icon: 'success' })
     } catch (e) {
       this.setData({ loggingIn: false })
@@ -112,7 +119,8 @@ Page({
     api.removeMerchantStorage('customer_phone')
     api.removeMerchantStorage('customer_name')
     api.removeMerchantStorage('member_code')
-    this.setData({ member: null, phoneInput: '', nicknameInput: '', memberCodeInput: '' })
+    for (const key of ['orders', 'bookings', 'cart', 'coupons']) api.removeMerchantStorage(key)
+    this.setData({ member: null, phoneInput: '', nicknameInput: '', memberCodeInput: '', coupons: [], orderCount: 0, showCodeModal: false, showRechargeModal: false, showPointsModal: false, showCouponsModal: false })
     wx.showToast({ title: '已安全退出', icon: 'none' })
   },
 
@@ -133,6 +141,10 @@ Page({
     this.setData({ showPointsModal: true })
   },
   onClosePoints() { this.setData({ showPointsModal: false }) },
+  noop() {},
+  onOpenCoupons() { this.setData({ showCouponsModal: true }) },
+  onCloseCoupons() { this.setData({ showCouponsModal: false }) },
+  onUseCoupon() { this.setData({ showCouponsModal: false }); api.navigateSmart('/pages/menu/menu') },
 
   async onDoRecharge(e) {
     if (this.data.actionLoading || !this.data.member) return
@@ -213,14 +225,5 @@ Page({
     wx.makePhoneCall({ phoneNumber: phone })
   },
 
-  onNavStore() {
-    const st = this.data.primaryStore
-    if (!st) return
-    wx.openLocation({
-      latitude: Number(st.lat || 39.90923),
-      longitude: Number(st.lng || 116.397428),
-      name: st.name,
-      address: st.address || st.name
-    })
-  }
+  onNavStore() { navigateToStore(this.data.primaryStore) }
 })

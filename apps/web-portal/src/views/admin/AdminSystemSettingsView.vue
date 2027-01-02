@@ -18,6 +18,7 @@
       <button class="tab-btn" :class="{ active: tab === 'storage' }" @click="tab = 'storage'">2. 存储配置（本地 / 阿里云 OSS）</button>
       <button class="tab-btn" :class="{ active: tab === 'public_miniapp' }" @click="tab = 'public_miniapp'">3. 平台公共小程序</button>
       <button class="tab-btn" :class="{ active: tab === 'tencent_ad' }" @click="tab = 'tencent_ad'">4. 腾讯广告开放平台</button>
+      <button class="tab-btn" :class="{ active: tab === 'media_parser' }" @click="tab = 'media_parser'">5. 自媒体解析兜底</button>
     </div>
 
     <!-- 1. 服务器与基础信息 -->
@@ -171,6 +172,28 @@
       </div>
     </div>
 
+    <div v-if="tab === 'media_parser'" class="card stack">
+      <div class="card-title">自媒体链接解析 · 本地多引擎</div>
+      <p class="field-hint">依次尝试 HTTP、yt-dlp 和本机浏览器，主素材成功保存才算完成。遇到验证码或强制登录立即停止，商家可上传本地素材继续。</p>
+      <div class="row" style="flex-wrap: wrap"><span v-for="(engine, key) in parserStatus" :key="key" class="badge" :class="engine.available ? 'badge-green' : 'badge-gray'">{{ engineNames[key] || key }}：{{ engine.available ? '已就绪' : '未检测到' }}</span><button class="btn btn-sm" @click="loadParserStatus">重新检测</button></div>
+      <div class="row" style="flex-wrap: wrap"><label><input v-model="form.media_parser.http_enabled" type="checkbox" /> HTTP 平台解析</label><label><input v-model="form.media_parser.yt_dlp_enabled" type="checkbox" /> yt-dlp 本地下载</label><label><input v-model="form.media_parser.browser_enabled" type="checkbox" /> 本机 Chrome / Edge</label></div>
+      <label class="form-field">显式代理（可选）<input v-model="form.media_parser.proxy_url" class="input" type="url" placeholder="留空直接连接；填写管理员自有 HTTP(S) 代理地址" /></label>
+      <div class="form-grid"><label v-for="platform in cookiePlatforms" :key="platform.key" class="form-field">{{ platform.label }}自有账号 Cookie（{{ cookiesConfigured[platform.key] ? '已保存，不回显' : '未配置' }}）<input v-model="form.media_parser.cookies[platform.key]" type="password" class="input" autocomplete="new-password" placeholder="可选，留空保留；仅发送给对应平台" /><span><input v-model="form.media_parser.clear_cookies" type="checkbox" :value="platform.key" /> 清空已保存 Cookie</span></label></div>
+      <div class="row" style="flex-wrap: wrap"><input v-model="parserTestUrl" class="input" style="flex: 1" aria-label="诊断分享链接" placeholder="粘贴公开分享链接进行诊断（请先保存配置）" /><button class="btn" :disabled="parserTesting || !parserTestUrl.trim()" @click="testParser">{{ parserTesting ? '正在逐级解析并检查落盘…' : '一键解析诊断测试' }}</button></div>
+      <div v-if="parserDiagnosis" role="status"><strong>{{ parserDiagnosis.status === 'full_success' ? '主素材解析与落盘成功' : parserDiagnosis.next_action || '未取得主素材' }}</strong><p class="field-hint">诊断编号：{{ parserDiagnosis.trace_id }} · 临时文件已清理，不进入商家素材库</p><ul><li v-for="(attempt, index) in parserDiagnosis.attempts || []" :key="index">{{ engineNames[attempt.engine] || attempt.engine }}：{{ attempt.status === 'full_success' ? '成功' : attempt.status === 'needs_user_action' ? '需要自行验证或登录' : '未取得完整素材' }}</li></ul></div>
+      <details><summary>可选第三方商业接口（默认关闭）</summary>
+      <p class="field-hint">本地引擎未取得完整素材时，可调用显式开启的商业接口。外部服务按供应商规则计费。</p>
+      <label class="row"><input v-model="form.media_parser.enabled" type="checkbox" /> 启用二级解析通道</label>
+      <div class="form-grid">
+        <label class="form-field">解析供应商<select v-model="form.media_parser.provider" class="select"><option value="tikhub">TikHub</option><option value="jizhile">极致了</option><option value="custom_json">自定义 JSON 接口</option></select></label>
+        <label class="form-field">接口完整地址<input v-model="form.media_parser.base_url" class="input mono" type="url" placeholder="https://parser.example.com/parse" /></label>
+        <label class="form-field">API Key（已保存：{{ masked.parser_key || '未配置' }}）<input v-model="form.media_parser.api_key" type="password" class="input" autocomplete="new-password" placeholder="留空保留密钥；更换地址需重新输入" /></label>
+        <label class="form-field">请求超时（秒）<input v-model.number="form.media_parser.timeout_sec" type="number" min="1" max="120" class="input" /></label>
+      </div>
+      <p class="field-hint">自定义接口接收 POST {url, platform}，返回 video_url / cover_url / image_urls / title / copy_text；供应商专用接口请填写对应的完整 HTTPS 地址。</p>
+      </details>
+    </div>
+
     <div class="row" style="justify-content: flex-end; gap: 10px">
       <span class="field-hint mono" v-if="updatedAt">上次更新：{{ String(updatedAt).slice(0, 19).replace('T', ' ') }}</span>
       <button class="btn btn-primary" :disabled="saving" @click="saveSettings">
@@ -185,19 +208,34 @@ import { onMounted, reactive, ref } from 'vue'
 import { api } from '@/api/client'
 import { pushToast } from '@/store/session'
 
-const tab = ref<'site' | 'storage' | 'public_miniapp' | 'tencent_ad'>('site')
+const tab = ref<'site' | 'storage' | 'public_miniapp' | 'tencent_ad' | 'media_parser'>('site')
 const loading = ref(false)
 const saving = ref(false)
 const updatedAt = ref('')
 const corsTip = ref('')
+const parserStatus = ref<Record<string, any>>({}), parserTestUrl = ref(''), parserTesting = ref(false), parserDiagnosis = ref<any>(null)
+const engineNames: Record<string, string> = { http: 'HTTP', yt_dlp: 'yt-dlp', ffmpeg: 'FFmpeg', browser: 'Chrome / Edge', commercial: '商业接口' }
+const cookiePlatforms = [{ key: 'douyin', label: '抖音' }, { key: 'xiaohongshu', label: '小红书' }, { key: 'kuaishou', label: '快手' }, { key: 'bilibili', label: 'B 站' }]
+const cookiesConfigured = ref<Record<string, boolean>>({})
+async function loadParserStatus() { try { parserStatus.value = await api.get('/api/v1/admin/media-parser/status') } catch { pushToast('本地引擎状态读取失败', 'warn') } }
+async function testParser() {
+  if (parserTesting.value) return
+  parserTesting.value = true
+  try { parserDiagnosis.value = await api.post('/api/v1/admin/media-parser/test', { source_url: parserTestUrl.value }) }
+  catch (cause: any) { pushToast(cause.message || '诊断失败，请检查链接', 'error') }
+  finally { parserTesting.value = false }
+}
 
 const masked = reactive({
   oss_secret: '',
   miniapp_secret: '',
   tencent_secret: '',
+  parser_key: '',
 })
 
 const form = reactive({
+  media_parser: { enabled: false, provider: 'custom_json', base_url: '', api_key: '', timeout_sec: 20,
+    http_enabled: true, yt_dlp_enabled: true, browser_enabled: true, proxy_url: '', cookies: {} as Record<string, string>, clear_cookies: [] as string[] },
   site: {
     site_name: '来客营销伴侣',
     logo_url: '',
@@ -232,6 +270,15 @@ const form = reactive({
 
 function hydrate(data: any) {
   if (!data) return
+  if (data.media_parser) {
+    for (const key of ['enabled', 'provider', 'base_url', 'timeout_sec', 'http_enabled', 'yt_dlp_enabled', 'browser_enabled', 'proxy_url'] as const) {
+      if (data.media_parser[key] !== undefined) (form.media_parser as any)[key] = data.media_parser[key]
+    }
+    form.media_parser.api_key = ''
+    form.media_parser.cookies = {}; form.media_parser.clear_cookies = []
+    cookiesConfigured.value = data.media_parser.cookies_configured || {}
+    masked.parser_key = data.media_parser.api_key_masked || ''
+  }
   if (data.site) Object.assign(form.site, data.site)
   if (data.storage) {
     form.storage.mode = data.storage.mode === 'oss' ? 'oss' : 'local'
@@ -267,6 +314,7 @@ async function loadSettings() {
   try {
     const res = await api.get('/api/v1/admin/system-settings')
     hydrate(res)
+    await loadParserStatus()
   } catch (e: any) {
     pushToast(e.message || '加载平台系统设置失败', 'error')
   } finally {
@@ -279,6 +327,11 @@ async function saveSettings() {
   saving.value = true
   try {
     const payload: any = {
+      media_parser: { enabled: form.media_parser.enabled, provider: form.media_parser.provider,
+        base_url: form.media_parser.base_url, timeout_sec: form.media_parser.timeout_sec,
+        http_enabled: form.media_parser.http_enabled, yt_dlp_enabled: form.media_parser.yt_dlp_enabled,
+        browser_enabled: form.media_parser.browser_enabled, proxy_url: form.media_parser.proxy_url,
+        cookies: { ...form.media_parser.cookies }, clear_cookies: [...form.media_parser.clear_cookies] },
       site: { ...form.site },
       storage: {
         mode: form.storage.mode,
@@ -303,6 +356,7 @@ async function saveSettings() {
     if (form.storage.oss_access_key_secret.trim()) {
       payload.storage.oss_access_key_secret = form.storage.oss_access_key_secret.trim()
     }
+    if (form.media_parser.api_key.trim()) payload.media_parser.api_key = form.media_parser.api_key.trim()
     if (form.public_miniapp.app_secret.trim()) {
       payload.public_miniapp.app_secret = form.public_miniapp.app_secret.trim()
     }

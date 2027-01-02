@@ -37,6 +37,35 @@ def coordinates(value):
     return None
 
 
+def suggest(keyword, city, key):
+    """Only coordinate-bearing tips are useful for selecting a search center."""
+    def normalize(rows):
+        items = []
+        for row in rows:
+            point = coordinates(row.get("location"))
+            if point and _text(row, "name"):
+                items.append({"id": _text(row, "id"), "name": _text(row, "name"),
+                              "district": _text(row, "district") or _text(row, "adname"),
+                              "address": _text(row, "address"), "city": _text(row, "cityname") or city,
+                              "lng": point[0], "lat": point[1]})
+        return items[:10]
+    with httpx.Client(timeout=10) as client:
+        tips = _get(client, "/v3/assistant/inputtips", key, keywords=keyword, city=city, datatype="all")
+        items = normalize(_listing(tips, "tips"))
+        if not items:
+            places = _get(client, "/v5/place/text", key, keywords=keyword, region=city, page_size=10)
+            items = normalize(_listing(places, "pois"))
+        return items
+
+
+def demo_suggestions(keyword, city):
+    return [{"id": f"demo-location-{i}", "name": f"{keyword}·{suffix}",
+             "district": f"{city or '示范城市'}示范商圈", "address": f"{keyword}示范路{i + 1}号（模拟地址）",
+             "city": city or "示范城市", "lng": round(120.1551 + i * .006, 6),
+             "lat": round(30.2741 + i * .004, 6)}
+            for i, suffix in enumerate(("中心广场", "商业街", "地铁站", "购物中心", "社区服务中心"))]
+
+
 def _point(point):
     return ",".join(f"{number:.6f}".rstrip("0").rstrip(".") for number in point)
 

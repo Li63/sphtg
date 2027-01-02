@@ -22,47 +22,52 @@
 
     <!-- 1. 高德真实地图圈选 -->
     <div v-if="tab === 'search'" class="stack">
-      <div class="card stack">
-        <div class="form-grid">
-          <div class="form-field"><label>目标城市 / 商圈地址</label><input v-model="searchForm.location" class="input" placeholder="如：杭州市西湖区 / 北京市朝阳区国贸" /></div>
-          <div class="form-field"><label>目标行业 / 关键词</label><input v-model="searchForm.industry" class="input" placeholder="如：餐饮 / 门窗 / 美容 / 咖啡" /></div>
-          <div class="form-field">
-            <label>搜索范围方式</label>
-            <select v-model="searchForm.shape" class="select">
-              <option value="circle">周边圆形范围（半径圈选）</option>
-              <option value="polygon">地图手画多边形区域</option>
-              <option value="keyword">全城关键词检索</option>
-            </select>
+      <div class="map-workspace">
+        <aside class="card stack map-controls">
+          <div class="form-field" @keydown.esc="suggestionsOpen = false">
+            <label for="map-location">定位目标位置</label>
+            <div class="location-search">
+              <input id="map-location" v-model="searchForm.location" class="input" placeholder="输入城市、商圈或地标" role="combobox" :aria-expanded="suggestionsOpen" aria-controls="location-suggestions" @input="invalidateLocation" @keyup.enter="searchSuggestions" />
+              <button class="btn btn-primary" :disabled="suggesting" @click="searchSuggestions">{{ suggesting ? '检索中' : '检索' }}</button>
+            </div>
+            <div v-if="suggestionsOpen" id="location-suggestions" class="location-suggestions" role="listbox" aria-label="地点候选">
+              <button v-for="(place, index) in suggestions" :key="place.id || index" class="location-option" role="option" :aria-selected="false" @click="selectSuggestion(place)">
+                <strong>{{ place.name }}</strong><span>{{ place.district }} {{ place.address }}</span>
+              </button>
+              <p v-if="!suggestions.length" class="field-hint">未找到匹配地点，请补充城市或换一个地标。</p>
+            </div>
+            <span v-if="searchForm.center_lng !== null" class="field-hint">已定位：{{ searchForm.center_lng.toFixed(4) }}, {{ searchForm.center_lat.toFixed(4) }}</span>
           </div>
           <div class="form-field">
-            <label>半径（米） / 采集页数（每页 25 家）</label>
-            <div class="row">
-              <input v-model.number="searchForm.radius_m" type="number" min="300" max="50000" class="input mono" style="width: 110px" />
-              <select v-model.number="searchForm.max_pages" class="select" style="width: 100px">
-                <option :value="1">1 页 (25)</option>
-                <option :value="2">2 页 (50)</option>
-                <option :value="3">3 页 (75)</option>
-                <option :value="4">4 页 (100)</option>
-              </select>
+            <label>搜索范围</label>
+            <div class="shape-buttons" aria-label="范围形状">
+              <button v-for="shape in shapes" :key="shape.value" class="btn btn-sm" :class="searchForm.shape === shape.value ? 'btn-primary' : ''" :aria-pressed="searchForm.shape === shape.value" @click="selectShape(shape.value)">{{ shape.label }}</button>
             </div>
           </div>
-        </div>
-
-        <div class="row" style="flex-wrap: wrap">
-          <button class="btn btn-primary" :disabled="searching" @click="searchPois">
-            {{ searching ? '正在调用高德地图采集...' : '🔍 开始采集周围商家与电话' }}
-          </button>
-          <button v-if="mapReady" class="btn btn-sm" @click="startDrawPolygon">✏️ 在地图上画多边形圈选</button>
-          <button v-if="drawnPolygon" class="btn btn-sm btn-soft" @click="clearDrawnPolygon">清除已画区域</button>
-          <span class="field-hint" v-if="mapReady">提示：点击地图任意位置可切换圆心（当前中心：{{ searchForm.center_lng?.toFixed(4) || '按地名解析' }}, {{ searchForm.center_lat?.toFixed(4) || '' }}）</span>
-          <span class="field-hint" v-else-if="mapError">{{ mapError }}</span>
-        </div>
-
-        <!-- 真实高德 JS API 2.0 容器 -->
-        <div ref="mapContainer" class="amap-box">
-          <div v-if="!mapReady" class="amap-placeholder">
-            {{ sdkCfg.browser_key ? '正在加载高德地图 JS API 2.0...' : '尚未在「商家配置」中填写高德 Web端 Key，当前仍可直接点上方按钮体验检索；填写后将展示真实高德互动地图' }}
+          <div class="form-field">
+            <label for="map-radius">半径 <strong>{{ Number(radiusKm).toFixed(1) }} km</strong></label>
+            <input id="map-radius" v-model.number="radiusKm" type="range" min="0.5" max="50" step="0.5" :disabled="searchForm.shape !== 'circle'" />
+            <div class="radius-labels"><span>0.5 km</span><span>50.0 km</span></div>
+            <span v-if="searchForm.shape !== 'circle'" class="field-hint">{{ searchForm.shape === 'rect' ? '在地图上拖动绘制矩形' : '在地图上逐点绘制，双击结束' }}，范围以所画区域为准。</span>
+            <button v-if="searchForm.shape !== 'circle'" class="btn btn-sm" :disabled="!mapReady" @click="startDrawPolygon">{{ drawnPolygon ? '重新绘制范围' : '开始绘制范围' }}</button>
+            <button v-if="drawnPolygon" class="btn btn-sm" @click="clearDrawnPolygon">清除范围</button>
           </div>
+          <div class="form-field">
+            <label for="map-industry">行业分类</label>
+            <select id="map-industry" v-model="industryCategory" class="select"><option value="">不限分类</option><option v-for="category in industryCategories" :key="category" :value="category">{{ category }}</option></select>
+            <input v-model="industryDetail" class="input" aria-label="细分行业" placeholder="也可输入细分行业，如：鲜花店" />
+          </div>
+          <div class="form-field"><label for="map-keyword">店名关键词（可选）</label><input id="map-keyword" v-model="searchForm.keyword" class="input" placeholder="如：某品牌门店" /></div>
+          <div class="form-field">
+            <label for="map-count">目标手机号数量</label>
+            <select id="map-count" v-model.number="searchForm.max_pages" class="select"><option v-for="page in 4" :key="page" :value="page">{{ page * 25 }} 个目标（最多检索 {{ page * 25 }} 家）</option></select>
+            <span class="field-hint">实际数量取决于商家公开电话，自动去重并剔除座机。</span>
+          </div>
+          <button class="btn btn-primary" :disabled="searching" @click="searchPois">{{ searching ? '正在查询商家…' : '查询周边商家与电话' }}</button>
+        </aside>
+        <div class="map-stage">
+          <div ref="mapContainer" class="amap-box"><div v-if="!mapReady" class="amap-placeholder">{{ mapError || (sdkCfg.browser_key ? '正在加载高德地图…' : '请在商家配置填写高德 Web 端 Key 以显示互动地图；当前可检索地点并体验圆形范围查询。') }}</div></div>
+          <p class="field-hint">{{ mapReady ? '可检索地点定位，也可点击地图设置圆心。矩形、多边形需先绘制区域。' : '地图未就绪时不支持手绘范围。' }}</p>
         </div>
       </div>
 
@@ -211,7 +216,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, getStoredToken } from '@/api/client'
 import { pushToast } from '@/store/session'
@@ -224,13 +229,25 @@ const searchForm = reactive<any>({
   shape: 'circle',
   industry: '餐饮',
   keyword: '',
-  radius_m: 3000,
+
   max_pages: 1,
   center_lng: null as number | null,
   center_lat: null as number | null,
   polygon: '',
 })
 
+const radiusKm = ref(3)
+const industryCategories = ['餐饮', '购物', '生活服务', '住宿酒店', '医疗保健', '教育文化', '运动休闲', '汽车服务', '美业丽人', '家居建材', '宠物服务', '母婴亲子']
+const industryCategory = ref('餐饮')
+const industryDetail = ref('')
+const shapes = [{ value: 'circle', label: '圆形' }, { value: 'rect', label: '矩形' }, { value: 'polygon', label: '多边形' }]
+const suggestions = ref<any[]>([])
+const suggestionsOpen = ref(false)
+const suggesting = ref(false)
+let suggestionSeq = 0
+let queryVersion = 0
+let mapInitSeq = 0
+let centerMarker: any = null
 const searching = ref(false)
 const searchSummary = ref<any>(null)
 const pois = ref<any[]>([])
@@ -282,7 +299,9 @@ function loadAmapScript(key: string, securityJsCode: string): Promise<any> {
 async function initAmap() {
   if (!sdkCfg.browser_key || !mapContainer.value) return
   try {
+    const seq = ++mapInitSeq
     const AMap = await loadAmapScript(sdkCfg.browser_key, sdkCfg.browser_security_code || '')
+    if (seq !== mapInitSeq || tab.value !== 'search' || !mapContainer.value) return
     if (amapInstance) {
       amapInstance.destroy()
       amapInstance = null
@@ -293,13 +312,15 @@ async function initAmap() {
     })
     amapInstance.addControl(new AMap.Scale())
     amapInstance.on('click', (e: any) => {
-      if (searchForm.shape === 'polygon') return
+      if (searchForm.shape !== 'circle') return
       searchForm.center_lng = Number(e.lnglat.getLng())
       searchForm.center_lat = Number(e.lnglat.getLat())
       drawCenterCircle(searchForm.center_lng, searchForm.center_lat)
     })
     mapReady.value = true
     mapError.value = ''
+    if (searchForm.center_lng !== null) drawCenterCircle(searchForm.center_lng, searchForm.center_lat)
+    renderPoiMarkers(pois.value)
   } catch (e: any) {
     mapReady.value = false
     mapError.value = e.message || '地图初始化失败'
@@ -310,9 +331,14 @@ function drawCenterCircle(lng: number, lat: number) {
   const AMap = (window as any).AMap
   if (!amapInstance || !AMap) return
   if (amapCircle) amapInstance.remove(amapCircle)
+  if (centerMarker) amapInstance.remove(centerMarker)
+  centerMarker = new AMap.Marker({ position: [lng, lat], title: searchForm.location })
+  amapInstance.add(centerMarker)
+  amapInstance.setCenter([lng, lat])
+  if (searchForm.shape !== 'circle') return
   amapCircle = new AMap.Circle({
     center: [lng, lat],
-    radius: Number(searchForm.radius_m || 3000),
+    radius: Math.round(radiusKm.value * 1000),
     strokeColor: '#e11d48',
     strokeOpacity: 0.9,
     strokeWeight: 2,
@@ -326,29 +352,37 @@ function drawCenterCircle(lng: number, lat: number) {
 function startDrawPolygon() {
   const AMap = (window as any).AMap
   if (!amapInstance || !AMap) return
-  searchForm.shape = 'polygon'
   clearDrawnPolygon()
+  if (amapCircle) { amapInstance.remove(amapCircle); amapCircle = null }
   amapMouseTool = new AMap.MouseTool(amapInstance)
-  amapMouseTool.polygon({
+  amapMouseTool[searchForm.shape === 'rect' ? 'rectangle' : 'polygon']({
     strokeColor: '#e11d48',
     fillColor: '#e11d48',
     fillOpacity: 0.15,
   })
   amapMouseTool.on('draw', (e: any) => {
     amapDrawnOverlay = e.obj
-    const path = e.obj.getPath().map((pt: any) => `${pt.getLng().toFixed(6)},${pt.getLat().toFixed(6)}`)
+    let points = e.obj.getPath?.()
+    if (!points) {
+      const bounds = e.obj.getBounds()
+      const sw = bounds.getSouthWest(), ne = bounds.getNorthEast()
+      points = [sw, new AMap.LngLat(ne.getLng(), sw.getLat()), ne, new AMap.LngLat(sw.getLng(), ne.getLat())]
+    }
+    const path = points.map((pt: any) => `${pt.getLng().toFixed(6)},${pt.getLat().toFixed(6)}`)
     if (path.length >= 3) {
       path.push(path[0])
       drawnPolygon.value = path.join('|')
       searchForm.polygon = drawnPolygon.value
-      pushToast('多边形圈选完成，点击「开始采集」抓取区域内商家电话！', 'success')
+      pushToast('范围已绘制，可查询区域内商家电话', 'success')
     }
     amapMouseTool.close(false)
   })
-  pushToast('请在地图上连续点击绘制区域，双击闭合多边形', 'info')
+  pushToast(searchForm.shape === 'rect' ? '请在地图上拖动绘制矩形' : '请在地图上连续点击绘制区域，双击结束', 'info')
 }
 
 function clearDrawnPolygon() {
+  amapMouseTool?.close(false)
+  amapMouseTool = null
   if (amapDrawnOverlay && amapInstance) {
     amapInstance.remove(amapDrawnOverlay)
     amapDrawnOverlay = null
@@ -392,19 +426,24 @@ function renderPoiMarkers(items: any[], center?: { lng: number; lat: number }) {
 
 async function searchPois() {
   if (searching.value) return
+  if (searchForm.shape !== 'circle' && !searchForm.polygon) return pushToast('请先在地图上绘制查询范围', 'warn')
+  if (!Number.isFinite(radiusKm.value) || radiusKm.value < 0.5 || radiusKm.value > 50) return pushToast('半径须为 0.5 至 50 km', 'warn')
+  searchForm.industry = industryDetail.value.trim() || industryCategory.value
+  const version = queryVersion
   searching.value = true
   try {
     const res = await api.post('/api/v1/merchant/map-leads/search-pois', {
       location: searchForm.location,
       shape: searchForm.shape,
       industry: searchForm.industry,
-      keyword: searchForm.keyword || searchForm.industry,
-      radius_m: Number(searchForm.radius_m || 3000),
+      keyword: searchForm.keyword.trim(),
+      radius_m: Math.round(radiusKm.value * 1000),
       max_pages: Number(searchForm.max_pages || 1),
       center_lng: searchForm.center_lng,
       center_lat: searchForm.center_lat,
       polygon: searchForm.polygon || undefined,
     })
+    if (version !== queryVersion) return
     searchSummary.value = res
     pois.value = Array.isArray(res) ? res : res?.items || []
     if (res?.center?.lng && res?.center?.lat) {
@@ -509,20 +548,106 @@ async function loadAll() {
   }
 }
 
+function invalidateLocation() {
+  suggestionSeq++
+  suggesting.value = false
+  suggestionsOpen.value = false
+  searchForm.center_lng = null
+  searchForm.center_lat = null
+  clearDrawnPolygon()
+  if (amapInstance) {
+    if (centerMarker) amapInstance.remove(centerMarker)
+    if (amapCircle) amapInstance.remove(amapCircle)
+  }
+  centerMarker = amapCircle = null
+}
+
+async function searchSuggestions() {
+  const keyword = searchForm.location.trim()
+  if (!keyword) return pushToast('请输入目标地点', 'warn')
+  const seq = ++suggestionSeq
+  suggesting.value = true
+  suggestionsOpen.value = false
+  try {
+    const res = await api.get('/api/v1/merchant/map-leads/suggest', { keyword })
+    if (seq !== suggestionSeq) return
+    suggestions.value = Array.isArray(res) ? res : res?.items || []
+    suggestionsOpen.value = true
+  } catch (e: any) {
+    if (seq === suggestionSeq) pushToast(e.message || '地点检索失败，请重试', 'error')
+  } finally { if (seq === suggestionSeq) suggesting.value = false }
+}
+
+function selectSuggestion(place: any) {
+  if (!Number.isFinite(Number(place.lng)) || !Number.isFinite(Number(place.lat))) return
+  suggestionSeq++
+  suggesting.value = false
+  suggestionsOpen.value = false
+  clearDrawnPolygon()
+  searchForm.location = place.name
+  searchForm.center_lng = Number(place.lng)
+  searchForm.center_lat = Number(place.lat)
+  drawCenterCircle(searchForm.center_lng, searchForm.center_lat)
+}
+
+function selectShape(shape: string) {
+  if (searchForm.shape === shape) return
+  clearDrawnPolygon()
+  searchForm.shape = shape
+  if (amapCircle && amapInstance) { amapInstance.remove(amapCircle); amapCircle = null }
+  if (shape === 'circle' && searchForm.center_lng !== null) drawCenterCircle(searchForm.center_lng, searchForm.center_lat)
+  else if (shape !== 'circle' && mapReady.value) startDrawPolygon()
+}
+
+function destroyMap() {
+  queryVersion++
+  mapInitSeq++
+  amapMouseTool?.close(true)
+  amapInstance?.destroy()
+  amapInstance = amapMouseTool = amapCircle = amapDrawnOverlay = centerMarker = null
+  amapMarkers = []
+  mapReady.value = false
+  drawnPolygon.value = ''
+  searchForm.polygon = ''
+}
+
+watch(radiusKm, () => {
+  if (searchForm.shape === 'circle' && searchForm.center_lng !== null) drawCenterCircle(searchForm.center_lng, searchForm.center_lat)
+})
+watch(() => [searchForm.location, searchForm.center_lng, searchForm.center_lat, searchForm.shape,
+  searchForm.polygon, radiusKm.value, industryCategory.value, industryDetail.value, searchForm.keyword, searchForm.max_pages],
+  () => { queryVersion++ }, { flush: 'sync' })
 watch(tab, async (v) => {
+  if (v !== 'search') destroyMap()
   if (v === 'search') {
     await nextTick()
     if (sdkCfg.browser_key && !mapReady.value) await initAmap()
   }
 })
 
+onBeforeUnmount(() => { suggestionSeq++; destroyMap() })
 onMounted(loadAll)
 </script>
 
 <style scoped>
+.map-workspace { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.map-controls { gap: 16px; min-width: 0; }
+.map-stage { min-width: 0; display: flex; flex-direction: column; }
+.location-search { display: flex; gap: 8px; }
+.location-search input { min-width: 0; flex: 1; }
+.location-suggestions { max-height: 250px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); }
+.location-option { display: flex; flex-direction: column; text-align: left; gap: 4px; width: 100%; padding: 10px; border: 0; border-bottom: 1px solid var(--border-color); background: transparent; color: var(--text-primary); cursor: pointer; }
+.location-option:hover, .location-option:focus-visible { background: var(--bg-subtle); }
+.location-option span { font-size: 12px; }
+.shape-buttons { display: flex; gap: 6px; }
+.shape-buttons button { flex: 1; }
+.radius-labels { display: flex; justify-content: space-between; font-size: 12px; }
+@media (max-width: 960px) { .map-workspace { grid-template-columns: 1fr; } .map-stage { min-height: 400px; } }
+
 .amap-box {
   width: 100%;
-  height: 380px;
+  min-height: 520px;
+  flex: 1;
   border-radius: 10px;
   border: 1px solid var(--border-color);
   overflow: hidden;

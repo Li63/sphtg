@@ -10,13 +10,22 @@
         <button class="btn btn-sm" @click="openCustomerPreview">新窗口打开实机页</button>
         <button class="btn btn-sm" @click="rollbackDraft">恢复已发布版</button>
         <button class="btn btn-sm" :disabled="saving" @click="saveDraft">{{ saving ? '保存中...' : '保存草稿' }}</button>
-        <button class="btn btn-primary btn-sm" :disabled="publishing" @click="publishShop">{{ publishing ? '发布中...' : '发布上线' }}</button>
+        <button class="btn btn-primary" :disabled="publishing" @click="publishShop">{{ publishing ? '同步中...' : '一键同步到小程序' }}</button>
         <button class="btn btn-soft btn-sm" :disabled="downloading" @click="downloadMiniappZip">
-          {{ downloading ? '打包中...' : '下载专属小程序包 (.zip)' }}
+          {{ downloading ? '打包中...' : '下载统一小程序前端包 (.zip)' }}
         </button>
       </div>
     </div>
 
+    <section class="card stack" aria-label="小程序接入三步流程">
+      <div class="card-title">小程序接入 · 三步完成</div>
+      <label>接入方式<select v-model="state.miniapp.access_mode" class="select"><option value="platform_public">平台公共小程序 · 商家专属路径</option><option value="merchant_own">商家自有小程序 · 填写凭据联通</option></select></label>
+      <div class="miniapp-steps">
+        <div class="stack"><h3>① 填写凭据 · 测试联通</h3><label>微信小程序 AppID<input v-model="state.miniapp.app_id" class="input mono" placeholder="wx 开头的 18 位 AppID" /></label><label>AppSecret<input v-model="secretInputs.app_secret" type="password" autocomplete="new-password" class="input mono" placeholder="已保存可留空，仅存于服务端" /></label><button class="btn" :disabled="verifying" @click="verifyMiniapp">{{ verifying ? '校验中…' : '测试联通' }}</button><p v-if="verifyResult" class="alert" :class="verifyResult.verified ? 'alert-green' : 'alert-info'" role="status">{{ verifyResult.message }}</p><p v-if="verifyError" class="alert alert-red" role="alert">{{ verifyError }}</p><span class="field-hint mono">{{ verifyResult?.miniapp_path || `pages/index/index?merchant_id=${state.merchant_id || 1}` }}</span></div>
+        <div class="stack"><h3>② 装修店铺 · 一键同步</h3><p class="field-hint">在下方修改图片、商品展示与导航。同步后，已上线小程序再次打开首页即读取最新装修，无需重新审核装修内容。</p><button class="btn btn-primary" :disabled="publishing" @click="publishShop">{{ publishing ? '同步中…' : '一键同步到小程序' }}</button><strong>当前发布版本 v{{ state.version || 1 }}</strong><span class="field-hint">仅内容与装修更新可直接同步；小程序功能代码变更仍需微信审核。</span></div>
+        <div class="stack"><h3>③ 平台首次发包 · 上传审核</h3><p class="field-hint">首次由平台下载统一前端包，导入微信开发者工具并提交审核。商家通过专属路径进入各自店铺。</p><button class="btn" :disabled="downloading" @click="downloadMiniappZip">{{ downloading ? '打包中…' : '下载统一小程序前端包 (.zip)' }}</button><span class="field-hint">代码包不包含 AppSecret 或支付私钥。</span></div>
+      </div>
+    </section>
     <!-- 主题模板一键切换栏 -->
     <div class="card row" style="flex-wrap: wrap; gap: 10px; padding: 12px 16px">
       <strong style="font-size: 13px">一键套用行业装修风格：</strong>
@@ -126,8 +135,8 @@
                 :class="{ selected: selectedId === comp.id }"
                 @click="selectedId = comp.id; rightTab = 'props'"
               >
-                <div v-if="comp.type === 'search'" class="wx-search">🔍 {{ comp.props.placeholder || '搜索门店热门团购套餐' }}</div>
-                <div v-else-if="comp.type === 'banner'" class="wx-banner" :style="bannerBgStyle(comp.props.items?.[0])">
+                <div v-if="comp.type === 'search'" class="wx-search" @click.stop="previewPage = 'menu'">🔍 {{ comp.props.placeholder || '搜索门店热门团购套餐' }}</div>
+                <div v-else-if="comp.type === 'banner'" class="wx-banner" @click.stop="previewPage = 'menu'" :style="bannerBgStyle(comp.props.items?.[0])">
                   <div class="wx-banner-tag">{{ comp.props.items?.[0]?.tag || '视频号团购专享' }}</div>
                   <div class="wx-banner-title">{{ comp.props.items?.[0]?.title || state.shop_name }}</div>
                   <div class="wx-banner-sub">{{ comp.props.items?.[0]?.subtitle || '到店扫码核销 · 随时退过期退' }}</div>
@@ -149,8 +158,8 @@
                     <div class="wx-muted">📍 {{ primaryStore?.address || '自动同步团购门店' }}</div>
                   </div>
                   <div class="stack" style="gap: 4px">
-                    <span class="wx-chip">📞 拨号</span>
-                    <span class="wx-chip">🧭 导航</span>
+                    <button class="wx-chip" @click.stop="openSimPanel('contact')">📞 拨号</button>
+                    <button class="wx-chip" @click.stop="openSimPanel('contact')">🧭 导航</button>
                   </div>
                 </div>
                 <div v-else-if="comp.type === 'coupon_bar'" class="wx-card">
@@ -158,7 +167,7 @@
                   <div class="row" style="overflow-x: auto; gap: 8px">
                     <div v-for="c in previewCoupons" :key="c.id" class="wx-coupon" :style="{ borderColor: state.theme.primary_color }">
                       <div style="font-weight: 700; font-size: 12px">{{ c.title }}</div>
-                      <span class="wx-buy" :style="{ background: state.theme.primary_color }">立即领券</span>
+                      <button class="wx-buy" :style="{ background: state.theme.primary_color }" @click.stop="simClaimCoupon(c)">{{ simClaimedCoupons.some(item => item.id === c.id) ? '已领取' : '立即领券' }}</button>
                     </div>
                   </div>
                 </div>
@@ -175,7 +184,7 @@
                         <div style="font-weight: 700; font-size: 12px">{{ p.title }}</div>
                         <div class="row" style="justify-content: space-between; margin-top: 6px">
                           <span class="mono" :style="{ color: state.theme.primary_color, fontWeight: 800 }">¥{{ ((p.price_fen || 0) / 100).toFixed(2) }}</span>
-                          <span class="wx-buy" :style="{ background: state.theme.primary_color }">+ 选购</span>
+                          <button class="wx-buy" :style="{ background: state.theme.primary_color }" @click.stop="simAdd(p.id)">+ 选购</button>
                         </div>
                       </div>
                     </div>
@@ -187,7 +196,7 @@
                       <div style="font-weight: 700; font-size: 13px">🔥 {{ comp.props.title }}</div>
                       <div class="wx-muted">{{ comp.props.subtitle }}</div>
                     </div>
-                    <span class="wx-chip">热抢中</span>
+                    <button class="wx-chip" @click.stop="previewPage = 'menu'">热抢中</button>
                   </div>
                 </div>
                 <div v-else-if="comp.type === 'booking_entry'" class="wx-card row" style="justify-content: space-between">
@@ -195,7 +204,7 @@
                     <div style="font-weight: 700; font-size: 13px">📅 {{ comp.props.title }}</div>
                     <div class="wx-muted">{{ comp.props.subtitle }}</div>
                   </div>
-                  <span class="wx-chip">免排队 →</span>
+                  <button class="wx-chip" @click.stop="openSimPanel('booking')">免排队 →</button>
                 </div>
                 <div v-else-if="comp.type === 'member_banner'" class="wx-member-card" @click.stop="previewPage = 'mine'">
                   <div>
@@ -269,28 +278,28 @@
                     <div style="color: #94a3b8; font-size: 10px">支持多套餐合并结算</div>
                   </div>
                 </div>
-                <span class="wx-cart-go" :style="{ background: state.theme.primary_color }" @click="previewPage = 'orders'">去结算</span>
+                <button class="wx-cart-go" :style="{ background: state.theme.primary_color }" @click="simCheckout">去结算</button>
               </div>
             </div>
 
             <!-- Tab 3: 订单与券码 -->
             <div v-else-if="previewPage === 'orders'" class="stack" style="gap: 8px">
               <div class="wx-card row" style="justify-content: space-around; font-size: 12px; padding: 8px">
-                <strong :style="{ color: state.theme.primary_color }">待核销 (1)</strong>
-                <span class="wx-muted">全部订单</span>
-                <span class="wx-muted">已退款</span>
+                <button class="btn btn-sm" @click="simOrderFilter = 'unused'">待核销</button>
+                <button class="btn btn-sm" @click="simOrderFilter = 'all'">全部订单</button>
+                <button class="btn btn-sm" @click="simOrderFilter = 'refunded'">已退款</button>
               </div>
-              <div class="wx-card stack" style="gap: 6px">
+              <div v-for="order in simVisibleOrders" :key="order.voucher_code" class="wx-card stack" style="gap: 6px">
                 <div class="row" style="justify-content: space-between">
-                  <strong style="font-size: 13px">{{ activePreviewProduct?.title || '招牌双人精选套餐' }}</strong>
-                  <span class="badge badge-green">待到店核销</span>
+                  <strong style="font-size: 13px">{{ order.title }} × {{ order.quantity }}</strong>
+                  <span class="badge badge-green">{{ order.refunded ? '已退款（预览）' : '待到店核销（预览）' }}</span>
                 </div>
                 <div class="mono" :style="{ color: state.theme.primary_color, fontWeight: 800, fontSize: '16px', padding: '8px', background: '#f8fafc', borderRadius: '8px', textAlign: 'center' }">
-                  券码：V-LAIKE-8899
+                  券码：{{ order.voucher_code }}
                 </div>
                 <div class="row" style="justify-content: space-between">
                   <span class="wx-muted">未使用随时可退 · 过期自动退</span>
-                  <span class="wx-chip">申请退款</span>
+                  <button class="wx-chip" :disabled="order.refunded" @click="order.refunded = true">{{ order.refunded ? '已退款' : '申请退款' }}</button>
                 </div>
               </div>
             </div>
@@ -306,7 +315,7 @@
                       <div style="font-size: 11px; opacity: 0.9">银卡会员 · 138****0001</div>
                     </div>
                   </div>
-                  <span class="wx-member-btn">会员码</span>
+                  <button class="wx-member-btn" @click="openSimPanel('code')">会员码</button>
                 </div>
                 <div style="margin-top: 10px">
                   <div class="row" style="justify-content: space-between; font-size: 10px; opacity: 0.9">
@@ -320,34 +329,34 @@
               </div>
 
               <div class="wx-card wx-asset-3">
-                <div>
-                  <div class="mono" style="font-weight: 800; font-size: 15px">¥80.00</div>
+                <div role="button" tabindex="0" @click="openSimPanel('recharge')" @keydown.enter="openSimPanel('recharge')">
+                  <div class="mono" style="font-weight: 800; font-size: 15px">¥{{ (simBalance / 100).toFixed(2) }}</div>
                   <div class="wx-muted">储值余额</div>
                   <div style="font-size: 10px; font-weight: 600" :style="{ color: state.theme.primary_color }">去充值 ›</div>
                 </div>
-                <div>
-                  <div class="mono" style="font-weight: 800; font-size: 15px">360</div>
+                <div role="button" tabindex="0" @click="openSimPanel('points')" @keydown.enter="openSimPanel('points')">
+                  <div class="mono" style="font-weight: 800; font-size: 15px">{{ simPoints }}</div>
                   <div class="wx-muted">可用积分</div>
                   <div style="font-size: 10px; font-weight: 600" :style="{ color: state.theme.primary_color }">兑好礼 ›</div>
                 </div>
-                <div>
-                  <div class="mono" style="font-weight: 800; font-size: 15px">{{ previewCoupons.length }}</div>
+                <div role="button" tabindex="0" @click="openSimPanel('coupons')" @keydown.enter="openSimPanel('coupons')">
+                  <div class="mono" style="font-weight: 800; font-size: 15px">{{ simClaimedCoupons.length }}</div>
                   <div class="wx-muted">优惠券</div>
                   <div style="font-size: 10px; font-weight: 600" :style="{ color: state.theme.primary_color }">去使用 ›</div>
                 </div>
               </div>
 
               <div class="wx-card stack" style="gap: 8px; font-size: 12px">
-                <div class="row" style="justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9">
+                <div class="row" role="button" tabindex="0" @click="previewPage = 'orders'" @keydown.enter="previewPage = 'orders'" style="justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9">
                   <span>🎟️ 我的团购券</span><span class="wx-muted">查看全部 ›</span>
                 </div>
-                <div class="row" style="justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9">
+                <div class="row" role="button" tabindex="0" @click="openSimPanel('booking')" @keydown.enter="openSimPanel('booking')" style="justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9">
                   <span>📅 我的到店预约</span><span class="wx-muted">免排队预约 ›</span>
                 </div>
-                <div class="row" style="justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9">
+                <div class="row" role="button" tabindex="0" @click="openSimPanel('share')" @keydown.enter="openSimPanel('share')" style="justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid #f1f5f9">
                   <span>💎 分销推广中心</span><span class="wx-muted">分享赚佣金 ›</span>
                 </div>
-                <div class="row" style="justify-content: space-between">
+                <div class="row" role="button" tabindex="0" @click="openSimPanel('contact')" @keydown.enter="openSimPanel('contact')" style="justify-content: space-between">
                   <span>📍 门店导航 / 联系客服</span><span class="wx-muted">{{ primaryStore?.name || '主门店' }} ›</span>
                 </div>
               </div>
@@ -355,12 +364,14 @@
 
             <!-- 子页：商品详情（展示 AI 电商详情长图） -->
             <div v-else class="stack" style="gap: 8px">
+              <button class="btn" @click="previewPage = 'menu'">返回选购</button>
               <div class="wx-card">
                 <div style="font-weight: 700; font-size: 15px">{{ activePreviewProduct?.title || '双人精选套餐' }}</div>
                 <div class="mono" :style="{ color: state.theme.primary_color, fontSize: '20px', fontWeight: 800, margin: '6px 0' }">
                   ¥{{ ((activePreviewProduct?.price_fen || 6800) / 100).toFixed(2) }}
                 </div>
                 <div class="wx-muted">{{ activePreviewProduct?.content_desc || '套餐内容以门店上架为准' }}</div>
+                <div class="row" style="margin-top: 12px"><button class="btn" :disabled="!activePreviewProduct" @click="simAdd(activePreviewProduct.id)">加入购物车</button><button class="btn btn-primary" :disabled="!activePreviewProduct || activePreviewProduct.stock <= 0" @click="simAdd(activePreviewProduct.id); simCheckout()">立即抢购</button></div>
               </div>
               <div class="wx-card">
                 <div class="wx-sec-title">商品详情长图（同步自「图片生成 → AI 电商详情页」）</div>
@@ -599,6 +610,19 @@
     </div>
 
     <!-- 手机扫码预览弹窗 -->
+    <div v-if="simPanel" class="modal-mask" role="dialog" aria-modal="true" aria-label="模拟器操作预览" @click.self="simPanel = ''" @keydown.esc="simPanel = ''">
+      <div class="modal-box" style="max-width: 460px">
+        <div class="modal-header"><h3>{{ simPanelTitles[simPanel] }} · 预览</h3><button class="btn" @click="simPanel = ''">关闭</button></div>
+        <p class="field-hint">以下操作仅在模拟器预览，不产生真实订单、支付或会员变动。</p>
+        <div v-if="simPanel === 'code'" class="alert alert-info mono">MEMBER-PREVIEW-001<br />到店出示此处展示的会员码</div>
+        <div v-else-if="simPanel === 'recharge'" class="stack"><strong>当前余额 ¥{{ (simBalance / 100).toFixed(2) }}</strong><button v-for="pkg in [{pay: 10000, gift: 1500}, {pay: 30000, gift: 6000}]" :key="pkg.pay" class="btn btn-primary" @click="simBalance += pkg.pay + pkg.gift">充 ¥{{ pkg.pay / 100 }} 赠 ¥{{ pkg.gift / 100 }} · 体验到账</button></div>
+        <div v-else-if="simPanel === 'points'" class="stack"><strong>可用积分 {{ simPoints }}</strong><button v-for="gift in [{id: 1, title: '到店小礼', points: 30}, {id: 2, title: '专属好礼', points: 60}]" :key="gift.id" class="btn" :disabled="simPoints < gift.points" @click="simPoints -= gift.points; simMessage = `已兑换${gift.title}（预览）`">{{ gift.title }} · {{ gift.points }} 积分兑换</button><p role="status">{{ simMessage }}</p></div>
+        <div v-else-if="simPanel === 'coupons'" class="stack"><p v-if="!simClaimedCoupons.length">还没有领取优惠券，可回首页领券。</p><div v-for="coupon in simClaimedCoupons" :key="coupon.id" class="row"><strong>{{ coupon.title }}</strong><button class="btn" @click="previewPage = 'menu'; simPanel = ''">去使用</button></div><button class="btn" @click="previewPage = 'index'; simPanel = ''">去首页领券</button></div>
+        <div v-else-if="simPanel === 'booking'" class="stack"><label>到店称呼<input v-model="simBookingName" class="input" placeholder="您的称呼" /></label><button class="btn btn-primary" @click="simMessage = `预约已受理，${simBookingName || '顾客'}的核销码：B-PREVIEW-001`">提交预约预览</button><p role="status">{{ simMessage }}</p></div>
+        <div v-else-if="simPanel === 'contact'" class="stack"><strong>{{ primaryStore?.name || state.shop_name }}</strong><p>导航地址：{{ primaryStore?.address || '请先配置门店地址' }}</p><p>联系电话：{{ primaryStore?.phone || '请先配置门店电话' }}</p></div>
+        <div v-else class="stack"><p>分享店铺专属链接，顾客可进入团购选购。</p><code>{{ customerShopUrl }}</code><button class="btn" @click="copyShopUrl">复制店铺链接</button></div>
+      </div>
+    </div>
     <div v-if="showQrModal" class="modal-mask" @click.self="showQrModal = false">
       <div class="modal-box" style="max-width: 440px; text-align: center">
         <div class="modal-header">
@@ -737,11 +761,40 @@ const simCartTotal = computed(() => {
   }
   return (fen / 100).toFixed(2)
 })
-function simAdd(id: number) { simCart[id] = (simCart[id] || 0) + 1 }
+function simAdd(id: number) {
+  const product = shopProducts.value.find(p => p.id === id)
+  if (!product || (simCart[id] || 0) >= (product.stock ?? 0)) return pushToast('已达当前库存上限', 'warn')
+  simCart[id] = (simCart[id] || 0) + 1
+  pushToast('已加入模拟购物车', 'success')
+}
 function simSub(id: number) {
   const cur = simCart[id] || 0
   if (cur <= 1) delete simCart[id]
   else simCart[id] = cur - 1
+}
+
+const simOrders = ref<any[]>([])
+const simOrderFilter = ref('all')
+const simVisibleOrders = computed(() => simOrders.value.filter(o => simOrderFilter.value === 'all' || (simOrderFilter.value === 'refunded' ? o.refunded : !o.refunded)))
+const simClaimedCoupons = ref<any[]>([])
+const simPanel = ref('')
+const simPanelTitles: Record<string, string> = { code: '会员码', recharge: '会员储值', points: '积分兑换', coupons: '我的优惠券', booking: '到店预约', contact: '门店导航与拨号', share: '分销推广' }
+const simBalance = ref(8000)
+const simPoints = ref(360)
+const simMessage = ref('')
+const simBookingName = ref('')
+function openSimPanel(panel: string) { simMessage.value = ''; simPanel.value = panel }
+function simClaimCoupon(coupon: any) {
+  if (!simClaimedCoupons.value.some(c => c.id === coupon.id)) simClaimedCoupons.value.push(coupon)
+  pushToast('领券成功（预览），可在我的优惠券中查看', 'success')
+}
+function simCheckout() {
+  if (!simCartCount.value) return pushToast('请先选择套餐', 'warn')
+  for (const product of shopProducts.value) {
+    if (simCart[product.id]) simOrders.value.unshift({ title: product.title, quantity: simCart[product.id], refunded: false, voucher_code: `V-PREVIEW-${simOrders.value.length + 1}` })
+  }
+  for (const id of Object.keys(simCart)) delete simCart[Number(id)]
+  previewPage.value = 'orders'
 }
 
 const DEFAULT_TABS = [
@@ -767,7 +820,25 @@ function jumpQuickTarget(target: string) {
   if (target === 'menu' || target === 'products') previewPage.value = 'menu'
   else if (target === 'orders') previewPage.value = 'orders'
   else if (target === 'mine' || target === 'member') previewPage.value = 'mine'
+  else if (target === 'booking') openSimPanel('booking')
   else previewPage.value = 'menu'
+}
+
+const verifying = ref(false)
+const verifyResult = ref<any>(null)
+const verifyError = ref('')
+async function verifyMiniapp() {
+  if (verifying.value) return
+  verifying.value = true
+  verifyResult.value = null
+  verifyError.value = ''
+  try {
+    verifyResult.value = await api.post('/api/v1/merchant/shop-design/miniapp/verify', {
+      app_id: state.miniapp.app_id.trim(), app_secret: secretInputs.app_secret.trim() || undefined,
+    })
+    if (verifyResult.value.valid) state.miniapp.access_mode = 'merchant_own'
+  } catch (e: any) { verifyError.value = e.message || '联通失败，请核对 AppID 与密钥后重试' }
+  finally { verifying.value = false }
 }
 
 const saving = ref(false)
@@ -1048,6 +1119,11 @@ onMounted(loadAll)
 </script>
 
 <style scoped>
+.miniapp-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.miniapp-steps h3 { font-size: 16px; margin: 0; }
+.miniapp-steps .btn { min-height: 44px; }
+.miniapp-steps code, .miniapp-steps .mono { overflow-wrap: anywhere; }
+@media (max-width: 1000px) { .miniapp-steps { grid-template-columns: 1fr; } }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
 .designer-grid { display: grid; grid-template-columns: 270px 390px 1fr; gap: 16px; align-items: start; }
 @media (max-width: 1180px) { .designer-grid { grid-template-columns: 1fr; } }

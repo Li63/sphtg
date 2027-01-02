@@ -383,29 +383,34 @@ def test_v5_recharge_strong_credentials_scope_cash_and_replay(client, idem):
     from app.group_buy_members import BalanceLog, Member, RechargePackage
 
     body, key = _sales_recharge(client), idem({})
+    with core.transaction() as db:
+        package = db.get(RechargePackage, body["package_id"])
+        pay, gift = package.pay_fen, package.gift_fen
+        expected_balance = db.get(Member, body["member_id"]).balance_fen + pay + gift
+        other_package_id = db.scalar(select(RechargePackage.id).where(RechargePackage.merchant_id != body["merchant_id"]))
     before = _sales_state()
     assert client.post(_SALES_RECHARGE, json=body).json()["code"] == 40001
     for change in ({"phone": "13800000002"}, {"member_code": "wrong"}, {"member_id": 2}, {"merchant_id": 2},
-                   {"package_id": 2}, {"member_code": ""}):
+                   {"package_id": other_package_id}, {"member_code": ""}):
         denied = client.post(_SALES_RECHARGE, headers=idem({}), json={**body, **change})
         assert denied.json()["code"] in (10003, 40004, 40001)
     with core.transaction() as db:
         db.get(RechargePackage, body["package_id"]).enabled = False
     assert client.post(_SALES_RECHARGE, headers=key, json=body).json()["code"] == 40001
-    assert not data(client.get("/api/v1/customer/shop/1"))["recharge_packages"]
+    assert body["package_id"] not in [pkg["id"] for pkg in data(client.get("/api/v1/customer/shop/1"))["recharge_packages"]]
     assert _sales_state() == before
     with core.transaction() as db:
         db.get(RechargePackage, body["package_id"]).enabled = True
     result = data(client.post(_SALES_RECHARGE, headers=key, json=body))
-    assert result["balance_fen"] == result["log"]["balance_fen"] == 30000
-    assert result["log"]["amount_fen"] == 20000 and result["log"]["gift_fen"] == 2000
+    assert result["balance_fen"] == result["log"]["balance_fen"] == expected_balance
+    assert result["log"]["amount_fen"] == pay and result["log"]["gift_fen"] == gift
     client.cookies.clear()
     assert data(client.post(_SALES_RECHARGE, headers=key, json=body)) == result
     with core.transaction() as db:
         member = db.get(Member, body["member_id"])
-        assert member.balance_fen == 30000
+        assert member.balance_fen == expected_balance
         assert len(db.scalars(select(BalanceLog).filter_by(event="recharge")).all()) == 1
-        assert db.scalars(select(CashEntry.amount_fen).filter_by(event="recharge")).all() == [20000]
+        assert db.scalars(select(CashEntry.amount_fen).filter_by(event="recharge")).all() == [pay]
         member.member_code = "rotated"
     assert client.post(_SALES_RECHARGE, headers=key, json=body).status_code == 403
 
@@ -563,7 +568,10 @@ def test_online_private_render_uses_configured_provider_without_prompt_leak(clie
     result = data(response)
     assert len(calls) == 1
     endpoint, payload = calls[0]
-    assert payload["model"] == "catalog-test" and payload["prompt"] == preview
+    from app.creative_speech import commercial_video_prompt
+    # v10 adds commercial filming and speech directions at the inference boundary;
+    # the admin preview remains the original, single-pass template interpolation.
+    assert payload["model"] == "catalog-test" and payload["prompt"] == (preview if is_image else commercial_video_prompt(preview))
     assert result["status"] == "completed" and result["product_id"] is None
     generated = client.get(result["result_url"]).content
     if is_image:

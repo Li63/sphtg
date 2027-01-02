@@ -55,6 +55,7 @@ def preset(code):
          "bg": f"linear-gradient({angle}deg, {dark}, {primary})"}
         for (tag, title, subtitle), angle in zip(style["heroes"], (135, 30))
     ]
+    slides[0]["image_url"] = f"/showcase/banners/{code}.jpg"
     links = [(style["icon"], "精选团购", "products", tint), ("📆", "预约到店", "booking", "#e2f2ed"),
              ("🎁", "会员礼遇", "member", "#fff0ce"), ("🎟", "我的券", "orders", "#fce8ec")]
     props = {

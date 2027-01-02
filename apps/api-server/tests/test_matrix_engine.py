@@ -1,8 +1,13 @@
 """Core matrix invariants run without HTTP, a clock daemon, or paid services."""
 from datetime import datetime, timedelta, timezone
+from contextlib import closing
 from pathlib import Path
 import json
 import subprocess
+
+import imageio_ffmpeg
+
+from app.media_tools import resolve_binary
 
 
 BJ = timezone(timedelta(hours=8))
@@ -34,16 +39,27 @@ def test_assignment_preserves_scarce_platform_stock():
 
 
 def video_info(path):
+    ffprobe = resolve_binary("ffprobe")
+    if not ffprobe:
+        # Keep an independent metadata oracle when the optional ffprobe is absent.
+        # read_frames uses imageio's parser, not the application probe under test.
+        with closing(imageio_ffmpeg.read_frames(str(path))) as reader:
+            info = next(reader)
+        width, height = info["source_size"]
+        streams = [{"codec_name": info["codec"], "width": width, "height": height}]
+        if info.get("audio_codec"):
+            streams.append({"codec_name": info["audio_codec"]})
+        return {"streams": streams, "format": {"duration": info["duration"]}}
     return json.loads(subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)
-    ]))
+        ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)
+    ], timeout=15))
 
 
 def frame(path, time):
     return tuple(subprocess.check_output([
-        "ffmpeg", "-v", "error", "-ss", str(time), "-i", str(path), "-frames:v", "1",
+        resolve_binary("ffmpeg"), "-v", "error", "-ss", str(time), "-i", str(path), "-frames:v", "1",
         "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"
-    ]))
+    ], timeout=15))
 
 
 def test_ffmpeg_uses_real_frames_audio_and_timing(tmp_path: Path):
@@ -54,7 +70,8 @@ def test_ffmpeg_uses_real_frames_audio_and_timing(tmp_path: Path):
     for path, src in [(red, "color=red:s=256x144:d=2"), (blue, "color=blue:s=256x144"),
                       (song, "sine=frequency=330:d=0.3")]:
         args = ["-frames:v", "1"] if path == blue else []
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", src, *args, str(path)], check=True)
+        subprocess.run([resolve_binary("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", src, *args, str(path)],
+                       check=True, timeout=15)
     original = red.read_bytes()
     out = tmp_path / "cut.mp4"
     out.write_bytes(render([Clip(red, "video", 400, 600), Clip(blue, "image", 0, 800)], "16:9", song))

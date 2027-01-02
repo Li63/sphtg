@@ -25,6 +25,9 @@ User = Annotated[Actor, Depends(actor)]
 CENT = Decimal("0.01")
 LIMIT = Decimal("9999999999999999.99")
 
+# 多页图文按一次文案增强计费，与页数无关；保存与 PNG 导出不创建任务。
+VIRAL_GRAPHIC_SPEC = "enhance"
+
 
 def _rounded(value: Decimal) -> Decimal:
     if value > LIMIT:
@@ -119,36 +122,39 @@ def _recover(db, agent):
     db.flush()
 
 
-def start_task(db: Session, merchant: Merchant, spec: Spec, quantity: int = 1, scene_id: int | None = None):
+def start_task(db: Session, merchant: Merchant, spec: Spec, quantity: int = 1, scene_id: int | None = None, *, service_type: str | None = None, pricing_snapshot: dict | None = None):
     check_app(db, merchant, spec.app_code)
     _lock_balance(db, merchant)
+    service_type = service_type or spec.service_type
     key = db.info.get("idempotency_key") or uuid4().hex
     previous = db.scalar(select(Task).where(
-        Task.merchant_id == merchant.id, Task.service_type == spec.service_type, Task.idempotency_key == key,
+        Task.merchant_id == merchant.id, Task.service_type == service_type, Task.idempotency_key == key,
     ))
     if previous:
         if (previous.spec_id, previous.quantity, previous.scene_id) != (spec.id, quantity, scene_id):
             fail(40009, "同一幂等键已用于其他任务", {"task_id": previous.task_id})
         return previous
-    pricing = quote(db, merchant.agent_id, spec, quantity)
+    pricing = pricing_snapshot if pricing_snapshot is not None else quote(db, merchant.agent_id, spec, quantity)
     charged = Decimal(pricing["sale_total"])
     if charged > merchant.credit_balance:
         fail(20003)
     source = "platform"
-    if merchant.owner_type == "oem_agent" and spec.service_type in {
+    if merchant.owner_type == "oem_agent" and service_type in {
         "image", "video", "script_gen", "comment_qa", "tts", "voice_clone",
-        "enhance",  # 一键追爆使用自有百炼时，与现有在线创作按同一来源结算。
+        "enhance", "asr",  # 一键追爆使用自有百炼时，与现有在线创作按同一来源结算。
     }:
         config = project_config(db, merchant, spec.app_code)
         key_value = (config.get("api_key") or "").strip()
         if (config.get("service_source") == "oem_own" and key_value and "*" not in key_value
                 and os.getenv("LAIKE_OFFLINE") != "1"):
             source = "oem_own"
+    if pricing_snapshot is not None:
+        source = 'platform'
     task = Task(
         task_id="task_" + uuid4().hex, merchant_id=merchant.id, agent_id=merchant.agent_id, spec_id=spec.id,
-        service_type=spec.service_type, app_code=spec.app_code, model_code=spec.model_code, scene_id=scene_id,
+        service_type=service_type, app_code=spec.app_code, model_code=spec.model_code, scene_id=scene_id,
         title=spec.spec_label, quantity=quantity, service_source=source, base_total=Decimal(pricing["base_total"]),
-        charged_points=charged, idempotency_key=key,
+        charged_points=charged, idempotency_key=key, billing_unit=pricing['billing_unit'],
     )
     db.add(task)
     db.flush()
@@ -521,7 +527,7 @@ def seed_catalog(db: Session):
         ("nfc", "video_make", "ffmpeg", "碰一碰视频制作", "item", "10.00", 0, {}),
         ("video_gen", "video", "wan2.6-t2v", "模板视频生成", "second", "10.00", 12, video_options),
     ]
-    existing = set(db.execute(select(Spec.app_code, Spec.service_type, Spec.model_code)).tuples())
+    existing = set(db.execute(select(Spec.app_code, Spec.service_type, Spec.model_code)))
     for app, service, model, label, unit, price, refs, options in specs:
         if (app, service, model) in existing:
             continue

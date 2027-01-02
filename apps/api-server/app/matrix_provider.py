@@ -149,7 +149,7 @@ def bailian(client, config, data, refs):
         return _download(client, next(m["image"] for m in messages if "image" in m))
     if refs:
         raise ValueError("文生视频适配器不支持参考图")
-    params.update(duration=data["duration_sec"], audio=False)
+    params.update(duration=data["duration_sec"], audio=bool(data.get("generate_audio")))
     payload["input"] = {"prompt": data["prompt"]}
     response = client.post(base + "/services/aigc/video-generation/video-synthesis",
                            headers={**headers, "X-DashScope-Async": "enable"}, json=payload)

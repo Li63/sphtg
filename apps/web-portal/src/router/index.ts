@@ -1,38 +1,38 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import ConsoleLayout from '@/layouts/ConsoleLayout.vue'
-import LoginView from '@/views/LoginView.vue'
-import AdminOverviewView from '@/views/admin/AdminOverviewView.vue'
-import AdminAgentsView from '@/views/admin/AdminAgentsView.vue'
-import AdminMerchantsView from '@/views/admin/AdminMerchantsView.vue'
-import AdminAppsPricingView from '@/views/admin/AdminAppsPricingView.vue'
-import AdminTemplatesView from '@/views/admin/AdminTemplatesView.vue'
-import AdminSystemSettingsView from '@/views/admin/AdminSystemSettingsView.vue'
-import AgentOverviewView from '@/views/agent/AgentOverviewView.vue'
-import AgentMerchantsView from '@/views/agent/AgentMerchantsView.vue'
-import AgentPricingView from '@/views/agent/AgentPricingView.vue'
-import AgentLedgersView from '@/views/agent/AgentLedgersView.vue'
-import AgentOemSettingsView from '@/views/agent/AgentOemSettingsView.vue'
-import MerchantWorkspaceView from '@/views/merchant/MerchantWorkspaceView.vue'
-import MatrixView from '@/views/merchant/MatrixView.vue'
+const LoginView = () => import('@/views/LoginView.vue')
+const AdminOverviewView = () => import('@/views/admin/AdminOverviewView.vue')
+const AdminAgentsView = () => import('@/views/admin/AdminAgentsView.vue')
+const AdminMerchantsView = () => import('@/views/admin/AdminMerchantsView.vue')
+const AdminAppsPricingView = () => import('@/views/admin/AdminAppsPricingView.vue')
+const AdminTemplatesView = () => import('@/views/admin/AdminTemplatesView.vue')
+const AdminSystemSettingsView = () => import('@/views/admin/AdminSystemSettingsView.vue')
+const AgentOverviewView = () => import('@/views/agent/AgentOverviewView.vue')
+const AgentMerchantsView = () => import('@/views/agent/AgentMerchantsView.vue')
+const AgentPricingView = () => import('@/views/agent/AgentPricingView.vue')
+const AgentLedgersView = () => import('@/views/agent/AgentLedgersView.vue')
+const AgentOemSettingsView = () => import('@/views/agent/AgentOemSettingsView.vue')
+const MerchantWorkspaceView = () => import('@/views/merchant/MerchantWorkspaceView.vue')
+const MatrixView = () => import('@/views/merchant/MatrixView.vue')
 import LiveStudioView from '@/views/merchant/LiveStudioView.vue'
-import GroupBuyView from '@/views/merchant/GroupBuyView.vue'
-import ShopDesignView from '@/views/merchant/ShopDesignView.vue'
-import ImageGenView from '@/views/merchant/ImageGenView.vue'
-import VideoGenView from '@/views/merchant/VideoGenView.vue'
+const GroupBuyView = () => import('@/views/merchant/GroupBuyView.vue')
+const ShopDesignView = () => import('@/views/merchant/ShopDesignView.vue')
+const ImageGenView = () => import('@/views/merchant/ImageGenView.vue')
+const VideoGenView = () => import('@/views/merchant/VideoGenView.vue')
 import StoreQrView from '@/views/merchant/StoreQrView.vue'
 import NfcView from '@/views/merchant/NfcView.vue'
-import DigitalHumanView from '@/views/merchant/DigitalHumanView.vue'
-import ViralCloneView from '@/views/merchant/ViralCloneView.vue'
-import CrmView from '@/views/merchant/CrmView.vue'
-import MapLeadsView from '@/views/merchant/MapLeadsView.vue'
-import MomentsAdView from '@/views/merchant/MomentsAdView.vue'
+const DigitalHumanView = () => import('@/views/merchant/DigitalHumanView.vue')
+const ViralCloneView = () => import('@/views/merchant/ViralCloneView.vue')
+const CrmView = () => import('@/views/merchant/CrmView.vue')
+const MapLeadsView = () => import('@/views/merchant/MapLeadsView.vue')
+const MomentsAdView = () => import('@/views/merchant/MomentsAdView.vue')
 import GeoBridgeView from '@/views/merchant/GeoBridgeView.vue'
 import GeoCityView from '@/views/merchant/GeoCityView.vue'
-import MerchantSettingsView from '@/views/merchant/MerchantSettingsView.vue'
-import AssetsView from '@/views/merchant/AssetsView.vue'
-import TasksView from '@/views/merchant/TasksView.vue'
-import FinanceView from '@/views/merchant/FinanceView.vue'
-import HelpView from '@/views/merchant/HelpView.vue'
+const MerchantSettingsView = () => import('@/views/merchant/MerchantSettingsView.vue')
+const AssetsView = () => import('@/views/merchant/AssetsView.vue')
+const TasksView = () => import('@/views/merchant/TasksView.vue')
+const FinanceView = () => import('@/views/merchant/FinanceView.vue')
+const HelpView = () => import('@/views/merchant/HelpView.vue')
 import CustomerH5View from '@/views/customer/CustomerH5View.vue'
 import { fetchMe, session } from '@/store/session'
 import { getStoredToken } from '@/api/client'

@@ -70,8 +70,9 @@ def test_showcase_static_media_is_public_but_manifest_is_merchant_only(gallery_r
     owner = login("coffee_direct")
     assert gallery_root.is_dir()
     fallback = data(client.get(GALLERY, headers=owner))["items"]
-    assert len(fallback) == 6 and {x["app_code"] for x in fallback} == {
+    assert len(fallback) == 8 and {x["app_code"] for x in fallback} == {
         "product_image", "promo_image", "ecom_detail", "shop_review", "short_drama", "video_gen",
+        "digital_human", "viral_clone",
     }
     assert client.get(GALLERY).status_code == 401
     assert client.get(GALLERY, headers=login("admin")).status_code == 403
@@ -93,7 +94,7 @@ def test_showcase_static_media_is_public_but_manifest_is_merchant_only(gallery_r
     assert client.put(item["media_url"], content=b"overwritten").status_code == 405
     assert client.get(item["media_url"]).content == b"preview"
     manifest.write_text("{", encoding="utf-8")
-    assert len(data(client.get(GALLERY, headers=owner))["items"]) == 6
+    assert len(data(client.get(GALLERY, headers=owner))["items"]) == 8
 
 
 def test_catalog_v4_covers_and_admin_video_round_trip(client, login):
@@ -303,6 +304,14 @@ def test_browser_session_is_write_only_and_quick_publish_is_atomic(client, login
     assert queued["records"][0]["status"] == "queued_browser_rpa"
     records = data(client.get(MATRIX + "/publish/records?status=queued_browser_rpa", headers=owner))
     assert records["items"] == queued["records"] and secret not in str(records) and "cookie_blob" not in str(records)
+    dashboard = data(client.get(M + "/workspace", headers=owner))["boss_dashboard"]
+    assert dashboard["matrix_publish_count"] == 3
+    assert dashboard["matrix_demo_count"] == 2 and dashboard["matrix_queued_count"] == 1
+    assert all(item["provider"] == "mock" for item in dashboard["recent_publishes"])
+    step = next(item for item in dashboard["action_checklist"] if item["key"] == "quick_publish")
+    assert step["done"] and "演练" in step["title"] and "未外发" in step["metric"]
+    isolated = data(client.get(M + "/workspace", headers=other))["boss_dashboard"]
+    assert isolated["matrix_demo_count"] == isolated["matrix_queued_count"] == 0
     with Session(core.engine) as db:
         assert db.scalar(select(func.count()).select_from(PublishItem)) == 2
         assert db.scalar(select(func.count()).select_from(PublishRecord)) == 3
